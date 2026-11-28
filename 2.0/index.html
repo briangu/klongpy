@@ -290,6 +290,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#open-parquet-files-as-klong-tables" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Open Parquet files as Klong tables
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#targets-and-status" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1275,6 +1286,34 @@
   
   
     <li class="md-nav__item">
+      <a href="fast_columnar_database/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parquet, columnar tables and SQL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="ipc_capabilities/" class="md-nav__link">
         
   
@@ -1367,34 +1406,6 @@
     
   
     WebSockets
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="fast_columnar_database/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Columnar tables and SQL
   
 
     
@@ -2052,6 +2063,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#open-parquet-files-as-klong-tables" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Open Parquet files as Klong tables
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#targets-and-status" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2159,6 +2181,13 @@
 </tbody>
 </table>
 <p>The same interpreter is in firmware for microcontroller boards, and the tools <code>lint</code>, <code>check</code>, <code>compile c</code>, <code>fpga source</code> and <code>ast</code> run from either command. <a href="what-runs-where/">What Runs Where</a> says which part does what.</p>
+<h2 id="open-parquet-files-as-klong-tables">Open Parquet files as Klong tables<a class="headerlink" href="#open-parquet-files-as-klong-tables" title="Permanent link">&para;</a></h2>
+<p>Open a local trade tape, count its rows, and sum the quantities in three lines of Klong.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>trades::.table("trades.parquet")
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>#trades
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>+/trades@"qty"
+</code></pre></div>
+<p>The row count comes from file metadata. The sum reads only <code>qty</code> and caches it for the next calculation. Try it in a desktop <code>kg</code> or <code>kgpy</code> built from <code>main</code>. <a href="fast_columnar_database/#open-a-read-only-parquet-table">Create a sample tape and calculate VWAP by symbol</a></p>
 <h2 id="targets-and-status">Targets and status<a class="headerlink" href="#targets-and-status" title="Permanent link">&para;</a></h2>
 <p>The ticker plant with its journal implemented in Klong sustained <strong>2,097,152 offered trades/s</strong> on two AMD EPYC hosts connected by 100 GbE. Each batch synced to local NVMe and reached two subscribers before the publisher received its reply. Both one-minute runs verified 125,829,120 archived trades and met the 50 ms target for at least 99% of scheduled live and historical quotes. <a href="performance/#klong-journal-on-100-gbe">Journal measurements</a> · <a href="performance/#fpga-analytics-on-committed-trades">FPGA analytics on committed trades</a></p>
 <table>
@@ -2199,27 +2228,27 @@
 </table>
 <p>For 2.0.0rc1, the <a href="conformance/">conformance suite</a> passed 2,220 cases under standalone <code>kg</code> and 2,199 applicable cases under Python-hosted <code>kgpy</code>. The serial console simulator passed 1,716 selected cases. Physical boards have <a href="native/#status-what-has-and-has-not-been-proven">separate test results</a>. The C and FPGA compilers support the static subset of Klong.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>klongpy<span class="w">              </span><span class="c1"># the kgpy and kg commands (NumPy arrays)</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"klongpy[torch]"</span><span class="w">     </span><span class="c1"># the torch backend: GPU arrays and gradients</span>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"klongpy[all]"</span><span class="w">       </span><span class="c1"># torch, pandas and DuckDB adapters, web, WebSockets</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>pip<span class="w"> </span>install<span class="w"> </span>klongpy<span class="w">              </span><span class="c1"># the kgpy and kg commands (NumPy arrays)</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"klongpy[torch]"</span><span class="w">     </span><span class="c1"># the torch backend: GPU arrays and gradients</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"klongpy[all]"</span><span class="w">       </span><span class="c1"># torch, pandas and DuckDB adapters, web, WebSockets</span>
 </code></pre></div>
 <p>KlongPy 2 needs Python 3.11 to 3.14. The REPL needs no extra: <code>kgpy</code> or <code>kg</code> starts it, and <code>kgpy --backend torch</code> selects the torch backend. <a href="getting-started/#install">Start Here</a> says what each extra is for.</p>
 <h2 id="a-first-session">A first session<a class="headerlink" href="#a-first-session" title="Permanent link">&para;</a></h2>
 <p>An expression is read from right to left. <code>!5</code> is the list 0 to 4, <code>+/</code> sums a list, <code>#</code> is the length, and <code>avg(v)::{...}</code> defines a function with the named parameter <code>v</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>?&gt; +/1+!5
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>15
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>?&gt; avg(v)::{(+/v)%#v}
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>:monad
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>?&gt; avg(!1000000)
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>499999.5
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>?&gt; +/1+!5
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>15
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>?&gt; avg(v)::{(+/v)%#v}
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>:monad
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>?&gt; avg(!1000000)
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>499999.5
 </code></pre></div>
 <p><code>kg</code> takes the same expressions. From Python, a Klong function is a Python callable:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">klongpy</span><span class="w"> </span><span class="kn">import</span> <span class="n">KlongInterpreter</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">klong</span> <span class="o">=</span> <span class="n">KlongInterpreter</span><span class="p">()</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">klong</span><span class="p">(</span><span class="s1">'avg(v)::{(+/v)%#v}'</span><span class="p">)</span>
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="nb">print</span><span class="p">(</span><span class="n">klong</span><span class="p">[</span><span class="s1">'avg'</span><span class="p">](</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mf">10.0</span><span class="p">)))</span>   <span class="c1"># 4.5</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">klongpy</span><span class="w"> </span><span class="kn">import</span> <span class="n">KlongInterpreter</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">klong</span> <span class="o">=</span> <span class="n">KlongInterpreter</span><span class="p">()</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">klong</span><span class="p">(</span><span class="s1">'avg(v)::{(+/v)%#v}'</span><span class="p">)</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="nb">print</span><span class="p">(</span><span class="n">klong</span><span class="p">[</span><span class="s1">'avg'</span><span class="p">](</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mf">10.0</span><span class="p">)))</span>   <span class="c1"># 4.5</span>
 </code></pre></div>
 <h2 id="where-to-go">Where to go<a class="headerlink" href="#where-to-go" title="Permanent link">&para;</a></h2>
 <ul>

@@ -11,10 +11,10 @@
         <link rel="canonical" href="https://www.klongpy.org/2.0/fast_columnar_database/">
       
       
-        <link rel="prev" href="../websockets/">
+        <link rel="prev" href="../conformance/">
       
       
-        <link rel="next" href="../table_and_key_value_stores/">
+        <link rel="next" href="../ipc_capabilities/">
       
       
         
@@ -25,7 +25,7 @@
     
     
       
-        <title>Columnar tables and SQL - KlongPy</title>
+        <title>Parquet, columnar tables and SQL - KlongPy</title>
       
     
     
@@ -74,7 +74,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#columnar-tables-and-sql" class="md-skip">
+        <a href="#parquet-columnar-tables-and-sql" class="md-skip">
           Skip to content
         </a>
       
@@ -113,7 +113,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Columnar tables and SQL
+              Parquet, columnar tables and SQL
             
           </span>
         </div>
@@ -1163,118 +1163,6 @@
                 
   
   
-  
-  
-    <li class="md-nav__item">
-      <a href="../ipc_capabilities/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Inter-Process Communication (IPC) Capabilities
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../timer/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Timer
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../web_server/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Web Server
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../websockets/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    WebSockets
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
     
   
   
@@ -1294,7 +1182,7 @@
   <span class="md-ellipsis">
     
   
-    Columnar tables and SQL
+    Parquet, columnar tables and SQL
   
 
     
@@ -1312,7 +1200,7 @@
   <span class="md-ellipsis">
     
   
-    Columnar tables and SQL
+    Parquet, columnar tables and SQL
   
 
     
@@ -1336,6 +1224,28 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#open-a-read-only-parquet-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Open a read-only Parquet table
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#python-database-adapter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Python database adapter
+      
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#tables" class="md-nav__link">
@@ -1441,6 +1351,118 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ipc_capabilities/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inter-Process Communication (IPC) Capabilities
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../timer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Timer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../web_server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Web Server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../websockets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    WebSockets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2090,6 +2112,28 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#open-a-read-only-parquet-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Open a read-only Parquet table
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#python-database-adapter" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Python database adapter
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#tables" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2209,7 +2253,7 @@
   
 
 
-<h1 id="columnar-tables-and-sql">Columnar tables and SQL<a class="headerlink" href="#columnar-tables-and-sql" title="Permanent link">&para;</a></h1>
+<h1 id="parquet-columnar-tables-and-sql">Parquet, columnar tables and SQL<a class="headerlink" href="#parquet-columnar-tables-and-sql" title="Permanent link">&para;</a></h1>
 <p>Desktop <code>kg</code> and <code>kgpy</code> provide <code>.table</code> for equal-length named columns and <code>.db</code> for SQL. A database opened on a path persists in a DuckDB file. A database opened on a dictionary exposes its Klong tables as live SQL views. A later query sees inserts and keyed updates made through a table alias.</p>
 <p>Standalone <code>kg</code> can prepare newly appended rows in a live SQL view while the event loop waits for input. A query always finishes updating its view before it reads. Idle preparation works on one relation at a time and uses an 8 MiB estimate for its extra buffers, including temporary space. Explicit heap limits and allocation fault injection disable it. Set <code>KLONG_SQL_IDLE=0</code> to compare with foreground-only updates, or <code>KLONG_SQL_IDLE_TRACE=1</code> to record each prepared row range on stderr.</p>
 <p>In Python, a Klong function returned by <code>KlongInterpreter</code> can keep its database open after the interpreter variable goes out of scope. Once the last handle to that session is released and Python collects it, another process can open the database for writing.</p>
@@ -2217,37 +2261,56 @@
 </code></pre></div>
 <p>This prints <code>10</code>. A firmware build can enable just the in-memory table operations. Consult <code>kg --capabilities</code> on the desktop, or <code>.ver()</code> in firmware, for the installed features. <a href="../native/building/">Native build guide</a></p>
 <p>The built-in SQL interface returns SQL nulls as <code>:undefined</code>. On the default desktop build, integers and scale-zero decimals retain their exact values, including 128-bit integers. Decimals with a fractional scale return Klong floats. For timestamps, select <code>epoch_ns(ts)</code> to keep nanosecond precision. Use <code>CAST(value AS VARCHAR)</code> for a textual date or time.</p>
+<h2 id="open-a-read-only-parquet-table">Open a read-only Parquet table<a class="headerlink" href="#open-a-read-only-parquet-table" title="Permanent link">&para;</a></h2>
+<p>Use a desktop <code>kg</code> or <code>kgpy</code> built from <code>main</code> after RC1. Parquet support comes with the default desktop build. <a href="../native/building/#install-for-everyday-use">Build and install standalone kg</a></p>
+<p>To try it from an empty directory, run these two lines at the <code>kg</code> prompt. They create a small Parquet file with two IBM trades and one AMD trade. If you already have a tape with <code>sym</code>, <code>px</code>, and <code>qty</code> columns, skip to the next block.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>db::.db(:{})
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>db("COPY (SELECT * FROM (VALUES ('IBM',100.0,2),('AMD',80.0,4),('IBM',106.0,1)) AS t(sym,px,qty)) TO 'trades.parquet' (FORMAT PARQUET)")
+</code></pre></div>
+<p>Open the file and compute the volume-weighted average price (VWAP) for each symbol in first-seen order.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>trades::.table("trades.parquet")
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>.schema(trades)
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>#trades
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>sym::trades@"sym";px::trades@"px";qty::trades@"qty"
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>vwap(ix)::{[w];w::qty@ix;(+/(px@ix)*w)%+/w}
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>vwap'=sym
+</code></pre></div>
+<p>For the sample tape, <code>.schema(trades)</code> gives <code>["sym" "px" "qty"]</code> and <code>#trades</code> gives <code>3</code>. Both come from file metadata. The first lookup of each column decodes its values into a Klong vector. The final expression gives <code>[102.0 80.0]</code>. IBM traded two shares at 100 and one at 106, for an average of 102. AMD’s only trade was at 80.</p>
+<p>Each requested column must fit in memory. Repeated lookups and table aliases share cached columns. Inserts, column replacement and index changes raise a read-only error. Keep the source file stable while reading new columns. If it changes, open a fresh table. Operations that publish or export the entire table, including passing it to <code>.db</code> or sending it over IPC, materialize all columns. For an SQL aggregate directly over disk, use <code>read_parquet</code> in a DuckDB query.</p>
+<p>On Unix, DuckDB can fail to open a filename containing both a literal backslash and a glob character such as <code>[</code>. A symlink with a simple name works around this.</p>
+<p>SQL NULL becomes <code>:undefined</code>. Timestamps become integer nanoseconds since the Unix epoch when they fit DuckDB’s nanosecond range. Dates, times and intervals become text. Decimal columns with a fractional scale become Klong floats. Unsupported column types, including nested lists and structs, raise a type error when read. Other columns remain available.</p>
+<h2 id="python-database-adapter">Python database adapter<a class="headerlink" href="#python-database-adapter" title="Permanent link">&para;</a></h2>
 <p>The examples below use the Python database adapter for pandas operations, table display and key-value stores. Install the extra and load it with <code>.py("klongpy.db")</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"klongpy[db]"</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"klongpy[db]"</span>
 </code></pre></div>
 <h2 id="tables">Tables<a class="headerlink" href="#tables" title="Permanent link">&para;</a></h2>
 <!-- check-docs: requires duckdb pandas -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>?&gt; .py("klongpy.db")
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>1
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>?&gt; t::.table(:{;"a";[1 2 3];"b";[2 3 4]})
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>a b
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>1 2
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>2 3
-<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>3 4
-<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>?&gt; t,:{;"c";[3 4 5]}
-<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>a b c
-<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>1 2 3
-<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>2 3 4
-<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>3 4 5
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>?&gt; .py("klongpy.db")
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>1
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>?&gt; t::.table(:{;"a";[1 2 3];"b";[2 3 4]})
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>a b
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>1 2
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>2 3
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>3 4
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>?&gt; t,:{;"c";[3 4 5]}
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>a b c
+<a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>1 2 3
+<a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>2 3 4
+<a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>3 4 5
 </code></pre></div>
 <p><code>.table</code> takes a dictionary of column name to column values: the columns are in the dictionary's order, the names must be strings and the columns must have the same length. It also takes a list of <code>[name values]</code> pairs, as <code>.table([["a" [1 2 3]] ["b" [2 3 4]]])</code>, and a pandas DataFrame (see <a href="#pandas-dataframe-integration">below</a>).</p>
 <p>Indexes (one or more columns) can be created on a table. <code>.index</code> returns the indexed columns.</p>
 <!-- check-docs: continue -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>?&gt; .index(t;["a"])
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>["a"]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>?&gt; .index(t;["a"])
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>["a"]
 </code></pre></div>
 <p>When a column is indexed, it appears with an asterisk in the pretty-print format:</p>
 <!-- check-docs: continue -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>?&gt; t
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>a* b c
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a> 1 2 3
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a> 2 3 4
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a> 3 4 5
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>?&gt; t
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>a* b c
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a> 1 2 3
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a> 2 3 4
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a> 3 4 5
 </code></pre></div>
 <h3 id="duplicate-index-values">Duplicate index values<a class="headerlink" href="#duplicate-index-values" title="Permanent link">&para;</a></h3>
 <p>The two ways of writing into an indexed table treat a duplicate index value differently:</p>
@@ -2271,63 +2334,63 @@
 </table>
 <p>A table with no index appends every row. An example of <code>.insert</code> on an indexed table:</p>
 <!-- check-docs: continue -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>?&gt; .insert(t;[3 5 6])
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>a* b c
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a> 1 2 3
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a> 2 3 4
-<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a> 3 5 6
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>?&gt; .insert(t;[3 5 6])
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>a* b c
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a> 1 2 3
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a> 2 3 4
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a> 3 5 6
 </code></pre></div>
 <p><code>.rindex</code> removes the indexes. It returns 1 if an index was removed and 0 if there was none.</p>
 <!-- check-docs: continue -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>?&gt; .rindex(t)
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>1
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>?&gt; .rindex(t)
-<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>0
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>?&gt; .rindex(t)
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>1
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>?&gt; .rindex(t)
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>0
 </code></pre></div>
 <h2 id="database">Database<a class="headerlink" href="#database" title="Permanent link">&para;</a></h2>
 <p><code>.db</code> takes a dictionary from table name to table and returns a database. A database is a function that takes an SQL string and runs it over the tables. The result is a number, a string, a list or a list of rows, depending on its <a href="#the-shape-of-a-result">shape</a>, and can be used in ordinary Klong code.</p>
 <!-- check-docs: requires duckdb pandas -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>?&gt; .py("klongpy.db")
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>1
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>?&gt; T::.table([["a" [1 2 3]]])
-<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>a
-<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>1
-<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>2
-<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>3
-<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>?&gt; db::.db(:{;"T";T})
-<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>:db
-<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>?&gt; db("select * from T")
-<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a>[1 2 3]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>?&gt; .py("klongpy.db")
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>1
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>?&gt; T::.table([["a" [1 2 3]]])
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>a
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>1
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>2
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>3
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>?&gt; db::.db(:{;"T";T})
+<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>:db
+<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a>?&gt; db("select * from T")
+<a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a>[1 2 3]
 </code></pre></div>
 <p>Any DuckDB SQL works, for example a join:</p>
 <!-- check-docs: requires duckdb pandas -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>?&gt; .py("klongpy.db")
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>1
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>?&gt; T::.table([["a" [1 2 3]] ["b" [2 3 4]]])
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>a b
-<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>1 2
-<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>2 3
-<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>3 4
-<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>?&gt; G::.table([["c" [3 4 5]]])
-<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>c
-<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>3
-<a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a>4
-<a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a>5
-<a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a>?&gt; q:::{;"T";T;"G";G}
-<a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a>:{["T" a b
-<a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a>1 2
-<a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a>2 3
-<a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a>3 4] ["G" c
-<a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a>3
-<a id="__codelineno-8-19" name="__codelineno-8-19" href="#__codelineno-8-19"></a>4
-<a id="__codelineno-8-20" name="__codelineno-8-20" href="#__codelineno-8-20"></a>5]}
-<a id="__codelineno-8-21" name="__codelineno-8-21" href="#__codelineno-8-21"></a>?&gt; db::.db(q)
-<a id="__codelineno-8-22" name="__codelineno-8-22" href="#__codelineno-8-22"></a>:db
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>?&gt; .py("klongpy.db")
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>1
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>?&gt; T::.table([["a" [1 2 3]] ["b" [2 3 4]]])
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>a b
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>1 2
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>2 3
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>3 4
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>?&gt; G::.table([["c" [3 4 5]]])
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>c
+<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>3
+<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a>4
+<a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a>5
+<a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a>?&gt; q:::{;"T";T;"G";G}
+<a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a>:{["T" a b
+<a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a>1 2
+<a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a>2 3
+<a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a>3 4] ["G" c
+<a id="__codelineno-10-18" name="__codelineno-10-18" href="#__codelineno-10-18"></a>3
+<a id="__codelineno-10-19" name="__codelineno-10-19" href="#__codelineno-10-19"></a>4
+<a id="__codelineno-10-20" name="__codelineno-10-20" href="#__codelineno-10-20"></a>5]}
+<a id="__codelineno-10-21" name="__codelineno-10-21" href="#__codelineno-10-21"></a>?&gt; db::.db(q)
+<a id="__codelineno-10-22" name="__codelineno-10-22" href="#__codelineno-10-22"></a>:db
 </code></pre></div>
 <p>The join:</p>
 <!-- check-docs: continue -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>?&gt; db("select * from T join G on G.c = T.b")
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>[[2 3 3] [3 4 4]]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>?&gt; db("select * from T join G on G.c = T.b")
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>[[2 3 3] [3 4 4]]
 </code></pre></div>
 <h3 id="the-shape-of-a-result">The shape of a result<a class="headerlink" href="#the-shape-of-a-result" title="Permanent link">&para;</a></h3>
 <p>The shape of a result depends on how many rows and columns the query returns, so write code that tests the shape or fix it in the query. In the examples, <code>T</code> has the columns <code>id</code> (integers), <code>name</code> (strings) and <code>x</code> (reals).</p>
@@ -2362,92 +2425,92 @@
 </tbody>
 </table>
 <!-- check-docs: requires duckdb pandas -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>?&gt; .py("klongpy.db")
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>1
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>?&gt; T::.table(:{;"id";[1 2 3];"name";["a" "b" "c"];"x";[1.5 2.5 3.5]})
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>id name   x
-<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a> 1    a 1.5
-<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a> 2    b 2.5
-<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a> 3    c 3.5
-<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>?&gt; db::.db(:{;"T";T})
-<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>:db
-<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>?&gt; db("select id from T where id=2")
-<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a>2
-<a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a>?&gt; db("select name from T where id=2")
-<a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a>"b"
-<a id="__codelineno-10-14" name="__codelineno-10-14" href="#__codelineno-10-14"></a>?&gt; db("select name from T")
-<a id="__codelineno-10-15" name="__codelineno-10-15" href="#__codelineno-10-15"></a>["a" "b" "c"]
-<a id="__codelineno-10-16" name="__codelineno-10-16" href="#__codelineno-10-16"></a>?&gt; db("select name, x from T where id=2")
-<a id="__codelineno-10-17" name="__codelineno-10-17" href="#__codelineno-10-17"></a>["b" 2.5]
-<a id="__codelineno-10-18" name="__codelineno-10-18" href="#__codelineno-10-18"></a>?&gt; db("select id, x from T")
-<a id="__codelineno-10-19" name="__codelineno-10-19" href="#__codelineno-10-19"></a>[[1.0 1.5] [2.0 2.5] [3.0 3.5]]
-<a id="__codelineno-10-20" name="__codelineno-10-20" href="#__codelineno-10-20"></a>?&gt; db("select * from T where id&gt;9")
-<a id="__codelineno-10-21" name="__codelineno-10-21" href="#__codelineno-10-21"></a>[]
-<a id="__codelineno-10-22" name="__codelineno-10-22" href="#__codelineno-10-22"></a>?&gt; db("select null")
-<a id="__codelineno-10-23" name="__codelineno-10-23" href="#__codelineno-10-23"></a>:undefined
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>?&gt; .py("klongpy.db")
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>1
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>?&gt; T::.table(:{;"id";[1 2 3];"name";["a" "b" "c"];"x";[1.5 2.5 3.5]})
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>id name   x
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a> 1    a 1.5
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a> 2    b 2.5
+<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a> 3    c 3.5
+<a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>?&gt; db::.db(:{;"T";T})
+<a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a>:db
+<a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a>?&gt; db("select id from T where id=2")
+<a id="__codelineno-12-11" name="__codelineno-12-11" href="#__codelineno-12-11"></a>2
+<a id="__codelineno-12-12" name="__codelineno-12-12" href="#__codelineno-12-12"></a>?&gt; db("select name from T where id=2")
+<a id="__codelineno-12-13" name="__codelineno-12-13" href="#__codelineno-12-13"></a>"b"
+<a id="__codelineno-12-14" name="__codelineno-12-14" href="#__codelineno-12-14"></a>?&gt; db("select name from T")
+<a id="__codelineno-12-15" name="__codelineno-12-15" href="#__codelineno-12-15"></a>["a" "b" "c"]
+<a id="__codelineno-12-16" name="__codelineno-12-16" href="#__codelineno-12-16"></a>?&gt; db("select name, x from T where id=2")
+<a id="__codelineno-12-17" name="__codelineno-12-17" href="#__codelineno-12-17"></a>["b" 2.5]
+<a id="__codelineno-12-18" name="__codelineno-12-18" href="#__codelineno-12-18"></a>?&gt; db("select id, x from T")
+<a id="__codelineno-12-19" name="__codelineno-12-19" href="#__codelineno-12-19"></a>[[1.0 1.5] [2.0 2.5] [3.0 3.5]]
+<a id="__codelineno-12-20" name="__codelineno-12-20" href="#__codelineno-12-20"></a>?&gt; db("select * from T where id&gt;9")
+<a id="__codelineno-12-21" name="__codelineno-12-21" href="#__codelineno-12-21"></a>[]
+<a id="__codelineno-12-22" name="__codelineno-12-22" href="#__codelineno-12-22"></a>?&gt; db("select null")
+<a id="__codelineno-12-23" name="__codelineno-12-23" href="#__codelineno-12-23"></a>:undefined
 </code></pre></div>
 <p>A row with columns of different types is a list of mixed values (<code>["b" 2.5]</code>). A result of several columns of numbers is one array, so the integers <code>id</code> and the reals <code>x</code> become reals together. A query that selects a column with a <code>where</code> that matches one row gives a bare value, not a list of one: ask for the row count first (<code>select count(*) from T where ...</code>) when the code cannot know.</p>
 <h3 id="missing-values">Missing values<a class="headerlink" href="#missing-values" title="Permanent link">&para;</a></h3>
 <p>A column of a table is one type. A list that contains <code>:undefined</code>, such as <code>[1.5 2.5 :undefined]</code>, is not a column of numbers, so the whole column becomes text, and the missing value is the text <code>undefined</code>:</p>
 <!-- check-docs: requires duckdb pandas -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>?&gt; .py("klongpy.db")
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>1
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>?&gt; U::.table(:{;"id";[1 2 3];"f";[1.5 2.5 :undefined]})
-<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>id         f
-<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a> 1       1.5
-<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a> 2       2.5
-<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a> 3 undefined
-<a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>?&gt; e::.db(:{;"U";U})
-<a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a>:db
-<a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a>?&gt; e("select typeof(f) from U limit 1")
-<a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a>"VARCHAR"
-<a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a>?&gt; e("select f from U")
-<a id="__codelineno-11-13" name="__codelineno-11-13" href="#__codelineno-11-13"></a>["1.5" "2.5" "undefined"]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>?&gt; .py("klongpy.db")
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>1
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>?&gt; U::.table(:{;"id";[1 2 3];"f";[1.5 2.5 :undefined]})
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>id         f
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a> 1       1.5
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a> 2       2.5
+<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a> 3 undefined
+<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a>?&gt; e::.db(:{;"U";U})
+<a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a>:db
+<a id="__codelineno-13-10" name="__codelineno-13-10" href="#__codelineno-13-10"></a>?&gt; e("select typeof(f) from U limit 1")
+<a id="__codelineno-13-11" name="__codelineno-13-11" href="#__codelineno-13-11"></a>"VARCHAR"
+<a id="__codelineno-13-12" name="__codelineno-13-12" href="#__codelineno-13-12"></a>?&gt; e("select f from U")
+<a id="__codelineno-13-13" name="__codelineno-13-13" href="#__codelineno-13-13"></a>["1.5" "2.5" "undefined"]
 </code></pre></div>
 <p>Arithmetic on that column is a SQL error (<code>avg(VARCHAR)</code>). Choose a value that cannot occur, such as -1, store that, and let SQL turn it into null with <code>nullif</code>, which aggregates then skip:</p>
 <!-- check-docs: requires duckdb pandas -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>?&gt; .py("klongpy.db")
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>1
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>?&gt; V::.table(:{;"id";[1 2 3];"f";[1.5 2.5 -1]})
-<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>id    f
-<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a> 1  1.5
-<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a> 2  2.5
-<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a> 3 -1.0
-<a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>?&gt; g::.db(:{;"V";V})
-<a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a>:db
-<a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a>?&gt; g("select avg(nullif(f,-1)) from V")
-<a id="__codelineno-12-11" name="__codelineno-12-11" href="#__codelineno-12-11"></a>2.0
-<a id="__codelineno-12-12" name="__codelineno-12-12" href="#__codelineno-12-12"></a>?&gt; g("select count(f), count(nullif(f,-1)) from V")
-<a id="__codelineno-12-13" name="__codelineno-12-13" href="#__codelineno-12-13"></a>[3 2]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>?&gt; .py("klongpy.db")
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>1
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>?&gt; V::.table(:{;"id";[1 2 3];"f";[1.5 2.5 -1]})
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>id    f
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a> 1  1.5
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a> 2  2.5
+<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a> 3 -1.0
+<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a>?&gt; g::.db(:{;"V";V})
+<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a>:db
+<a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a>?&gt; g("select avg(nullif(f,-1)) from V")
+<a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a>2.0
+<a id="__codelineno-14-12" name="__codelineno-14-12" href="#__codelineno-14-12"></a>?&gt; g("select count(f), count(nullif(f,-1)) from V")
+<a id="__codelineno-14-13" name="__codelineno-14-13" href="#__codelineno-14-13"></a>[3 2]
 </code></pre></div>
 <p>A null in a result (<code>select null</code>, or a missing value of a pandas DataFrame) is returned as <code>:undefined</code>.</p>
 <h3 id="errors">Errors<a class="headerlink" href="#errors" title="Permanent link">&para;</a></h3>
 <p>A SQL error is a Klong error that carries DuckDB's message, which names the statement and the position:</p>
 <!-- check-docs: requires duckdb pandas -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>?&gt; .py("klongpy.db")
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>1
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>?&gt; d0::.db(:{})
-<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>:db
-<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>?&gt; d0("select nope from")
-<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>error: Parser Error: syntax error at or near "from"
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>?&gt; .py("klongpy.db")
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>1
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>?&gt; d0::.db(:{})
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a>:db
+<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a>?&gt; d0("select nope from")
+<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a>error: Parser Error: syntax error at or near "from"
 </code></pre></div>
 <h2 id="pandas-dataframe-integration">Pandas DataFrame integration<a class="headerlink" href="#pandas-dataframe-integration" title="Permanent link">&para;</a></h2>
 <p>A pandas DataFrame stored in the interpreter becomes a table with <code>.table</code>. This returns <code>[25 30 35 40]</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">klongpy</span><span class="w"> </span><span class="kn">import</span> <span class="n">KlongInterpreter</span>
-<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
-<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>
-<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="n">data</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'Name'</span><span class="p">:</span> <span class="p">[</span><span class="s1">'Alice'</span><span class="p">,</span> <span class="s1">'Bob'</span><span class="p">,</span> <span class="s1">'Charlie'</span><span class="p">,</span> <span class="s1">'David'</span><span class="p">],</span>
-<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>        <span class="s1">'Age'</span><span class="p">:</span> <span class="p">[</span><span class="mi">25</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">35</span><span class="p">,</span> <span class="mi">40</span><span class="p">]}</span>
-<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a><span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
-<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>
-<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a><span class="n">klong</span> <span class="o">=</span> <span class="n">KlongInterpreter</span><span class="p">()</span>
-<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a><span class="n">klong</span><span class="p">[</span><span class="s1">'df'</span><span class="p">]</span> <span class="o">=</span> <span class="n">df</span>
-<a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a><span class="n">r</span> <span class="o">=</span> <span class="n">klong</span><span class="p">(</span><span class="s2">"""</span>
-<a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a><span class="s2">.py("klongpy.db")</span>
-<a id="__codelineno-14-12" name="__codelineno-14-12" href="#__codelineno-14-12"></a><span class="s2">t::.table(df)</span>
-<a id="__codelineno-14-13" name="__codelineno-14-13" href="#__codelineno-14-13"></a><span class="s2">db::.db(:{;"people";t})</span>
-<a id="__codelineno-14-14" name="__codelineno-14-14" href="#__codelineno-14-14"></a><span class="s2">db("select Age from people")</span>
-<a id="__codelineno-14-15" name="__codelineno-14-15" href="#__codelineno-14-15"></a><span class="s2">"""</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">klongpy</span><span class="w"> </span><span class="kn">import</span> <span class="n">KlongInterpreter</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="n">data</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'Name'</span><span class="p">:</span> <span class="p">[</span><span class="s1">'Alice'</span><span class="p">,</span> <span class="s1">'Bob'</span><span class="p">,</span> <span class="s1">'Charlie'</span><span class="p">,</span> <span class="s1">'David'</span><span class="p">],</span>
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a>        <span class="s1">'Age'</span><span class="p">:</span> <span class="p">[</span><span class="mi">25</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">35</span><span class="p">,</span> <span class="mi">40</span><span class="p">]}</span>
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a>
+<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a><span class="n">klong</span> <span class="o">=</span> <span class="n">KlongInterpreter</span><span class="p">()</span>
+<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a><span class="n">klong</span><span class="p">[</span><span class="s1">'df'</span><span class="p">]</span> <span class="o">=</span> <span class="n">df</span>
+<a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a><span class="n">r</span> <span class="o">=</span> <span class="n">klong</span><span class="p">(</span><span class="s2">"""</span>
+<a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a><span class="s2">.py("klongpy.db")</span>
+<a id="__codelineno-16-12" name="__codelineno-16-12" href="#__codelineno-16-12"></a><span class="s2">t::.table(df)</span>
+<a id="__codelineno-16-13" name="__codelineno-16-13" href="#__codelineno-16-13"></a><span class="s2">db::.db(:{;"people";t})</span>
+<a id="__codelineno-16-14" name="__codelineno-16-14" href="#__codelineno-16-14"></a><span class="s2">db("select Age from people")</span>
+<a id="__codelineno-16-15" name="__codelineno-16-15" href="#__codelineno-16-15"></a><span class="s2">"""</span><span class="p">)</span>
 </code></pre></div>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>

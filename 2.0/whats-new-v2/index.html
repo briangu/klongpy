@@ -1395,6 +1395,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../fast_columnar_database/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parquet, columnar tables and SQL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../ipc_capabilities/" class="md-nav__link">
         
   
@@ -1487,34 +1515,6 @@
     
   
     WebSockets
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../fast_columnar_database/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Columnar tables and SQL
   
 
     
@@ -2397,6 +2397,7 @@
 </table>
 <p>A v2 wheel installs both. The Rust tools <code>lint</code>, <code>check</code>, <code>compile c</code>, <code>fpga source</code> and <code>ast</code> run from either command. <code>kg --capabilities</code> reports which features the installed binary has. <a href="../what-runs-where/">What Runs Where</a></p>
 <h2 id="tables-and-time-series-queries">Tables and time-series queries<a class="headerlink" href="#tables-and-time-series-queries" title="Permanent link">&para;</a></h2>
+<p>Since RC1, desktop source builds can open a local Parquet file directly with <code>.table("trades.parquet")</code>. Look up columns by name and use ordinary Klong functions on them. <a href="../fast_columnar_database/#open-a-read-only-parquet-table">Read a Parquet tape and calculate VWAP</a></p>
 <p><code>.table</code> creates ordered columns and <code>.index</code> adds a key for upserts. A later SQL query sees changes made through any reference to the same table. Use <code>.db("trades.duckdb")</code> for durable storage or pass named Klong tables to <code>.db</code> to query them in memory. Both hosts support the same Klong database code, and the Python host also exchanges tables with pandas and Arrow. <a href="../fast_columnar_database/">Columnar tables and SQL</a></p>
 <p>The status of each target (stable, passes conformance, subset, experimental) is in the table on the <a href="../#targets-and-status">home page</a>, and the hardware status is in the <a href="../native/#status-what-has-and-has-not-been-proven">status table of the board firmware</a>.</p>
 <h2 id="cpu-the-numpy-backend">CPU: the NumPy backend<a class="headerlink" href="#cpu-the-numpy-backend" title="Permanent link">&para;</a></h2>
