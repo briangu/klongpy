@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 
 from klongpy import KlongInterpreter
-from klongpy.core import KLONG_UNDEFINED
+from klongpy.core import KGSym, KLONG_UNDEFINED
+from klongpy.native_ext import native
 from .peer import connect, server
 from .runtime import evaluate, load, required
 
@@ -169,3 +170,41 @@ def test_sql_result_integers_and_scale_zero_decimals_are_exact(kind, request, tm
             ("DECIMAL(38,0)", -(10**38 - 1)),
         ):
             assert peer.request(f'$d("SELECT CAST(\'{number}\' AS {type_name})")') == str(number)
+
+
+def test_read_only_parquet_table(host, tmp_path):
+    assert evaluate(host, load("parquet_table.kg") + ";1", tmp_path) == "1"
+
+
+@pytest.mark.parametrize("kind", ["kg", "kgpy"])
+def test_parquet_table_over_ipc_loads_unread_columns(kind, request, tmp_path):
+    with server(request.getfixturevalue(kind), kind, tmp_path) as (port, _), connect(port) as peer:
+        peer.request("""d::.db(:{});d("COPY (SELECT 12 AS px, 3 AS qty) TO 'trade.parquet' (FORMAT PARQUET)");1""")
+        tape = peer.request('.table("trade.parquet")')
+        np.testing.assert_array_equal(tape[KGSym("px")], [12])
+        np.testing.assert_array_equal(tape[KGSym("qty")], [3])
+
+
+def test_parquet_literal_names_and_row_groups(host, storage_driver, tmp_path):
+    path = tmp_path / "desk's tape[1].parquet"
+    other = tmp_path / "desk's tape1.parquet"
+    with closing(storage_driver.connect()) as db:
+        db.execute("""COPY (SELECT i AS "bid""px", CASE WHEN i=2048 THEN NULL ELSE i END AS qty
+                            FROM range(5000) t(i)) TO ? (FORMAT PARQUET, ROW_GROUP_SIZE 2048)""", [str(path)])
+        db.execute("COPY (SELECT -1 AS qty) TO ? (FORMAT PARQUET)", [str(other)])
+    query = f't::.table("{path.name}");.json([;#t;(t@"bid""px")@[0 2048 -1];(t@"qty")@[2047 2048 2049]])'
+    assert evaluate(host, query, tmp_path) == '"[5000,[0,2048,4999],[2047,null,2049]]"'
+
+
+def test_parquet_python_handle_is_read_only(storage_driver, tmp_path):
+    path = tmp_path / "stocks.parquet"
+    with closing(storage_driver.connect()) as db:
+        db.execute("COPY (SELECT i AS px FROM range(3) t(i)) TO ? (FORMAT PARQUET)", [str(path)])
+    engine = KlongInterpreter()
+    engine["path"] = str(path)
+    table = engine(".table(path)")
+    assert len(table) == 3
+    assert table.columns == ["px"]
+    np.testing.assert_array_equal(table["px"], [0, 1, 2])
+    with pytest.raises(native().NativeError, match="read-only"):
+        table["px"] = [7, 8, 9]

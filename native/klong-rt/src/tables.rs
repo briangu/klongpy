@@ -50,11 +50,20 @@ fn columns(value: &Value) -> Result<Vec<(Value, Value)>> {
 }
 
 pub fn register(interp: &mut Interp) {
+    register_with_open(interp, |_| None);
+}
+
+pub(crate) fn register_with_open(interp: &mut Interp, open: impl Fn(&str) -> Option<Result<Value>> + 'static) {
     interp.register(
         ".table",
         1,
-        Rc::new(|ip: &mut Interp, a: &[Value]| {
+        Rc::new(move |ip: &mut Interp, a: &[Value]| {
             let source = one(a, ".table")?;
+            if let Value::Str(path) = source {
+                if let Some(result) = open(path.as_str()) {
+                    return result;
+                }
+            }
             if let Some(result) = source.host_table(ip) {
                 return result;
             }
@@ -78,7 +87,7 @@ pub fn register(interp: &mut Interp) {
             table_arg(table, ".index")?.set_index(&names.unhost(".index")?)
         }),
     );
-    interp.register(".rindex", 1, Rc::new(|_: &mut Interp, a: &[Value]| Ok(Value::bool(table_arg(one(a, ".rindex")?, ".rindex")?.reset_index()))));
+    interp.register(".rindex", 1, Rc::new(|_: &mut Interp, a: &[Value]| Ok(Value::bool(table_arg(one(a, ".rindex")?, ".rindex")?.try_reset_index()?))));
     interp.register(
         ".schema",
         1,

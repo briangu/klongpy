@@ -9,6 +9,10 @@ pub trait Platform {
     /// Register the system functions supplied by this embedding.
     fn register(&self, _interp: &mut klong_core::Interp) {}
 
+    /// Open a file as a native column table when the platform supplies a reader.
+    #[cfg(feature = "tables")]
+    fn open_table(&self, _path: &str) -> Option<klong_core::error::Result<klong_core::Value>> { None }
+
     /// Additional compiled capabilities the embedding application supplies.
     fn features(&self) -> &[&str] { &[] }
 

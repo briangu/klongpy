@@ -27,7 +27,7 @@ pub fn table_column_type(data: &TableData, index: usize) -> Option<u8> {
 
 impl Encoder<'_> {
     pub(super) fn table(&mut self, table: &Table, depth: usize) -> Result<()> {
-        let data = table.data();
+        let data = table.materialized_data()?;
         let keys = data.key_columns();
         let part_depth = depth + usize::from(!keys.is_empty());
         if part_depth + 1 >= MAX_DEPTH {

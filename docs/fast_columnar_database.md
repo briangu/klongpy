@@ -1,4 +1,4 @@
-# Columnar tables and SQL
+# Parquet, columnar tables and SQL
 
 Desktop `kg` and `kgpy` provide `.table` for equal-length named columns and `.db` for SQL. A database opened on a path persists in a DuckDB file. A database opened on a dictionary exposes its Klong tables as live SQL views. A later query sees inserts and keyed updates made through a table alias.
 
@@ -13,6 +13,38 @@ kg -e 't::.table(:{;"qty";[2 3 5]});d::.db(:{;"trades";t});d("SELECT sum(qty) FR
 This prints `10`. A firmware build can enable just the in-memory table operations. Consult `kg --capabilities` on the desktop, or `.ver()` in firmware, for the installed features. [Native build guide](native/building.md)
 
 The built-in SQL interface returns SQL nulls as `:undefined`. On the default desktop build, integers and scale-zero decimals retain their exact values, including 128-bit integers. Decimals with a fractional scale return Klong floats. For timestamps, select `epoch_ns(ts)` to keep nanosecond precision. Use `CAST(value AS VARCHAR)` for a textual date or time.
+
+## Open a read-only Parquet table
+
+Use a desktop `kg` or `kgpy` built from `main` after RC1. Parquet support comes with the default desktop build. [Build and install standalone kg](native/building.md#install-for-everyday-use)
+
+To try it from an empty directory, run these two lines at the `kg` prompt. They create a small Parquet file with two IBM trades and one AMD trade. If you already have a tape with `sym`, `px`, and `qty` columns, skip to the next block.
+
+```klong
+db::.db(:{})
+db("COPY (SELECT * FROM (VALUES ('IBM',100.0,2),('AMD',80.0,4),('IBM',106.0,1)) AS t(sym,px,qty)) TO 'trades.parquet' (FORMAT PARQUET)")
+```
+
+Open the file and compute the volume-weighted average price (VWAP) for each symbol in first-seen order.
+
+```klong
+trades::.table("trades.parquet")
+.schema(trades)
+#trades
+sym::trades@"sym";px::trades@"px";qty::trades@"qty"
+vwap(ix)::{[w];w::qty@ix;(+/(px@ix)*w)%+/w}
+vwap'=sym
+```
+
+For the sample tape, `.schema(trades)` gives `["sym" "px" "qty"]` and `#trades` gives `3`. Both come from file metadata. The first lookup of each column decodes its values into a Klong vector. The final expression gives `[102.0 80.0]`. IBM traded two shares at 100 and one at 106, for an average of 102. AMD’s only trade was at 80.
+
+Each requested column must fit in memory. Repeated lookups and table aliases share cached columns. Inserts, column replacement and index changes raise a read-only error. Keep the source file stable while reading new columns. If it changes, open a fresh table. Operations that publish or export the entire table, including passing it to `.db` or sending it over IPC, materialize all columns. For an SQL aggregate directly over disk, use `read_parquet` in a DuckDB query.
+
+On Unix, DuckDB can fail to open a filename containing both a literal backslash and a glob character such as `[`. A symlink with a simple name works around this.
+
+SQL NULL becomes `:undefined`. Timestamps become integer nanoseconds since the Unix epoch when they fit DuckDB’s nanosecond range. Dates, times and intervals become text. Decimal columns with a fractional scale become Klong floats. Unsupported column types, including nested lists and structs, raise a type error when read. Other columns remain available.
+
+## Python database adapter
 
 The examples below use the Python database adapter for pandas operations, table display and key-value stores. Install the extra and load it with `.py("klongpy.db")`.
 

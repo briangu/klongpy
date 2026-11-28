@@ -43,11 +43,11 @@ nav:
       - System Functions and Variables: 'system-functions.md'
       - Conformance suite: 'conformance.md'
   - Data & Systems:
+      - Parquet, columnar tables and SQL: 'fast_columnar_database.md'
       - Inter-Process Communication (IPC) Capabilities: 'ipc_capabilities.md'
       - Timer: 'timer.md'
       - Web Server: 'web_server.md'
       - WebSockets: 'websockets.md'
-      - Columnar tables and SQL: 'fast_columnar_database.md'
       - Table and Key-Value Stores: 'table_and_key_value_stores.md'
   - Native Runtime:
       - Native Runtime: 'native/index.md'

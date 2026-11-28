@@ -529,7 +529,10 @@ impl<P: Platform + 'static> Runtime<P> {
         exact::register(&mut interp);
         json::register(&mut interp);
         #[cfg(feature = "tables")]
-        tables::register(&mut interp);
+        {
+            let sh = shared.clone();
+            tables::register_with_open(&mut interp, move |path| sh.platform.borrow().open_table(path));
+        }
         shared.platform.borrow().register(&mut interp);
         // .e (Epsilon), as KlongPy has it
         let e = interp.syms.intern(".e");

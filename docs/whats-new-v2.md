@@ -15,6 +15,8 @@ A v2 wheel installs both. The Rust tools `lint`, `check`, `compile c`, `fpga sou
 
 ## Tables and time-series queries
 
+Since RC1, desktop source builds can open a local Parquet file directly with `.table("trades.parquet")`. Look up columns by name and use ordinary Klong functions on them. [Read a Parquet tape and calculate VWAP](fast_columnar_database.md#open-a-read-only-parquet-table)
+
 `.table` creates ordered columns and `.index` adds a key for upserts. A later SQL query sees changes made through any reference to the same table. Use `.db("trades.duckdb")` for durable storage or pass named Klong tables to `.db` to query them in memory. Both hosts support the same Klong database code, and the Python host also exchanges tables with pandas and Arrow. [Columnar tables and SQL](fast_columnar_database.md)
 
 The status of each target (stable, passes conformance, subset, experimental) is in the table on the [home page](index.md#targets-and-status), and the hardware status is in the [status table of the board firmware](native/index.md#status-what-has-and-has-not-been-proven).

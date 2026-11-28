@@ -1,4 +1,4 @@
-//! Ordered, mutable columnar tables shared by the runtime and host integrations.
+//! Ordered columnar tables shared by the runtime and host integrations.
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
@@ -9,7 +9,12 @@ use crate::error::Result;
 use crate::value::{key_eq, take_deferred, try_push, try_vec, Ext, ExtBox, List};
 use crate::{Error, Flt, Int, Interp, Value};
 
-pub struct Table(RefCell<TableData>);
+type ColumnLoader = Box<dyn Fn(usize) -> Result<Value>>;
+
+pub struct Table {
+    data: RefCell<TableData>,
+    load_column: Option<ColumnLoader>,
+}
 
 pub struct TableData {
     columns: Vec<(Value, Value)>,
@@ -59,16 +64,6 @@ impl TableData {
 
     fn column_index(&self, name: &str) -> Option<usize> {
         self.columns.iter().position(|(key, _)| matches!(key, Value::Str(s) if s.as_str() == name))
-    }
-
-    fn column(&self, ip: &Interp, name: &Value) -> Value {
-        let name = match name {
-            Value::Str(s) => s.as_str(),
-            // q names the columns of a table with symbols.
-            Value::Sym(s) if self.symbol_lookup => ip.syms.name(*s),
-            _ => return Value::Undefined,
-        };
-        self.column_index(name).map(|i| self.columns[i].1.clone()).unwrap_or(Value::Undefined)
     }
 
     // A table owns its arrays until an evaluated column escapes. Reserve every
@@ -171,7 +166,69 @@ impl Table {
         }
         let mut key_columns = try_vec(key_count)?;
         key_columns.extend(0..key_count);
-        Ok(Self(RefCell::new(TableData { columns, key_columns, rows, revision: 0, last_rewrite_revision: 0, symbol_lookup, metadata: None })))
+        Ok(Self {
+            data: RefCell::new(TableData { columns, key_columns, rows, revision: 0, last_rewrite_revision: 0, symbol_lookup, metadata: None }),
+            load_column: None,
+        })
+    }
+
+    /// A read-only table. An undefined column slot means its array has yet to be read.
+    pub fn from_source(names: Vec<Value>, rows: usize, load: impl Fn(usize) -> Result<Value> + 'static) -> Result<Self> {
+        let mut columns = try_vec(names.len())?;
+        for name in names {
+            column_name(&name)?;
+            if columns.iter().any(|(existing, _)| key_eq(existing, &name)) {
+                return Err(Error::shape("table column names must be unique"));
+            }
+            columns.push((name, Value::Undefined));
+        }
+        Ok(Self {
+            data: RefCell::new(TableData { columns, rows, key_columns: Vec::new(), revision: 0, last_rewrite_revision: 0, symbol_lookup: false, metadata: None }),
+            load_column: Some(Box::new(load)),
+        })
+    }
+
+    fn require_writable(&self) -> Result<()> {
+        if self.load_column.is_some() {
+            return Err(Error::typ("file-backed table is read-only"));
+        }
+        Ok(())
+    }
+
+    fn column_at(&self, index: usize) -> Result<Value> {
+        let data = self.data();
+        let value = &data.columns[index].1;
+        if let Some(load) = &self.load_column {
+            if matches!(value, Value::Undefined) {
+                let column = load(index)?;
+                if column_len(&column)? != data.rows {
+                    return Err(Error::shape("file-backed column length changed; reopen the table"));
+                }
+                drop(data);
+                self.data.borrow_mut().columns[index].1 = column.clone();
+                return Ok(column);
+            }
+        }
+        Ok(value.clone())
+    }
+
+    pub fn column(&self, name: &str) -> Result<Value> {
+        let index = self.data().column_index(name);
+        match index {
+            Some(i) => self.column_at(i),
+            None => Ok(Value::Undefined),
+        }
+    }
+
+    /// Consumers that serialize or publish a complete table need every column.
+    pub fn materialized_data(&self) -> Result<Ref<'_, TableData>> {
+        if self.load_column.is_some() {
+            let count = self.data().columns.len();
+            for i in 0..count {
+                self.column_at(i)?;
+            }
+        }
+        Ok(self.data())
     }
 
     pub fn from_value(value: &Value) -> Option<&Self> {
@@ -185,19 +242,21 @@ impl Table {
         Value::Ext(Rc::new(ExtBox(Box::new(self))))
     }
 
+    /// Resident slots and schema. Use materialized_data when reading all column values.
     pub fn data(&self) -> Ref<'_, TableData> {
-        self.0.borrow()
+        self.data.borrow()
     }
 
     pub fn set_metadata(&self, metadata: Rc<dyn Any>) {
-        self.0.borrow_mut().metadata = Some(metadata);
+        self.data.borrow_mut().metadata = Some(metadata);
     }
 
     pub fn set_index(&self, names: &Value) -> Result<Value> {
+        self.require_writable()?;
         if !names.is_list() || names.is_empty() {
             return Err(Error::typ(".index: expected a nonempty list of column names"));
         }
-        let mut data = self.0.borrow_mut();
+        let mut data = self.data.borrow_mut();
         if !data.key_columns.is_empty() {
             return Err(Error::typ(".index: the table already has an index"));
         }
@@ -216,8 +275,13 @@ impl Table {
         Ok(result)
     }
 
+    pub fn try_reset_index(&self) -> Result<bool> {
+        self.require_writable()?;
+        Ok(self.reset_index())
+    }
+
     pub fn reset_index(&self) -> bool {
-        let mut data = self.0.borrow_mut();
+        let mut data = self.data.borrow_mut();
         if data.key_columns.is_empty() {
             return false;
         }
@@ -227,6 +291,7 @@ impl Table {
     }
 
     pub fn join_column(&self, pair: &Value) -> Result<()> {
+        self.require_writable()?;
         if !pair.is_list() || pair.len() != Some(2) {
             return Err(Error::typ(",: a table can be joined with a [name values] pair"));
         }
@@ -239,9 +304,10 @@ impl Table {
     }
 
     pub fn set_column(&self, name: Value, values: Value) -> Result<()> {
+        self.require_writable()?;
         let column = column_name(&name)?;
         let len = column_len(&values)?;
-        let mut data = self.0.borrow_mut();
+        let mut data = self.data.borrow_mut();
         if !data.columns.is_empty() && len != data.rows {
             return Err(Error::shape("table columns have different lengths"));
         }
@@ -257,10 +323,11 @@ impl Table {
     }
 
     pub fn insert(&self, input: &Value) -> Result<()> {
+        self.require_writable()?;
         if !input.is_list() {
             return Err(Error::typ(".insert: expected a row or a list of rows"));
         }
-        let mut data = self.0.borrow_mut();
+        let mut data = self.data.borrow_mut();
         let width = data.columns.len();
         if width == 0 {
             return Err(Error::shape(".insert: a table needs columns before inserting rows"));
@@ -344,16 +411,20 @@ impl Ext for Table {
     }
 
     fn find(&self, ip: &mut Interp, name: &Value) -> Option<Result<Value>> {
-        let data = self.data();
+        let column = |name: &Value| match name {
+            Value::Str(s) => self.column(s.as_str()),
+            Value::Sym(s) if self.data().symbol_lookup => self.column(ip.syms.name(*s)),
+            _ => Ok(Value::Undefined),
+        };
         Some(if name.is_list() {
             (|| {
                 let names = checked_items(name)?;
                 let mut columns = try_vec(names.len())?;
-                columns.extend(names.iter().map(|name| data.column(ip, name)));
+                for name in &names { columns.push(column(name)?); }
                 Value::from_items(columns)
             })()
         } else {
-            Ok(data.column(ip, name))
+            column(name)
         })
     }
 }

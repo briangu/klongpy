@@ -163,7 +163,7 @@ impl Column {
 }
 
 fn snapshot(conn: &Connection, v: &Value, ip: &Interp) -> Result<(u64, Arc<Snapshot>)> {
-    let t = Table::from_value(v).ok_or_else(|| Error::typ(".db expects table values"))?.data();
+    let t = Table::from_value(v).ok_or_else(|| Error::typ(".db expects table values"))?.materialized_data()?;
     let mut columns = Vec::new();
     for (name, value) in t.columns() {
         let Value::Str(name) = name else {

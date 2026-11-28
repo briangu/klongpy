@@ -15,6 +15,10 @@ Running the CLI build-status test with a real build host configured exposed an e
 
 The 64-lane synthesis report originally attributed 192 output words to every tick. Inspecting the generated kernel and Vitis loop reports showed a single summary write per replay and one input tick per cycle per lane. The synthesis reporter now distinguishes the per-tick loops from initialization and the final write. The two-word trade-bar input reports two cycles per trade.
 
+## Reading a Parquet tape from Klong
+
+Originally `t::.table("trades.parquet")` raised a type error requiring column definitions. Fixed for the built-in desktop table constructor. The [Parquet regression](programs/parquet_table.kg) reads named columns, computes VWAP by symbol in Klong, checks caching and file replacement, and tries writes through an alias. The same program runs on both desktop hosts.
+
 ## Open
 
 ### Passing a benchmark operation through a helper

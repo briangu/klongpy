@@ -119,7 +119,7 @@ impl NativeTable {
     fn export<'py>(&self, py: Python<'py>, function: &str, dependency: &str) -> PyResult<Bound<'py, PyAny>> {
         let owner = self.owner.borrow(py);
         let (columns, schema) = owner.with_ip(py, |ip| -> PyResult<_> {
-            let data = self.table()?.data();
+            let data = self.table()?.materialized_data().map_err(k2py)?;
             let columns = PyList::empty(py);
             for (i, (name, column)) in data.columns().iter().enumerate() {
                 let values = PyList::empty(py);
@@ -207,12 +207,8 @@ impl NativeTable {
         let owner = view.owner.borrow(py);
         view.roots.register(slf.as_any(), owner.graph_id)?;
         owner.with_ip(py, |ip| {
-            let data = view.table()?.data();
-            let column = data.columns().iter().find_map(|(name, value)| match name {
-                Value::Str(name) if name.as_str() == key => Some(value),
-                _ => None,
-            });
-            to_py(py, ip, column.unwrap_or(&Value::Undefined), Some(&view.owner))
+            let column = view.table()?.column(key).map_err(k2py)?;
+            to_py(py, ip, &column, Some(&view.owner))
         })
     }
 

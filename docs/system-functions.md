@@ -1759,12 +1759,12 @@ Example:   .fpga.info()
 
 ## Database
 
-Load with `.py("klongpy.db")`. See [Columnar tables and SQL](fast_columnar_database.md).
+Desktop builds include table and SQL operations. The examples below also cover the optional Python database adapter. [Open a read-only Parquet table](fast_columnar_database.md#open-a-read-only-parquet-table)
 
 | Name | Title | Description |
 |------|-------|-------------|
 | `.db(x)` | Create-db | Create a DuckDB database from a dictionary of tables. |
-| `.table(x)` | Table-Create | Create a table from column definitions. |
+| `.table(x)` | Table-Create | Create a table from column definitions or open a local Parquet file as a read-only table. |
 | `.insert(x;y)` | Table-Insert | Insert rows into a table. |
 | `.index(x;y)` | Create-Table-Index | Create an index on columns of a table. |
 | `.rindex(x)` | Reset-Table-Index | Remove the indexes of a table. |

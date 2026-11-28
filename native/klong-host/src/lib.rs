@@ -206,6 +206,11 @@ impl FileSystem for HostFs {
 impl Platform for HostPlatform {
     fn features(&self) -> &[&str] { &self.features }
 
+    #[cfg(feature = "duckdb")]
+    fn open_table(&self, path: &str) -> Option<klong_core::error::Result<klong_core::Value>> {
+        matches!(self.fs, Files::Host(_)).then(|| database::parquet::open(path))
+    }
+
     #[cfg(any(feature = "duckdb", feature = "binary-files", feature = "sqlite"))]
     fn register(&self, ip: &mut klong_core::Interp) {
         #[cfg(feature = "duckdb")]

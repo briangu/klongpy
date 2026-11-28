@@ -11,6 +11,18 @@ KlongPy 2 runs Klong on one interpreter, written in Rust. Two commands start it:
 
 The same interpreter is in firmware for microcontroller boards, and the tools `lint`, `check`, `compile c`, `fpga source` and `ast` run from either command. [What Runs Where](what-runs-where.md) says which part does what.
 
+## Open Parquet files as Klong tables
+
+Open a local trade tape, count its rows, and sum the quantities in three lines of Klong.
+
+```klong
+trades::.table("trades.parquet")
+#trades
++/trades@"qty"
+```
+
+The row count comes from file metadata. The sum reads only `qty` and caches it for the next calculation. Try it in a desktop `kg` or `kgpy` built from `main`. [Create a sample tape and calculate VWAP by symbol](fast_columnar_database.md#open-a-read-only-parquet-table)
+
 ## Targets and status
 
 The ticker plant with its journal implemented in Klong sustained **2,097,152 offered trades/s** on two AMD EPYC hosts connected by 100 GbE. Each batch synced to local NVMe and reached two subscribers before the publisher received its reply. Both one-minute runs verified 125,829,120 archived trades and met the 50 ms target for at least 99% of scheduled live and historical quotes. [Journal measurements](performance.md#klong-journal-on-100-gbe) · [FPGA analytics on committed trades](performance.md#fpga-analytics-on-committed-trades)

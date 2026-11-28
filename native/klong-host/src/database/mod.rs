@@ -1,4 +1,5 @@
 //! Desktop SQL. Each callable owns its connection and any live Klong relations.
+pub(super) mod parquet;
 mod scan;
 mod text;
 

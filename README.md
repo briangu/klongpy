@@ -25,6 +25,8 @@ The same interpreter is in firmware for microcontroller boards, and the tools `l
 
 Full documentation: [https://www.klongpy.org/](https://www.klongpy.org/). New here? Read [Start Here](docs/getting-started.md).
 
+**Open Parquet files as Klong tables.** In a desktop build from `main`, `trades::.table("trades.parquet")` opens a read-only table. Type `+/trades@"qty"` to total the quantities. Only the quantity column is decoded, and subsequent calculations reuse it. [Try it with a three-trade file](https://www.klongpy.org/latest/fast_columnar_database/#open-a-read-only-parquet-table)
+
 The ticker plant with its journal implemented in Klong sustained **2,097,152 offered trades/s** on two AMD EPYC hosts connected by 100 GbE. Each batch synced to local NVMe and reached two subscribers before the publisher received its reply. Both one-minute runs verified 125,829,120 archived trades and met the 50 ms target for at least 99% of scheduled live and historical quotes. [Measurements and comparison with the previous Rust journal](https://www.klongpy.org/latest/performance/#klong-journal-on-100-gbe)
 
 ## Where it runs
