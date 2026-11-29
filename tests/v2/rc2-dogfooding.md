@@ -19,6 +19,20 @@ The 64-lane synthesis report originally attributed 192 output words to every tic
 
 Originally `t::.table("trades.parquet")` raised a type error requiring column definitions. Fixed for the built-in desktop table constructor. The [Parquet regression](programs/parquet_table.kg) reads named columns, computes VWAP by symbol in Klong, checks caching and file replacement, and tries writes through an alias. The same program runs on both desktop hosts.
 
+## Dot product under a heap limit
+
+Two resident float64 vectors of length 131,072 fit in a 2,304 KiB Klong heap. Computing `+/a*b` used to fail at the multiplication when it tried to allocate another MiB. Fixed for equal-length packed float vectors in the native speed build. Run `native/target/release/kg --heap-limit 2304K tests/v2/programs/dot_product.kg`. The [Klong regression](programs/dot_product.kg) also checks evaluation order and the materialized-product result across reduction boundaries. [Timings and worker experiment](../../docs/performance.md#dot-product-and-memory-bandwidth)
+
+The [worker-boundary regression](programs/dot_threads.kg) compares JSON digits against the materialized sum across the serial and parallel cutoffs. It runs with thread caps of one, three and eight. An early eight-worker policy took 65.5 µs for 262,144 pairs on the M2 Ultra, where serial took 52.7 µs. Requiring enough input for the whole configured pool keeps this size serial on eight-core allocations. [Measurements](../../docs/performance.md#size-dependent-threading-in-standalone-kg)
+
+## Grouped VWAP under a heap limit
+
+Grouping 262,144 trades evenly across four integer symbol codes raised a memory error at `groups::=keys` under `--heap-limit 5242880`. The input and its packed index matrix occupy 2 MiB each. The old runtime also retained the individual index vectors while packing the matrix. Fixed on the desktop speed path. The same [Klong reproducer](programs/group_vwap.kg) now passes under that limit, then checks group order, unequal group lengths, cancellation-sensitive VWAPs, and zero total weight. Grouping real symbols also packed a second copy of the indices. The [symbol regression](programs/group_symbol_memory.kg) now passes under 7 MiB and checks that a symbol and string with the same spelling form separate groups.
+
+## Timing reductions under strict level 2
+
+The [trade analytics driver](../../examples/stocks/analytics/reductions.kg) passes operations through a strict-level-2 timing helper. An initial calibration loop used a predicate and body that closed over local bindings and mentioned no argument. The loop passed one argument and raised an arity error. Referencing `x` in each callback fixed the driver. Running `native/target/release/kg --strict 2 examples/stocks/analytics/reductions.kg 32 1 interleaved` exercises the loop and prints timing records for the benchmark driver to check.
+
 ## Open
 
 ### Passing a benchmark operation through a helper
@@ -48,12 +62,6 @@ On the same Mac, a worker tried `cargo build --release --manifest-path native/kl
 ### Building both desktop commands on a fresh worker
 
 On a six-CPU Linux worker, we built `klong-cli` and then `native/klong-py` with the same absolute `CARGO_TARGET_DIR`. Each Cargo workspace built 305 DuckDB C++ objects in its own output directory. This made a small test-runner correction expensive to verify. On the replacement worker we set `CXX="ccache g++"` and used the same writable `CCACHE_DIR` for both builds. The CLI build took 7 minutes 16 seconds. The extension built in 42 seconds and `ccache -s` confirmed it reused all 305 objects. For RC2, document a tested cold-build command for the pair and how agents can reuse the C++ compilation between them.
-
-### Finding a standard library function by what it does
-
-While inspecting benchmark medians on 2026-11-19, `kg -e '.l("nstat");nstat.med([1 2 3])'` reported a missing member. Searching the library source turned up `nstat.M`. It returned `2`. I also tried `kg -e '.l("help");.l("nstat");help("median")'`; it printed only `[]`.
-
-The RC2 check is whether someone starting with the word “median” can discover the qualified spelling and a working example from the installed command, without opening the library source.
 
 ### Running a file of named regression cases
 
@@ -122,6 +130,14 @@ If the function already exists, the same mistake can return a plausible answer. 
 On November 20 the bench supervisor verified the RC1 flash on node 2, but `klong_bench.py status` still showed its earlier `0.0.1` greeting. The firmware answered `2.0.0-rc.1` when asked directly. After a flash, use `python3 native/tools/klong_bench.py --host HOST eval --node 2 '.ver()?"version"'` and keep the supervisor's readback receipt to identify the exact image. The bridge caches the greeting between polls.
 
 ## Fixed in the working tree
+
+### Summing a resident float matrix within a heap budget
+
+Running `kg --heap-limit 3328K tests/v2/programs/float_reductions.kg` originally failed at the column sum of a 2 × 131,072 float64 matrix. The two input rows occupy 2 MiB, and the result requires 1 MiB. The runtime copied the rows into intermediate vectors. The same [reproducer](programs/float_reductions.kg) now prints `PASS float reductions` under that budget. It also checks the order of additions using cancellation-sensitive rows.
+
+### Finding a standard library function by what it does
+
+Looking up the median previously required reading the library source. The [Klong reproducer](programs/help_median.kg) now prints `nstat.M(D)` and an example. From the shell, `kg help median` and `kgpy help median` find the same entry without loading a project. Running the advertised expression returns `3` on both hosts. [CLI regression](test_cli_automation.py)
 
 ### Retaining private state through a projection
 

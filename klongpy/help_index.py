@@ -12,6 +12,7 @@ import inspect
 import re
 import textwrap
 
+from .native_ext import native
 from .operator_help import operator_docs
 
 CATEGORIES = [
@@ -200,6 +201,9 @@ def help_text(topic):
         return part[0].full()
     if part:
         return "\n".join(e.summary() for e in part)
+    library = native().library_help(topic)
+    if library:
+        return library.rstrip("\n")
     return f"no help for '{topic}'; ]h lists all topics"
 
 

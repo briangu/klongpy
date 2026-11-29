@@ -12,6 +12,7 @@
 //! Offsets that cross to a caller are byte offsets here; the extension converts them to characters.
 pub mod ast;
 pub mod func;
+pub mod help;
 pub mod repl;
 
 /// The native stack of the threads that parse: the parser recurses.

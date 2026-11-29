@@ -61,6 +61,33 @@ def test_dense_integer_grade_heap_budget(kg, tmp_path):
                     options=("--heap-limit", str(5 * 1024 * 1024))) == "1"
 
 
+def test_float_matrix_reductions_under_heap_limit(kg, tmp_path):
+    result = evaluate(kg, load("float_reductions.kg") + ";1", tmp_path, options=("--heap-limit", "3328K"))
+    assert result.splitlines() == ["PASS float reductions", "1"]
+
+
+def test_dot_product_under_heap_limit(kg, tmp_path):
+    result = evaluate(kg, load("dot_product.kg") + ";1", tmp_path, options=("--heap-limit", "2304K"))
+    assert result.splitlines() == ["PASS dot product", "1"]
+
+
+@pytest.mark.parametrize("threads", ["1", "3", "8"])
+def test_dot_worker_boundaries(kg, tmp_path, threads):
+    result = evaluate(kg, load("dot_threads.kg") + ";1", tmp_path,
+                      extra_env={"KLONG_NUM_THREADS": threads})
+    assert result.splitlines() == ["PASS dot worker boundaries", "1"]
+
+
+def test_grouped_vwap_heap_budget(kg, tmp_path):
+    assert evaluate(kg, load("group_vwap.kg") + ";1", tmp_path,
+                    options=("--heap-limit", str(5 * 1024 * 1024))).splitlines() == ["PASS grouped VWAP", "1"]
+
+
+def test_dense_symbol_group_heap_budget(kg, tmp_path):
+    assert evaluate(kg, load("group_symbol_memory.kg") + ";1", tmp_path,
+                    options=("--heap-limit", str(7 * 1024 * 1024))) == "1"
+
+
 def test_binary_read_and_reshape_heap_budget(kg, tmp_path):
     assert evaluate(kg, load("reshape_memory.kg") + ";1", tmp_path,
                     options=("--heap-limit", str(12 * 1024 * 1024))) == "1"

@@ -4,6 +4,9 @@
 .module(:help)
 
 opdb::[
+ [".table(""file.parquet"")" "Open a local Parquet file as a read-only table on desktop builds with DuckDB."
+  "t::.table(""trades.parquet"");#t     row count from file metadata"
+  "t@""qty""                           read and cache the quantity column"]
  [" a:=b" "Amend" "a=vector, b=[x n0 ...]; amend x in a@n0, ..."]
  [" a:=b" "Amend" "a=string, b=[s n0 ...]; amend string s at a@n0, ..."]
  [" a:-b" "Amend-in-Depth" "a=vector, b=[x n0 ...]; amend x in (a@n0)@..."]
@@ -80,7 +83,7 @@ pho::{.d(1_7$*.helpdb@x);.d((.helpdb@x)@2);.p("")}
 phf::{.p(*.helpdb@x);{.p("    ", x)}'1_.helpdb@x}
 ph::{:[0c ~**.helpdb@x;pho(x);phf(x)]}
 fho::{(~[]~(*x)?y)|~[]~(x@1)?y}
-fhf::{(~""~y)&~[]~(*x)?y}
+fhf::{(~""~y)&fho(x;y)}
 fh::{:[0c ~**x;fho(x;y);fhf(x;y)]}
 help::{[h];h::x;ph'&{fh(x;h)}'.helpdb;[]}
 helpadd::{:[.helpdb?*x;1;.helpdb::.helpdb,x]}

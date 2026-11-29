@@ -28,6 +28,8 @@ use std::process::ExitCode;
 mod check;
 mod compile;
 mod gpu;
+#[cfg(feature = "speed")]
+mod dot;
 mod kgpy_only;
 mod profile_doc;
 mod lint;
@@ -92,10 +94,30 @@ macro_rules! device_help {
     () => { "  --device NAME         numeric device (cpu)\n" };
 }
 
+#[cfg(feature = "speed")]
+macro_rules! dot_help {
+    () => { "\nKLONG_NUM_THREADS caps large CPU dot products (1 to 8, default up to 8).\n" };
+}
+
+#[cfg(not(feature = "speed"))]
+macro_rules! dot_help {
+    () => { "" };
+}
+
 const HELP: &str = concat!("\
 usage: kg [OPTIONS] [FILE [ARG ...] | -e EXPR | --conformance | --dump-ast FILE]
+       kg help [TOPIC]
 
-Without FILE or -e: a read-eval-print loop on standard input.
+Klong array language, standalone Rust interpreter. Start kg with no arguments
+for a read-eval-print loop. Each separate invocation starts a fresh session.
+
+Try it
+  kg -e '+/!10'         sum the integers 0 through 9 (prints 45)
+  kg help median        find a library function by name or description
+  kg report.kg tape.parquet
+                        run a script with the file name in .a@0
+
+Run a program
   FILE [ARG ...]        run a file; the arguments are in .a
   -e EXPR               evaluate EXPR and print its value
   --conformance         the runner protocol of conformance/README.md (program on stdin)
@@ -103,12 +125,18 @@ Without FILE or -e: a read-eval-print loop on standard input.
 
   --capabilities        print .ver() as one JSON object and exit
 
-Tools: kg lint, kg ast, kg check, kg compile c, kg fpga source
+Inspect and build
+  kg lint FILE          find common mistakes (- reads standard input)
+  kg ast -e EXPR        show how the parser groups an expression
+  kg check FILE         check the static profile for C or FPGA compilation
+  kg compile c FILE     compile a static-profile program to C
+  kg fpga source FILE   generate HLS source for an FPGA kernel
+
+Guide: https://www.klongpy.org/latest/native/building/#running
 
 Options (before FILE or -e; sizes accept the suffixes K and M):
   --strict N            strict level 0, 1 or 2
-", device_help!(), "\
-  --heap-limit BYTES    most the program may allocate (default: no limit)
+", device_help!(), "  --heap-limit BYTES    most the program may allocate (default: no limit)
   --max-depth N         most nested evaluations before a range error (default 512)
   --steps N             stop after about N calls and adverb iterations (interrupt)
   --stack BYTES         native stack of the evaluating thread (default 64M)
@@ -120,7 +148,7 @@ Options (before FILE or -e; sizes accept the suffixes K and M):
   --fail-every N        make every Nth large allocation fail (out-of-memory testing)
   -h, --help            print this text and exit
   --version             print the version and exit
-");
+", dot_help!());
 
 fn usage() -> ExitCode {
     eprint!("{}", HELP);
@@ -202,6 +230,10 @@ fn runtime(o: &Opts, console: Console, gpu: &gpu::Session) -> Runtime<HostPlatfo
         platform.fs = klong_host::Files::Mem(fs);
     }
     let mut rt = Runtime::new(platform, cfg, Some(mem_stats));
+    #[cfg(feature = "speed")]
+    if o.heap_limit == 0 && o.fail_every == 0 {
+        rt.interp.dot_kernel = dot::adaptive;
+    }
     gpu.install(&mut rt.interp);
     rt.interp.kgpy_only = Some(kgpy_only::is);
     let path = klong_host::load_path_env();
@@ -232,6 +264,8 @@ fn report(e: &Error) {
 
 fn stats(rt: &Runtime<HostPlatform>) {
     eprintln!("heap: peak {} bytes, in use {} bytes, limit {}, refused {}", HEAP.peak(), HEAP.used(), HEAP.limit(), HEAP.failed());
+    #[cfg(feature = "speed")]
+    eprintln!("dot pool: {} workers", dot::pool_size());
     eprintln!("depth: {} nested evaluations at most", rt.interp.max_depth_seen);
     eprintln!("stack: {} bytes of native stack at most", rt.interp.max_stack_seen);
 }
@@ -463,6 +497,30 @@ fn run_desktop_events(rt: &mut Runtime<HostPlatform>) {
 }
 
 pub fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("help") {
+        const GUIDE: &str = "usage: kg help [TOPIC]\n\nSearch bundled operator, math, statistics, and eigenvalue help by substring.\nTry kg help median, kg help quantile, or kg help parquet. Use kg --help for CLI options.";
+        let args: Vec<_> = std::env::args().skip(2).collect();
+        match args.as_slice() {
+            [] => println!("{GUIDE}"),
+            [flag] if flag == "--help" || flag == "-h" => println!("{GUIDE}"),
+            [topic] if !topic.trim().is_empty() => match klong_tools::help::lookup(topic.trim().into()) {
+                Ok(text) if !text.is_empty() => print!("{text}"),
+                Ok(_) => {
+                    eprintln!("kg help: no match for {topic:?}. Try a shorter keyword or kg help.");
+                    return ExitCode::FAILURE;
+                }
+                Err(e) => {
+                    eprintln!("{}", e.rendered);
+                    return ExitCode::FAILURE;
+                }
+            },
+            _ => {
+                eprintln!("{GUIDE}");
+                return ExitCode::from(2);
+            }
+        }
+        return ExitCode::SUCCESS;
+    }
     if std::env::args().nth(1).as_deref() == Some("check") {
         return check::main();
     }

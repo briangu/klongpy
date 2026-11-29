@@ -1,0 +1,6 @@
+.l("./expect.kg")
+check(n)::{[a b products];a::n#[1.0e16 0.1 -1.0e16 -0.3 0.125];
+    b::n#[0.2 -1.5 0.75 3.0];products::a*b;
+    expect("dot has the same digits as the materialized sum";.json(+/a*b);.json(+/products))}
+check'[131071 131072 131073 262143 262144 262145 524287 524288 524289 999999 1000000]
+.p("PASS dot worker boundaries")

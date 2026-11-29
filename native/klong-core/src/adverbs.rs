@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
 use crate::interp::{Chain, Interp};
+use crate::reduce::float_sum;
 use crate::sym::SymId;
 use crate::tree::Node;
 use crate::value::{matches, try_push, try_vec, Flt, Int, Value};
@@ -70,37 +71,6 @@ fn join_text(items: Vec<Value>) -> Result<Value> {
         return Ok(Value::str(s));
     }
     Value::from_items(items)
-}
-
-/// numpy's pairwise summation, so that `+/` over floats gives the digits KlongPy gives.
-fn pairwise_sum(a: &[Flt]) -> Flt {
-    let n = a.len();
-    if n < 8 {
-        let mut res: Flt = 0.0;
-        for &v in a {
-            res += v;
-        }
-        res
-    } else if n <= 128 {
-        let mut r = [a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]];
-        let mut i = 8;
-        while i < n - (n % 8) {
-            for j in 0..8 {
-                r[j] += a[i + j];
-            }
-            i += 8;
-        }
-        let mut res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-        while i < n {
-            res += a[i];
-            i += 1;
-        }
-        res
-    } else {
-        let mut n2 = n / 2;
-        n2 -= n2 % 8;
-        pairwise_sum(&a[..n2]) + pairwise_sum(&a[n2..])
-    }
 }
 
 /// The running sum of integers (wrapping), appended to `out`. Its own function, so that the loop is compiled the same whatever
@@ -398,23 +368,49 @@ impl Interp {
         }
     }
 
+    #[cfg(feature = "speed")]
+    fn row_sums<T: Copy>(&mut self, m: &crate::value::Arr<T>, sum: impl Fn(&[T]) -> T) -> Result<Vec<T>> {
+        let mut sums = try_vec(m.len())?;
+        for row in m.data.chunks_exact(m.dim(1)) {
+            self.tick()?;
+            sums.push(sum(row));
+        }
+        Ok(sums)
+    }
+
+    /// Fold rows in their original order, retaining only the output vector.
+    #[cfg(feature = "speed")]
+    fn column_sums<T: Copy>(&mut self, m: &crate::value::Arr<T>, add: impl Fn(T, T) -> T) -> Result<Vec<T>> {
+        let mut rows = m.data.chunks_exact(m.dim(1));
+        let mut sums = try_vec(m.dim(1))?;
+        sums.extend_from_slice(rows.next().unwrap());
+        for row in rows {
+            self.tick()?;
+            for (sum, value) in sums.iter_mut().zip(row) {
+                *sum = add(*sum, *value);
+            }
+        }
+        Ok(sums)
+    }
+
     fn each(&mut self, ch: &Chain, level: usize, a: Value) -> Result<Value> {
         #[cfg(feature = "speed")]
-        if let Value::Ints(m) = &a {
+        if level == 2 && ch.first_arity == 1 && ch.verb_arity == 2
+            && self.syms.name(SymId(ch.advs[0])) == "/" && self.verb_op(ch, 1) == Some("+")
+        {
             // Each row's +/ may be handled by an accelerator when one is installed.
             #[cfg(feature = "host")]
-            let host_sum = self.host_numeric.is_some();
+            let native = self.host_numeric.is_none();
             #[cfg(not(feature = "host"))]
-            let host_sum = false;
-            if !host_sum && m.rank() == 2 && !m.data.is_empty() && level == 2 && ch.first_arity == 1
-                && ch.verb_arity == 2 && self.syms.name(SymId(ch.advs[0])) == "/" && self.verb_op(ch, 1) == Some("+")
-            {
-                let mut sums = try_vec(m.len())?;
-                for row in m.data.chunks_exact(m.dim(1)) {
-                    self.tick()?;
-                    sums.push(row.iter().copied().fold(0 as Int, Int::wrapping_add));
+            let native = true;
+            if native {
+                match &a {
+                    Value::Ints(m) if m.rank() == 2 && !m.data.is_empty() =>
+                        return Ok(Value::ints(self.row_sums(m, |r| r.iter().copied().fold(0, Int::wrapping_add))?)),
+                    Value::Flts(m) if m.rank() == 2 && !m.data.is_empty() =>
+                        return Ok(Value::flts(self.row_sums(m, float_sum)?)),
+                    _ => {}
                 }
-                return Ok(Value::ints(sums));
             }
         }
         if let Value::Dict(d) = &a {
@@ -468,23 +464,16 @@ impl Interp {
         if ch.verb_arity == 2 {
             match (&a, op) {
                 #[cfg(feature = "speed")]
-                (Value::Ints(m), Some("+")) if m.rank() == 2 && !m.data.is_empty() => {
-                    let mut rows = m.data.chunks_exact(m.dim(1));
-                    let mut sums = try_vec(m.dim(1))?;
-                    sums.extend_from_slice(rows.next().unwrap());
-                    for row in rows {
-                        self.tick()?;
-                        for (sum, value) in sums.iter_mut().zip(row) {
-                            *sum = sum.wrapping_add(*value);
-                        }
-                    }
-                    return Ok(Value::ints(sums));
-                }
+                (Value::Ints(m), Some("+")) if m.rank() == 2 && !m.data.is_empty() =>
+                    return Ok(Value::ints(self.column_sums(m, Int::wrapping_add)?)),
+                #[cfg(feature = "speed")]
+                (Value::Flts(m), Some("+")) if m.rank() == 2 && !m.data.is_empty() =>
+                    return Ok(Value::flts(self.column_sums(m, |x, y| x + y)?)),
                 (Value::Ints(x), Some("+")) if x.rank() == 1 => return Ok(Value::Int(x.data.iter().fold(0 as Int, |s, v| s.wrapping_add(*v)))),
                 (Value::Ints(x), Some("*")) if x.rank() == 1 => return Ok(Value::Int(x.data.iter().fold(1 as Int, |s, v| s.wrapping_mul(*v)))),
                 (Value::Ints(x), Some("&")) if x.rank() == 1 => return Ok(Value::Int(x.data.iter().copied().min().unwrap_or(0))),
                 (Value::Ints(x), Some("|")) if x.rank() == 1 => return Ok(Value::Int(x.data.iter().copied().max().unwrap_or(0))),
-                (Value::Flts(x), Some("+")) if x.rank() == 1 => return Ok(Value::Flt(x.data[0] + pairwise_sum(&x.data[1..]))),
+                (Value::Flts(x), Some("+")) if x.rank() == 1 => return Ok(Value::Flt(float_sum(&x.data))),
                 (Value::Ints(x), Some("%")) if x.rank() == 1 => {
                     // numpy.divide.reduce: no :undefined, IEEE results
                     return Ok(Value::Flt(x.data[1..].iter().fold(x.data[0] as Flt, |s, v| s / *v as Flt)));

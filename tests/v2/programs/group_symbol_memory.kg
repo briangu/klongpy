@@ -1,0 +1,10 @@
+.l("./expect.kg")
+keys::262144#[:IBM :MSFT :AMD :GE]
+groups::=keys
+expect("symbol groups in first-seen order";^groups;[4 65536])
+expect("symbol positions";{x@[0 -1]}'groups;[[0 262140] [1 262141] [2 262142] [3 262143]])
+keys::0;groups::0
+mixed::128#[;:IBM;"IBM";:MSFT]
+expect("strings and symbols with the same spelling remain distinct";#'=mixed;[43 43 42])
+unequal::(128#[:GE :IBM :GE :AMD]),:AMD
+expect("unequal symbol groups in first-seen order";#'=unequal;[64 32 33])

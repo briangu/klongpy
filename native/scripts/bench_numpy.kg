@@ -7,6 +7,7 @@ uniform::n#7
 a::0.25*labels
 b::0.5*((order!113)-56)
 matrix::[;n:%64;64]:^labels
+prices::[;n:%64;64]:^a
 
 :" Discard each result inside the timed loop so output space stays bounded. "
 timeBatch(op;reps)::{[start];start::.pc();op'!reps;.pc()-start}

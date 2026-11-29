@@ -140,6 +140,9 @@ class TestHelpIndex(unittest.TestCase):
         for e in help_index.entries():
             self.assertIsNone(re.search(r"[\x00-\x08\x0b-\x1f]", e.full()), e.header)
 
+    def test_library_help_by_description(self):
+        self.assertIn('nstat.M([1 9 3])  -->  3', help_index.help_text("median"))
+
     def test_op_db_grade_rows(self):
         path = os.path.join(os.path.dirname(help_index.__file__), "lib", "help.kg")
         with open(path) as f:

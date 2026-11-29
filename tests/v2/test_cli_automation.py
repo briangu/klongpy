@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from .runtime import environment
+from .runtime import PROGRAMS, environment
 
 
 def invoke(command, args, cwd):
@@ -37,6 +37,29 @@ def test_comparison_and_intentional_grouping_stay_lint_clean(host, tmp_path):
     assert result.returncode == 0 and "0 errors, 0 warnings" in result.stdout, result.stdout
     run = invoke(host, [str(script)], tmp_path)
     assert run.returncode == 0 and run.stdout.strip() == "[0 1 1]", run.stderr
+
+
+def test_help_finds_and_runs_library_example(host, tmp_path):
+    example = '.l("nstat");nstat.M([1 9 3])'
+    script = invoke(host, [str(PROGRAMS / "help_median.kg")], tmp_path)
+    assert script.returncode == 0 and example in script.stdout, script.stderr
+
+    # A help lookup only searches the installed library, even in a project with its own modules.
+    (tmp_path / "help.kg").write_text('.err("system";"loaded a local file")')
+    for topic in ("median", "nstat.M"):
+        result = invoke(host, ["help", topic], tmp_path)
+        assert result.returncode == 0 and result.stderr == "", result.stderr
+        assert example + "  -->  3" in result.stdout
+    result = invoke(host, ["-e", example], tmp_path.parent)
+    assert result.returncode == 0 and result.stdout.strip() == "3", result.stderr
+
+    parquet = invoke(host, ["help", "parquet"], tmp_path)
+    assert parquet.returncode == 0 and "read-only table" in parquet.stdout
+    missing = invoke(host, ["help", 'unknown"topic'], tmp_path)
+    assert missing.returncode == 1 and missing.stdout == "" and "no match" in missing.stderr
+    for args in (["help"], ["help", "--help"], ["--help"]):
+        result = invoke(host, args, tmp_path)
+        assert result.returncode == 0 and "median" in result.stdout and result.stderr == ""
 
 
 def test_discover_capabilities_without_a_repl(kg, tmp_path):

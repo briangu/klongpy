@@ -2,6 +2,12 @@
 
 The release comparisons below describe their workload, baseline, candidate and machine. The older array microbenchmarks that follow describe a separate development build.
 
+## Notional and VWAP by symbol
+
+On an M2 Ultra, native Klong computed whole-tape VWAP over 2,796,160 resident trades in 1.85 ms. Computing VWAP separately for 32 interleaved symbols took 36.28 ms. With the same trades already clustered by symbol it took 15.90 ms. A one-pass Rust control accumulating consecutive runs in local variables took 2.33 ms and 2.46 ms respectively. An independent integer reference checked every result. The input sizes span a CompuTwin model of the host’s 16 MiB performance-cluster L2. These are single-host application measurements with deterministic positive-volume trades. [Workload, model and results](https://github.com/briangu/klongpy/tree/main/examples/stocks/analytics)
+
+A paired rerun of the same grouped VWAP query measured the Rust grouping and indexing changes. With interned Klong symbols at 2,796,160 trades, interleaved rows improved from **55.15 to 26.88 ms**, clustered rows from **39.85 to 9.50 ms**, and a tape with about 52% of trades in one symbol from **40.37 to 24.71 ms**. For integer-coded symbols, the corresponding speedups were 1.46×, 2.07× and 1.08×. The 32-row queries took about 0.02 ms in both versions. [Paired runs and timing boundaries](https://github.com/briangu/klongpy/tree/main/examples/stocks/analytics#comparing-two-runtimes)
+
 ## Advent of Code in strict Klong v2
 
 The four-year corpus checks 170 puzzle answers and times ten larger workloads. The Apple M2 Ultra baseline records seven batches per case, source and input checksums, and the native executable checksum. For runtime comparisons, run the same Klong modules and fixtures with both binaries. A separate matched-process comparison runs three original Klong scripts and their v2 ports on the same binary. [Results and reproduction commands](https://github.com/briangu/klongpy/tree/main/examples/aoc#apple-m2-ultra-baseline) · [Per-part source index](https://github.com/briangu/klongpy/blob/main/examples/aoc/SOURCES.md)
@@ -43,10 +49,123 @@ To reproduce from the checkout, build the release CLI and run the following comm
 
 ```sh
 cargo build --locked --release --manifest-path native/Cargo.toml -p klong-cli
-export VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+export KLONG_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
 .venv/bin/python native/scripts/bench_numpy.py --json numpy-comparison.json
 .venv/bin/python native/scripts/bench_numpy.py --sizes 8000000 --samples 5 --json numpy-large.json
 ```
+
+### Float64 matrix totals and price extrema
+
+On November 28, two reductions over a resident 15,625 × 64 float64 matrix ran faster in standalone `kg` than in NumPy 2.5.5 on the same Apple M2 Ultra. If rows represent trades and columns represent instruments, `+/m` totals each instrument down its column. `+/'m` totals the instruments across each row. Both now read the packed matrix directly. Column totals process rows in order. Each row total uses the same pairwise addition order as `+/` on that row.
+
+| One million float64 values | Previous kg (µs) | Updated kg (µs) | NumPy (µs) | kg speedup over previous |
+|---|---:|---:|---:|---:|
+| Column totals | 2,096 | 160 | 256 | 13.1× |
+| Row totals | 1,283 | 204 | 270 | 6.3× |
+| Vector minimum | 157 | 90 | 90 | 1.75× |
+| Vector maximum | 159 | 90 | 88 | 1.76× |
+
+At eight million values, column totals took 1.37 ms in `kg` and 2.10 ms in NumPy. Row totals took 1.71 and 2.16 ms. For finite vector extrema, `kg` was within 6% of NumPy at both sizes. Klong retains its own rules for NaNs and signed zero. A leading NaN is preserved, later NaNs are skipped, and equal zero extrema keep the sign of the first zero.
+
+Each entry is the median of seven calibrated batches with inputs resident in memory and one compute thread per engine. The NumPy column uses the run paired with the updated binary. All outputs were checked before timing against NumPy on exactly representable binary fractions. A separate run of the full suite at one million values also favored `kg` for both matrix totals. In that run, float64 dot product still took 450 µs in `kg` and 93 µs in NumPy. These comparisons cover native `kg` and NumPy on one host. [Timing samples, binary hashes, and thread settings](assets/benchmarks/m2-ultra-float-reductions.json)
+
+Use the thread settings above and run the same command with each binary to repeat the four-operation comparison.
+
+```sh
+.venv/bin/python native/scripts/bench_numpy.py --kg native/target/release/kg \
+    --sizes 64 4096 1000000 8000000 --samples 7 --json float-reductions.json \
+    --workload 'float64 column sums' --workload 'float64 row sums' \
+    --workload 'float64 min' --workload 'float64 max'
+```
+
+### Dot product and memory bandwidth
+
+On November 28, standalone `kg` computed `+/a*b` on one million resident float64 pairs in **217 µs**, down from **462 µs**. The runtime reads both vectors once and feeds each rounded product into the same pairwise sum used by `+/p`. This saves the allocation, write and reread of the product vector. A 131,072-pair regression now fits in a 2,304 KiB Klong heap.
+
+| Float64 pairs | Input bytes | Previous kg (µs) | Updated kg (µs) | NumPy dot (µs) | Updated kg input GB/s |
+|---:|---:|---:|---:|---:|---:|
+| 64 | 1 KiB | 0.27 | 0.19 | 0.36 | 5.5 |
+| 4,096 | 64 KiB | 1.54 | 0.75 | 0.81 | 88 |
+| 1,000,000 | 16 MB | 462 | 217 | 95 | 74 |
+| 8,000,000 | 128 MB | 3,807 | 2,061 | 2,007 | 62 |
+
+Each cell is a median of nine calibrated batches on the M2 Ultra, with one compute thread per engine. The NumPy column uses the run paired with updated `kg`. NumPy's Accelerate dot was 2.3× faster at one million pairs. The two engines finished within 3% at eight million. The shared reduction loop also improved one-million-element float64 sum from 199 to 108 µs (NumPy 177 µs) and row totals on a 15,625 × 64 matrix from 208 to 124 µs (NumPy 284 µs). [Paired timings, binary hashes and thread settings](assets/benchmarks/m2-ultra-dot.json)
+
+The benefit carries through to whole-tape VWAP. On 2,796,160 interleaved trades, `+/price*size` fell from 1.462 to 0.720 ms. Including the volume sum and division brought VWAP from 1.890 to 1.095 ms. Grouped VWAP on the same interleaved symbols took 26.4 and 26.6 ms. For that query, gathering the trades for each symbol is a better target than further work on the multiply. The trade benchmark checked every query against an integer reference. [Trade workload](https://github.com/briangu/klongpy/tree/main/examples/stocks/analytics)
+
+#### When do workers pay off?
+
+The Rust experiment runs the production dot kernel over contiguous slices. One worker runs inline. For larger worker counts, the caller handles one slice and dispatches the others to a persistent pool. Results are combined along the same reduction tree, and each configuration must match the single-worker result bit for bit before timing. The table includes dispatch and merge time. This experiment predates the standalone scheduler measured below. The language timings above use one compute thread.
+
+| Pairs | 1 worker (µs) | 2 workers (µs) | 4 workers (µs) | 8 workers (µs) |
+|---:|---:|---:|---:|---:|
+| 4,096 | 0.59 | 3.91 | 15.27 | 30.28 |
+| 65,536 | 13.52 | 14.78 | 21.80 | 31.29 |
+| 262,144 | 53.71 | 39.02 | 35.33 | 40.94 |
+| 1,000,000 | 207 | 146 | 85 | 71 |
+| 8,000,000 | 2,204 | 1,122 | 1,306 | 969 |
+| 32,000,000 | 8,230 | 4,461 | 2,335 | 2,273 |
+
+On this host, four workers first won at 262,144 pairs among the sizes tested. At 32 million pairs, going from one worker to four bought 3.5×. Doubling again to eight bought another 3%. KX documents a similar size-dependent strategy in kdb+ 4.0 for operations including `sum` and `wavg`, with roughly 100,000 items per worker depending on the primitive. [KX multithreaded primitives](https://code.kx.com/q/kb/mt-primitives/)
+
+A float64 dot reads 16 bytes per pair and performs one multiply and approximately one addition, or 0.125 FLOP per byte. On 512 MB of inputs, four workers processed **219 GB/s**. An independent read loop that XORs the bit patterns of the same two vectors reached **229 GB/s** with four workers. That puts dot within 5% of this host's measured read control at that size. Both rates count logical input bytes divided by elapsed time. Cache hits contribute to the rate. Hardware cycle counts and DRAM transactions were unmeasured. The compiled Arm64 inner loop processes eight pairs with four two-lane float multiplies and four two-lane adds, keeping the product rounding separate. [All worker and read-control samples](assets/benchmarks/m2-ultra-dot-workers.csv)
+
+To reproduce, use the single-thread BLAS environment settings above and run from the checkout root.
+
+```sh
+.venv/bin/python native/scripts/bench_numpy.py --workload 'float64 dot' \
+    --sizes 64 4096 1000000 8000000 --samples 9 --json dot.json
+rustc --edition=2021 --cfg 'feature="speed"' -C opt-level=3 \
+    native/scripts/bench_dot_threads.rs -o /tmp/kg-dot-workers
+/tmp/kg-dot-workers
+```
+
+#### Size-dependent threading in standalone kg
+
+Standalone `kg` keeps small float dot products on the calling thread. It starts a reusable worker pool once a dot has at least **262,144 pairs** and **65,536 pairs per configured worker on average**. The default cap is the smaller of eight and the CPUs available to the process. With eight CPUs the first eligible size is **524,288 pairs**. Set `KLONG_NUM_THREADS=1` for serial execution or a smaller positive cap when several processes share a host. `kg --stats` reports how many pool workers the process created. Heap-limited and allocation-failure tests use the serial kernel. Both paths split and recombine along the same floating-point reduction tree.
+
+| Host and core placement | 1M pairs, serial (µs) | 1M pairs, adaptive (µs) | Speedup | 4M pairs, adaptive (µs) | 8M pairs, adaptive (µs) |
+|---|---:|---:|---:|---:|---:|
+| Apple M2 Ultra | 211 | 101 | 2.1× | 579 | 1,060 |
+| Milan, EPYC 7773X, 96 MiB L3 | 237 | 50 | 4.8× | 179 | 1,092 |
+| Tinkara, EPYC 7773X, 96 MiB L3 | 234 | 50 | 4.7× | 246 | 959 |
+| CPM, Ryzen 9 7950X, 32 MiB L3 | 146 | 26 | 5.7× | 774 | 2,260 |
+| Ryzen 9 7950X3D, 96 MiB L3 cluster | 179 | 29 | 6.1× | 545 | 2,195 |
+| Same 7950X3D, 32 MiB L3 cluster | 174 | 30 | 5.9× | 853 | 2,371 |
+
+Times are medians of 18 warm batches across two fresh processes per setting. Each size used the same binary and checked the language result against a materialized product. Trial two reversed size and cap order. On Linux we pinned all threads to eight physical cores sharing one L3, compiled the CLI speed and diagnostics features with Rust 1.92 and `-C target-cpu=native`, and set an eight-CPU limit on the Kubernetes pods. The two 7950X3D runs used the same executable as CPM on cores 0–7 and 8–15 respectively. The Mac used the default release build and OS scheduling.
+
+First-call latency includes lazy pool creation. On Milan, the first one-million-pair call took 732 µs with eight workers and 585 µs serial, averaged over the two processes. Repeated calls took 50 and 237 µs respectively. At eight million pairs on that host, even the first parallel call was faster. The measured cutoff favors repeated queries on resident arrays.
+
+The EPYC 7773X hosts exposed AVX2. The 7950X and 7950X3D exposed AVX-512. Disassembly showed 512-bit packed multiplies on the Zen 4 native build and 256-bit multiplies when rebuilt with `-C target-feature=-avx512f`. Both emitted 128-bit packed adds in the reduction. At one million pairs on CPM, the AVX-512 build took 25.5 µs with eight workers and the 256-bit build took 24.2 µs. At four million pairs on the 7950X3D, the two float64 vectors occupy 64 MB. Moving the same native binary from the 32 MiB to the 96 MiB cluster reduced the warm time from 853 to 545 µs.
+
+For an independent comparison, NumPy 2.3.5 / OpenBLAS used the same float64 input patterns, core affinity and thread caps. At one million pairs with eight threads it took 37 µs on Milan, 19 µs on CPM and 22 µs on the 7950X3D's 96 MiB cluster. At four million pairs that cluster took 96 µs in NumPy and 545 µs in `kg`, a remaining gap worth profiling. The raw samples include cold calls, both SIMD builds, and fluctuations on the shared Linux hosts. [Timing samples and binary metadata](assets/benchmarks/adaptive-dot.json)
+
+The NumPy reference uses `np.resize` to repeat the two float patterns in `bench_dot_size.kg` to the requested length, then times `np.dot(a, b)` with `OPENBLAS_NUM_THREADS` set before import. Run these commands with prebuilt release `kg` to compare both Klong policies on your host. The benchmark times input-resident work and prints the first call separately from its warmed batches.
+
+```sh
+KLONG_NUM_THREADS=1 native/target/release/kg --stats --strict 2 native/scripts/bench_dot_size.kg 1000000
+KLONG_NUM_THREADS=8 native/target/release/kg --stats --strict 2 native/scripts/bench_dot_size.kg 1000000
+```
+
+### Array performance worklist
+
+This worklist covers NumPy operations used in trade and quote analysis. The resident array benchmark checks each timed result against NumPy. For each new case, record the dtype, shape, data distribution, thread count and working-set size. Compare elapsed time and logical bytes touched across cache-sized and streaming inputs. For indirect access, include both clustered and shuffled indices. [Klong equivalents for NumPy expressions](from-numpy.md#translation-table)
+
+| NumPy operation | Klong expression | Coverage and next experiment |
+|---|---|---|
+| `add`, `multiply` | `a+b`, `a*b` | Float64 vectors measured. Use these as allocation and streaming controls. |
+| `sum`, `min`, `max` | `+/a`, `&/a`, `\|/a` | Float64 reductions measured. Preserve NaN and signed-zero behavior when changing the loop. |
+| `sum(axis=0)`, `sum(axis=1)` | `+/m`, `+/'m` | Measured on matrices with 64 columns. Vary row width to distinguish contiguous and strided access. |
+| `dot` on vectors | `+/a*b` | Measured across four sizes. Adaptive scheduling measured on Apple silicon and three AMD CPU models. Investigate the 64 MB working set on the 7950X3D. |
+| `cumsum` | `+\a` | Int64 measured. Add float64 with cancellation-sensitive inputs. |
+| `diff` | `(1_a)-(-1)_a` | **Next.** At 1M, 478 µs versus 183 µs for NumPy in the November 21 run. Measure the cost of the two slices on tick-to-tick price changes. |
+| `take` / integer indexing | `a@idx` | **Next.** Strided gathers measured. Compare consecutive, clustered-by-symbol and shuffled trades with the same output size. |
+| `flatnonzero(a>0)` | `&a>0` | Int64 measured. Sweep the fraction of rows selected. |
+| Stable `argsort` | `<a` | Measured on five int64 distributions. Retain the key width and presorted controls. |
+| `mean`, weighted `average` | `(+/a)%#a`, `(+/a*w)%+/w` | Whole-tape and grouped VWAP checked against an integer reference. Add direct NumPy timings with positive weights. |
+| `searchsorted` | Timestamp insertion-point lookup | Add sorted quote times, duplicate timestamps, and left/right boundary checks for as-of queries. |
+| `matmul` | `matp(A;B)` from `math` | Add skinny exposure matrices and square matrices. Record BLAS threads and tolerances. |
 
 ## NYC taxi and One Billion Row Challenge
 

@@ -15,7 +15,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-THREAD_VARS = ("VECLIB_MAXIMUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS")
+THREAD_VARS = ("KLONG_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS")
 
 
 def workloads(n):
@@ -27,12 +27,14 @@ def workloads(n):
     a = 0.25 * labels
     b = 0.5 * ((order % 113) - 56)
     matrix = labels.reshape(-1, 64)
+    prices = a.reshape(-1, 64)
     # Every callable allocates or returns its usual public API result.
     return {
         "float64 add": ("a+b", lambda: np.add(a, b)),
         "float64 multiply": ("a*b", lambda: np.multiply(a, b)),
         "float64 sum": ("+/a", lambda: np.sum(a)),
         "float64 min": ("&/a", lambda: np.min(a)),
+        "float64 max": ("|/a", lambda: np.max(a)),
         "float64 dot": ("+/a*b", lambda: np.dot(a, b)),
         "int64 cumulative sum": ("+\\labels", lambda: np.cumsum(labels)),
         "float64 first differences": ("(1_a)-(-1)_a", lambda: np.diff(a)),
@@ -43,6 +45,8 @@ def workloads(n):
         "int64 stable argsort, presorted": ("<positions", lambda: np.argsort(positions, kind="stable")),
         "int64 stable argsort, sorted runs": ("<runs", lambda: np.argsort(runs, kind="stable")),
         "int64 stable argsort, uniform": ("<uniform", lambda: np.argsort(uniform, kind="stable")),
+        "float64 column sums": ("+/prices", lambda: np.sum(prices, axis=0)),
+        "float64 row sums": ("+/'prices", lambda: np.sum(prices, axis=1)),
         "int64 column sums": ("+/matrix", lambda: np.sum(matrix, axis=0)),
         "int64 row sums": ("+/'matrix", lambda: np.sum(matrix, axis=1)),
     }
@@ -72,8 +76,10 @@ def run_kg(kg, n, directory, expressions):
     return output
 
 
-def run_size(kg, n, samples, directory, numpy_first):
+def run_size(kg, n, samples, directory, numpy_first, selected=None):
     cases = workloads(n)
+    if selected:
+        cases = {name: case for name, case in cases.items() if name in selected}
     expressions = [expr for expr, _ in cases.values()]
     output = run_kg(kg, n, directory, expressions)
     with output.open() as records:
@@ -109,6 +115,8 @@ def main():
     parser.add_argument("--kg", type=Path, default=ROOT / "native/target/release/kg")
     parser.add_argument("--sizes", type=int, nargs="+", default=[4096, 1000000])
     parser.add_argument("--samples", type=int, default=7)
+    parser.add_argument("--workload", action="append", choices=tuple(workloads(64)),
+                        help="time one named workload (repeat to select several)")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     if args.samples < 1 or any(n < 64 or n % 64 for n in args.sizes):
@@ -118,7 +126,7 @@ def main():
     results = []
     with tempfile.TemporaryDirectory() as temp:
         for i, n in enumerate(args.sizes):
-            results.extend(run_size(kg, n, args.samples, Path(temp), numpy_first=bool(i % 2)))
+            results.extend(run_size(kg, n, args.samples, Path(temp), numpy_first=bool(i % 2), selected=args.workload))
     if args.json:
         with kg.open("rb") as source:
             digest = hashlib.file_digest(source, "sha256").hexdigest()

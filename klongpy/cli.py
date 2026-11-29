@@ -26,6 +26,7 @@ from klongpy import __version__, list_backends
 from klongpy.core import KGSym, kg_write
 from klongpy.errors import KlongSystemError
 from klongpy.help_index import apropos_text, help_text
+from klongpy.native_ext import native
 from klongpy.source import Source
 from klongpy.repl import (cleanup_repl, create_repl, format_error, keeps_alive, klong_warnings, use_color,  # noqa: F401
                           wait_while_alive, write_stderr)
@@ -662,10 +663,11 @@ def run_test_file(klong, fname, report):
     return failed
 
 
-SUBCOMMANDS = ('lint', 'check', 'compile', 'fpga', 'ast')
+SUBCOMMANDS = ('help', 'lint', 'check', 'compile', 'fpga', 'ast')
 
 _SUBCOMMAND_HELP = """\
 subcommands (kgpy SUBCOMMAND --help lists the options of each):
+  help [TOPIC]          find a bundled operator or library function, e.g. kgpy help median
   lint FILE...          check programs for the classic Klong traps
   check FILE...         check programs against the static profile
   compile c FILE...     compile static-profile programs to C99
@@ -675,7 +677,9 @@ subcommands (kgpy SUBCOMMAND --help lists the options of each):
   ast FILE              print the canonical parse tree
 
 A file with the name of a subcommand is run as kgpy ./lint.
-For help, go to http://klongpy.org"""
+Try kgpy -e '+/!10' to sum the integers 0 through 9. In the REPL, ]h shows
+language help. The standalone kg command has its own options (kg --help).
+Guide: https://www.klongpy.org/latest/repl/"""
 
 
 def _leaf_parser(name, description):
@@ -815,6 +819,21 @@ def _check_fpga_options(p, args):
 
 def subcommand_main(argv):
     """Run `kgpy SUBCOMMAND ...`; argv starts with the subcommand's name. Returns the exit status."""
+    if argv[0] == 'help':
+        parser = _leaf_parser('help', 'Search bundled operator, math, statistics, and eigenvalue help by substring.')
+        parser.add_argument('topic', metavar='TOPIC', nargs='?', help='try median, quantile, or parquet')
+        topic = parser.parse_args(argv[1:]).topic
+        if topic is None:
+            parser.print_help()
+            return 0
+        if not topic.strip():
+            parser.error('expected a nonempty topic')
+        text = native().library_help(topic.strip())
+        if text:
+            print(text, end='')
+            return 0
+        print(f"kgpy help: no match for {topic!r}. Try a shorter keyword or kgpy help.", file=sys.stderr)
+        return 1
     key = (argv[0],)
     if argv[0] in _GROUPS:
         if len(argv) < 2 or argv[1] not in _GROUPS[argv[0]]:

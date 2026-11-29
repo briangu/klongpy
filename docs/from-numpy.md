@@ -30,6 +30,8 @@ Adverbs take the place of loops: `'` applies a function to each element, `/` red
 
 `{x*x}'a` is the explicit loop, `a*a` the array form. Arithmetic on lists already works element by element, as in NumPy, so you rarely need `'` for it.
 
+For timings of these expressions in standalone `kg`, see the [array performance worklist](performance.md#array-performance-worklist).
+
 ## Translation table
 
 The transcript after the table runs the rows in the same order. `a` and `b` are integer lists, `m` is the 2 by 3 matrix `[[1 2 3] [4 5 6]]`, and `A` and `B` are matrices of shape 2 by 3 and 3 by 2.

@@ -33,6 +33,7 @@ pub mod tree;
 pub mod value;
 
 mod adverbs;
+pub mod reduce;
 #[cfg(feature = "speed")]
 mod fast;
 

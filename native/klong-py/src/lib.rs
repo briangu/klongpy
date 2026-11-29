@@ -2280,6 +2280,11 @@ fn tool_err(e: klong_tools::ToolError) -> PyErr {
     NativeError::new_err((e.kind.to_string(), e.message, a, b, e.source_name, e.source_text, e.hint))
 }
 
+#[pyfunction]
+fn library_help(py: Python<'_>, topic: String) -> PyResult<String> {
+    py.allow_threads(move || klong_tools::help::lookup(topic)).map_err(tool_err)
+}
+
 /// `kgpy ast`: the canonical parse tree of a program (`klongpy/dump.py`: `dump(parse_program(...))`), one line per statement. Nothing runs.
 /// A text that does not parse raises `NativeError`, as evaluating it would.
 #[pyfunction]
@@ -3138,6 +3143,7 @@ fn klong_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("NativeError", m.py().get_type::<NativeError>())?;
     m.add_function(wrap_pyfunction!(zero_copy, m)?)?;
     m.add_function(wrap_pyfunction!(ast_text, m)?)?;
+    m.add_function(wrap_pyfunction!(library_help, m)?)?;
     m.add_function(wrap_pyfunction!(repl_check, m)?)?;
     m.add_function(wrap_pyfunction!(repl_complete, m)?)?;
     m.add_function(wrap_pyfunction!(function_form, m)?)?;

@@ -1,5 +1,5 @@
 //! Evaluator, operators, adverbs, printing and limits.
-use klong_core::{Config, Interp, Kind, NoHooks, Value};
+use klong_core::{Config, Flt, Interp, Kind, NoHooks, Value};
 
 fn interp() -> Interp {
     Interp::new(Config::default(), Box::new(NoHooks))
@@ -124,6 +124,66 @@ fn adverbs() {
     ok("3{x*2}:*1", "8");
     ok("{x<100}{x*2}:~1", "128");
     ok("+/'[[1 2] [3 4]]", "[3 7]");
+}
+
+#[test]
+fn packed_float_extrema_preserve_nan_position_and_the_first_zero() {
+    let mut ip = interp();
+    for (operation, background) in [("&/v", Flt::INFINITY), ("|/v", Flt::NEG_INFINITY)] {
+        for n in [2, 15, 16, 17, 63, 64, 65, 129] {
+            for zero in [-0.0 as Flt, 0.0] {
+                let mut data = vec![background; n];
+                data[n / 2] = zero;
+                if n / 2 + 1 < n { data[n / 2 + 1] = -zero; }
+                if n > 2 { data[1] = Flt::NAN; }
+                ip.define_global("v", Value::flts(data.clone())).unwrap();
+                let Some(Value::Flt(result)) = ip.run(operation, "<test>").unwrap() else { panic!("expected a float") };
+                assert_eq!(result.to_bits(), zero.to_bits());
+                data[0] = -Flt::NAN;
+                ip.define_global("v", Value::flts(data)).unwrap();
+                let Some(Value::Flt(result)) = ip.run(operation, "<test>").unwrap() else { panic!("expected a float") };
+                assert_eq!(result.to_bits(), (-Flt::NAN).to_bits());
+            }
+        }
+    }
+}
+
+#[test]
+fn float_dot_matches_the_materialized_product() {
+    let mut ip = interp();
+    let left = [1.0e16, -1.0e16, 0.3, -5.6, -0.0];
+    let right = [0.75, 1.3, 0.001, -0.7];
+    for n in [1, 2, 8, 9, 127, 128, 129, 130, 255, 256, 513, 2049] {
+        let b = right.iter().copied().cycle().take(n).collect();
+        ip.define_global("b", Value::flts(b)).unwrap();
+        for special in [-0.0, 0.1, Flt::MAX, Flt::NAN, Flt::INFINITY, Flt::NEG_INFINITY] {
+            let mut a: Vec<_> = left.iter().copied().cycle().take(n).collect();
+            a[n / 2] = special;
+            ip.define_global("a", Value::flts(a)).unwrap();
+            let Some(Value::Flt(reference)) = ip.run("p::a*b;+/p", "<test>").unwrap() else { panic!("expected float") };
+            let Some(Value::Flt(actual)) = ip.run("+/a*b", "<test>").unwrap() else { panic!("expected float") };
+            if reference.is_nan() {
+                assert!(actual.is_nan());
+            } else {
+                assert_eq!(actual.to_bits(), reference.to_bits());
+            }
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+#[test]
+fn sum_product_respects_the_host_reduction_hook() {
+    let mut ip = interp();
+    ip.host_numeric = Some(std::rc::Rc::new(|op, a, _| {
+        if op == "+/" {
+            let Value::Flts(products) = a else { panic!("expected the product vector") };
+            assert_eq!(&products.data[..], &[3.0, 8.0]);
+            return Some(Ok(Value::Int(42)));
+        }
+        None
+    }));
+    assert_eq!(run_with(&mut ip, "+/[1.0 2.0]*[3.0 4.0]").as_deref(), Ok("42"));
 }
 
 #[test]

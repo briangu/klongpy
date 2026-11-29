@@ -5,11 +5,12 @@
 //!
 //! The results are those of the generic loops, bit for bit: integers wrap at the build width as they do there, a float result is the
 //! one IEEE operation on the two numbers (an integer operand is converted first), a comparison is 0 or 1.
+use alloc::rc::Rc;
 use alloc::vec::Vec;
 
 use crate::error::Result;
 use crate::ops::{dims_of, shaped_like, Atomic};
-use crate::value::{try_push, try_vec, Dict, Flt, Int, Value};
+use crate::value::{try_push, try_vec, Arr, Dict, Flt, Int, Value};
 
 /// One operand of a pairing: a flat run, or one number repeated.
 enum S<'a> {
@@ -166,35 +167,24 @@ pub(crate) fn array(op: Atomic, a: &Value, b: &Value) -> Result<Option<Value>> {
 }
 
 /// The minimum or maximum of a float vector as the generic fold gives it: the first element, replaced by a later one that is strictly
-/// smaller (larger); so a NaN first stays, and a NaN later is passed over. Eight lanes, then the lanes. A result that is a zero is the
+/// smaller (larger); so a NaN first stays, and a NaN later is passed over. Independent lanes, then a final reduction. A result that is a zero is the
 /// first zero of the vector (the fold keeps the first it met, and nothing before it is lower or higher: the sign of a zero is the one
 /// place the lanes could differ).
 pub(crate) fn flt_extreme(x: &[Flt], max: bool) -> Flt {
-    let fold = |s: &[Flt]| s[1..].iter().fold(s[0], |a, &b| if (max && b > a) || (!max && b < a) { b } else { a });
-    if x.len() < 64 || x[0].is_nan() {
-        return fold(x);
+    if x[0].is_nan() {
+        return x[0];
     }
-    let mut lane = [x[0]; 8];
-    let body = (x.len() - 1) / 8 * 8;
-    for c in x[1..1 + body].chunks_exact(8) {
-        for j in 0..8 {
-            let b = c[j];
-            if (max && b > lane[j]) || (!max && b < lane[j]) {
-                lane[j] = b;
-            }
+    // min/max ignore a later NaN. Independent lanes let vector hardware
+    // overlap reductions, while the final zero check preserves ties.
+    let extreme = |a: Flt, b: Flt| if max { a.max(b) } else { a.min(b) };
+    let mut lane = [x[0]; 16];
+    let mut chunks = x.chunks_exact(lane.len());
+    for chunk in &mut chunks {
+        for (acc, &value) in lane.iter_mut().zip(chunk) {
+            *acc = extreme(*acc, value);
         }
     }
-    let mut r = lane[0];
-    for &b in &lane[1..] {
-        if (max && b > r) || (!max && b < r) {
-            r = b;
-        }
-    }
-    for &b in &x[1 + body..] {
-        if (max && b > r) || (!max && b < r) {
-            r = b;
-        }
-    }
+    let r = lane.into_iter().chain(chunks.remainder().iter().copied()).fold(x[0], extreme);
     if r == 0.0 {
         return x.iter().copied().find(|v| *v == 0.0).unwrap_or(r);
     }
@@ -450,9 +440,88 @@ pub(crate) fn unique(a: &Value) -> Result<Option<Value>> {
     }
 }
 
+/// Build groups in first-seen order from validated slots in 0..span.
+fn dense_groups<T>(keys: &[T], span: usize, slot_of: impl Fn(&T) -> usize) -> Result<Value> {
+    let n = keys.len();
+    let mut counts = try_vec(span)?;
+    counts.resize(span, 0usize);
+    let mut order = try_vec(span)?;
+    let mut clustered = true;
+    for run in keys.chunk_by(|a, b| slot_of(a) == slot_of(b)) {
+        let slot = slot_of(&run[0]);
+        if counts[slot] == 0 {
+            order.push(slot);
+        } else {
+            clustered = false;
+        }
+        counts[slot] += run.len();
+    }
+
+    let width = counts[order[0]];
+    if order.iter().all(|&slot| counts[slot] == width) {
+        // Construct the rectangular result in its final storage. Clustered keys
+        // already have the requested row order, including descending key runs.
+        let mut indices = try_vec(n)?;
+        if clustered {
+            indices.extend((0..n).map(|i| i as Int));
+        } else {
+            indices.resize(n, 0);
+            for (row, &slot) in order.iter().enumerate() {
+                counts[slot] = row * width;
+            }
+            for (i, key) in keys.iter().enumerate() {
+                let next = &mut counts[slot_of(key)];
+                indices[*next] = i as Int;
+                *next += 1;
+            }
+        }
+        let shape = [order.len() as u32, width as u32];
+        return Ok(Value::Ints(Rc::new(Arr::shaped(indices, &shape))));
+    }
+
+    // Ragged groups keep their individual vectors. Each capacity is now exact.
+    let mut groups = try_vec(span)?;
+    for count in counts {
+        groups.push(try_vec(count)?);
+    }
+    let mut start = 0;
+    for run in keys.chunk_by(|a, b| slot_of(a) == slot_of(b)) {
+        let end = start + run.len();
+        let positions = &mut groups[slot_of(&run[0])];
+        if run.len() == 1 {
+            positions.push(start as Int);
+        } else {
+            positions.extend((start..end).map(|i| i as Int));
+        }
+        start = end;
+    }
+    let mut out = try_vec(order.len())?;
+    for slot in order {
+        out.push(Value::ints(core::mem::take(&mut groups[slot])));
+    }
+    Value::raw_list(out)
+}
+
 /// `=x`: the positions of each value, the values in order of first occurrence.
 pub(crate) fn group(a: &Value) -> Result<Option<Value>> {
     if let Some(keys) = label_keys(a) {
+        // Interned symbols already carry integer identities. Use a direct table when
+        // the live IDs occupy a small span; sparse IDs and mixed labels keep the dictionary.
+        if let Some(Value::Sym(first)) = keys.first() {
+            let bounds = keys.iter().try_fold((first.0, first.0), |(lo, hi), key| match key {
+                Value::Sym(id) => Some((lo.min(id.0), hi.max(id.0))),
+                _ => None,
+            });
+            if let Some((lo, hi)) = bounds {
+                let span = u64::from(hi - lo) + 1;
+                if keys.len() < u32::MAX as usize && span <= (keys.len() / 8) as u64 {
+                    return dense_groups(keys, span as usize, |key| match key {
+                        Value::Sym(id) => (id.0 - lo) as usize,
+                        _ => unreachable!("validated symbol column"),
+                    }).map(Some);
+                }
+            }
+        }
         let mut index = Dict::default();
         let mut groups: Vec<Vec<Int>> = Vec::new();
         for (position, key) in keys.iter().enumerate() {
@@ -479,21 +548,7 @@ pub(crate) fn group(a: &Value) -> Result<Option<Value>> {
     }
     if n < u32::MAX as usize {
         if let Some((min, span)) = dense_int_range(&x.data) {
-            let mut groups = try_vec(span)?;
-            groups.resize_with(span, Vec::new);
-            let mut order = try_vec(span)?;
-            for (i, &key) in x.data.iter().enumerate() {
-                let slot = key.abs_diff(min) as usize;
-                if groups[slot].is_empty() {
-                    order.push(slot);
-                }
-                crate::value::try_push(&mut groups[slot], i as Int)?;
-            }
-            let mut out = try_vec(order.len())?;
-            for slot in order {
-                out.push(Value::ints(core::mem::take(&mut groups[slot])));
-            }
-            return Value::from_items(out).map(Some);
+            return dense_groups(&x.data, span, |key| key.abs_diff(min) as usize).map(Some);
         }
     }
     let Some(p) = runs_of(x.data.iter().copied(), n)? else { return Ok(None) };
@@ -527,6 +582,26 @@ pub(crate) fn gather(a: &Value, b: &Value) -> Result<Option<Value>> {
         return Ok(None);
     }
     fn pick<T: Copy>(x: &[T], ix: &[Int]) -> Result<Option<Vec<T>>> {
+        // A clustered group selects one contiguous range. Check every interior
+        // index before copying the slice; equal endpoints alone permit repeats.
+        if let Ok(start) = usize::try_from(ix[0]) {
+            if let Some(slice) = x.get(start..).and_then(|tail| tail.get(..ix.len())) {
+                if usize::try_from(ix[ix.len() - 1]).ok() == Some(start + ix.len() - 1)
+                    && ix.iter().enumerate().all(|(offset, &i)| i == (start + offset) as Int)
+                {
+                    let mut out = try_vec(slice.len())?;
+                    out.extend_from_slice(slice);
+                    return Ok(Some(out));
+                }
+            }
+        }
+        // Group positions are nonnegative. One unsigned comparison checks
+        // both bounds and leaves a straight gather in the common case.
+        if ix.iter().all(|&i| (i as u64) < x.len() as u64) {
+            let mut out = try_vec(ix.len())?;
+            out.extend(ix.iter().map(|&i| x[i as usize]));
+            return Ok(Some(out));
+        }
         let n = x.len() as i128;
         if n == 0 || ix.iter().any(|&i| (i as i128) < -n || (i as i128) >= n) {
             return Ok(None);

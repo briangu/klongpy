@@ -188,6 +188,9 @@ enum Prog<'a> {
 pub struct Interp {
     pub syms: Interner,
     pub cfg: Config,
+    /// Native dot implementation for equal-length, nonempty packed float vectors.
+    #[cfg(feature = "speed")]
+    pub dot_kernel: fn(&[crate::Flt], &[crate::Flt]) -> crate::Flt,
     /// SPIKE: when set, the value of every statement of the program run at the top level is kept here (KlongPy's `exec`).
     pub collect: Option<Vec<Value>>,
     /// HOST (feature `host`): the embedder's implementation of the operators the core does not have (the gradient operators): called
@@ -324,6 +327,8 @@ impl Interp {
         Interp {
             syms: Interner::new(),
             cfg,
+            #[cfg(feature = "speed")]
+            dot_kernel: crate::reduce::dot,
             collect: None,
             #[cfg(feature = "host")]
             host_op: None,
@@ -2206,7 +2211,12 @@ impl Interp {
     }
 
     #[inline(always)]
-    fn eval_value(&mut self, tree: &Rc<Tree>, id: NodeId, call: bool, _forward_float: bool) -> Result<Value> {
+    fn eval_value(&mut self, tree: &Rc<Tree>, id: NodeId, call: bool, forward_float: bool) -> Result<Value> {
+        self.eval_with(tree, id, forward_float, |ip| ip.eval_node(tree, id, call))
+    }
+
+    #[inline(always)]
+    fn eval_with(&mut self, tree: &Rc<Tree>, id: NodeId, _forward_float: bool, evaluate: impl FnOnce(&mut Self) -> Result<Value>) -> Result<Value> {
         if !Tree::is_real(id) {
             return Err(Error::syntax("missing operand"));
         }
@@ -2222,7 +2232,7 @@ impl Interp {
             self.depth -= 1;
             return Err(e);
         }
-        let mut r = self.eval_node(tree, id, call);
+        let mut r = evaluate(self);
         self.depth -= 1;
         // a failure met where no error could be returned (value.rs, `defer_memory`)
         if let Some(e) = crate::value::take_deferred() {
@@ -2399,7 +2409,7 @@ impl Interp {
             Node::Monad { op, arg, missing } => self.eval_monad(tree, id, *op, *arg, *missing),
             Node::Dyad { op, l, r, missing } => {
                 let (op, l, r, missing) = (*op, *l, *r, *missing);
-                let res = self.eval_dyad(tree, id, op, l, r);
+                let res = self.eval_dyad::<false>(tree, id, op, l, r);
                 if missing {
                     return res.map_err(|_| self.at_operator(tree, id, Error::syntax(crate::msg!("missing right operand for {}", self.syms.name(op)))));
                 }
@@ -2624,7 +2634,7 @@ impl Interp {
 
     #[inline(never)]
     #[cfg_attr(feature = "ram-hot", allow(unsafe_code), link_section = ".time_critical.klong_eval_dyad")]
-    fn eval_dyad(&mut self, tree: &Rc<Tree>, id: NodeId, op: SymId, l: NodeId, r: NodeId) -> Result<Value> {
+    fn eval_dyad<const SUM_PRODUCT: bool>(&mut self, tree: &Rc<Tree>, id: NodeId, op: SymId, l: NodeId, r: NodeId) -> Result<Value> {
         let def = self.op_def(op)?;
         let f = def.dyad.ok_or_else(|| self.unknown_op(op))?;
         #[cfg(any(feature = "speed", feature = "heap-tags"))]
@@ -2651,6 +2661,19 @@ impl Interp {
         #[cfg(feature = "host")]
         if let Some(r) = self.host_numeric.as_ref().and_then(|h| h(def.glyph, &x, Some(&y))) {
             return r.map_err(|e| self.at_operator(tree, id, e));
+        }
+        #[cfg(feature = "speed")]
+        if SUM_PRODUCT {
+            // A provider may want to adopt the intermediate array or handle +/ itself.
+            #[cfg(feature = "host")]
+            let native = !self.post && self.host_numeric.is_none();
+            #[cfg(not(feature = "host"))]
+            let native = true;
+            if let (true, Value::Flts(a), Value::Flts(b)) = (native, &x, &y) {
+                if a.rank() == 1 && b.rank() == 1 && !a.data.is_empty() && a.len() == b.len() {
+                    return Ok(Value::Flt((self.dot_kernel)(&a.data, &b.data)));
+                }
+            }
         }
         // two numbers (the call-heavy programs): the arithmetic and the comparisons without the pairing routine
         #[cfg(feature = "speed")]
@@ -3946,6 +3969,20 @@ impl Interp {
         let ch = Chain { tree, verb, verb_arity, verb_val, #[cfg(feature = "speed")] body, advs, first_arity };
         let last_arity = if advs.len() == 1 { first_arity } else { 1 };
         if last_arity == 1 {
+            #[cfg(feature = "speed")]
+            if !dyad && ch.verb_arity == 2 && advs.len() == 1 && self.syms.name(SymId(advs[0])) == "/"
+                && matches!(tree.node(verb), Node::OpVal { op, .. } if self.syms.name(*op) == "+")
+                && Tree::is_real(r)
+            {
+                if let Node::Dyad { op, l: left, r: right, missing: false } = *tree.node(r) {
+                    if self.syms.name(op) == "*" {
+                        // Evaluate both operands exactly once, in ordinary dyad order. When
+                        // fusion applies the product sum is a scalar and Over is the identity.
+                        let x = self.eval_with(tree, r, false, |ip| ip.eval_dyad::<true>(tree, r, op, left, right))?;
+                        return self.chain_call(&ch, 1, x, None).map_err(|e| self.at_operator(tree, id, e));
+                    }
+                }
+            }
             let x = if dyad {
                 // legacy: the pair of operands is evaluated as a statement list
                 self.eval(tree, l, true)?;

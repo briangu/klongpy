@@ -1,0 +1,28 @@
+.l("./expect.kg")
+:" Equal group sizes produce a packed index matrix in first-seen order."
+keys::262144#[7 -2 4 1]
+groups::=keys
+expect("packed group shape";^groups;[4 65536])
+expect("first and last indices";{x@[0 -1]}'groups;[[0 262140] [1 262141] [2 262142] [3 262143]])
+keys::0;groups::0
+ragged::(512#[4 -2 -2 4]),-2
+expect("ragged dense groups retain first-seen order";#'=ragged;[256 257])
+expect("ragged tail index";*|(=ragged)@1;512)
+price::[8.0 10.0 2.0 1.25 7.0 3.0];qty::[1.0 3.0 2.0 4.0 2.0 1.0]
+bucket(ix)::{[w];w::qty@ix;(+/(price@ix)*w)%+/w}
+expect("skewed groups in first-seen order";bucket'=[-4 50 -4 7 -4 50];[5.2 8.25 1.25])
+expect("clustered groups";bucket'=[2 2 2 0 0 0];[7.0 3.142857142857143])
+expect("one row";bucket'=,7;,8.0)
+expect("contiguous float slice";price@[1 2 3];[10.0 2.0 1.25])
+expect("matching endpoints with repeated index";price@[1 3 3 4];[10.0 1.25 1.25 7.0])
+expect("indices from the end";qty@[-2 -1];[2.0 1.0])
+expect("zero total weight";{(+/(price@x)*0.0)%0.0}'=[7 3];[;(0%0);(0%0)])
+expect("invalid interior index";(.try({price@[1 999 3 4]};[])@1)@"kind";"range")
+:" A separate row filter supplies indices in trade order for each first-seen key."
+rows::!4137;price::4137#[1.0e16 -1.0e16 0.125 3.5];qty::1.0+rows!11
+checkTape(ids)::{[positions];positions::{&ids=x}'?ids;
+  expect("weighted reductions preserve row order";bucket'=ids;bucket'positions)}
+checkTape((13*rows)!23)
+checkTape((rows:%17)!7)
+checkTape((100000000*(rows!5))-130)
+.p("PASS grouped VWAP")

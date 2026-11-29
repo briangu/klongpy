@@ -1,0 +1,29 @@
+:" Resident, positive-volume trades. run from benchmark.py with ROWS, SAMPLES and LAYOUT."
+rows::.num(.a@0);samples::.num(.a@1)
+index::!rows;perSymbol::rows:%32
+index:::[(.a@2)~"clustered";(32*(index!perSymbol))+index:%perSymbol;index]
+price::100.0+0.125*((17*index)!257)
+size::1.0+((13*index)!31)
+symbol::index!32
+symbol:::[(.a@2)~"skewed";symbol*((index!64)<32);symbol]
+index::0
+
+notional()::{+/price*size}
+vwap()::{notional()%+/size}
+bucket(indices)::{[weights];weights::size@indices;(+/(price@indices)*weights)%+/weights}
+grouped()::{bucket'=symbol}
+
+batch(op;count)::{[start];start::.pc();{op(0);x}'!count;(.pc()-start)%count}
+measure(op)::{[answer count];answer::op(0);count::1;
+    {x;0.005>count*batch(op;count)}{x;count::2*count;0}:~0;
+    .p(.json(:{;"answer";answer;"reps";count;"seconds";{x;batch(op;count)}'!samples}))}
+
+measure({x;notional()})
+measure({x;vwap()})
+measure({x;grouped()})
+groups::=symbol
+measure({x;bucket'groups})
+:" Repeat the full query on interned symbols. Converting the resident key column is untimed."
+names::[:A :B :C :D :E :F :G :H :I :J :K :L :M :N :O :P :Q :R :S :T :U :V :W :X :Y :Z :AA :AB :AC :AD :AE :AF]
+symbol::names@symbol;groups::0
+measure({x;grouped()})

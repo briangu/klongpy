@@ -114,9 +114,24 @@ $ kg -e '+/!100'
 | `kg` | read-eval-print loop on standard input |
 | `kg -e EXPR` | evaluate `EXPR`, print its value |
 | `kg FILE [ARG ...]` | run a file with verbatim arguments available in `.a` |
+| `kg help TOPIC` | look up a bundled operator or library function offline (source builds after RC1) |
 | `kg --capabilities` | print the installed features as JSON |
 | `kg --dump-ast FILE` | print the canonical parse tree of a file and exit |
 | `kg --conformance` | the runner protocol of the conformance suite: the program is read from standard input |
+
+Start with `kg help median` if you know what you want to calculate. It searches operator glyphs and titles, the desktop Parquet table constructor, and the signatures and descriptions from the bundled math, statistics, and eigenvalue libraries. Matching uses case-sensitive substrings. Quote topics containing spaces or shell metacharacters. Search again by qualified name to narrow the results.
+
+<!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
+```console
+$ kg help 'nstat.M(D)'
+nstat.M(D)
+    median of data set D
+    .l("nstat");nstat.M([1 9 3])  -->  3
+$ kg -e '.l("nstat");nstat.M([1 9 3])'
+3
+```
+
+Use the REPL when several expressions share data. Each `kg -e` invocation starts a fresh session. A file keeps the whole calculation together. For example, save `trades::.table(.a@0)` and `.p(+/trades@"qty")` on separate lines in `volume.kg`. Run `kg volume.kg trades.parquet` to print total volume for a tape with a numeric `qty` column. [Create a sample Parquet tape](../fast_columnar_database.md#open-a-read-only-parquet-table)
 
 `kg --help` (or `-h`) prints the forms and every option and exits with status 0; `kg --version` prints the version. An option that `kg` does not know prints the same text on standard error and exits with status 2. The output:
 
@@ -234,12 +249,14 @@ Options go before `FILE` or `-e`. Sizes accept the suffixes `K` and `M` (1024 an
 | `--stack BYTES` | the native stack of the thread that evaluates. The default is 64M. Three quarters of it can be used before a `range` error |
 | `--stack-budget BYTES` | configure the limits as a board whose task has a stack of this size would, see [memory and stack](#memory-and-stack) |
 | `--max-nest N` | the most levels of nested lists. The default is 128 |
-| `--stats` | after the run, print the peak heap, the deepest nesting and the stack used on standard error |
+| `--stats` | after the run, print the peak heap, dot pool size, deepest nesting and stack use on standard error |
 | `--bench N` | with `-e`: time `N` runs of the expression and print the best on standard error, in nanoseconds |
 | `--memfs` | the file functions work on an empty file system in memory, not on the real files (for fuzzing) |
 | `--fail-every N` | make every `N`th large allocation fail, to test out-of-memory handling |
 | `-h`, `--help` | print the usage and exit with status 0 |
 | `--version` | print the version and exit |
+
+For native CPU dot products, `KLONG_NUM_THREADS` caps the worker pool at 1–8 available CPUs. With eight CPUs, `+/a*b` first uses the pool at 524,288 float pairs. A value of 1 keeps the calculation on the calling thread. [Threading policy and timings](../performance.md#size-dependent-threading-in-standalone-kg)
 
 `.l` looks first beside the file containing the load, or in the working directory at the prompt. It then searches the directories in `KLONGPATH` followed by the bundled library. `KLONGPATH` defaults to `.:lib` on Unix and `.;lib` on Windows. Separate entries with colons on Unix and semicolons on Windows.
 
@@ -351,6 +368,7 @@ With `--stats` the program reports what it used, on standard error: the peak hea
 ```console
 $ kg --stats -e '+/!1000' 2>&1 | grep -v -e '^heap' -e '^stack'
 499500
+dot pool: 0 workers
 depth: 3 nested evaluations at most
 ```
 

@@ -1,0 +1,8 @@
+:" kg --strict 2 native/scripts/bench_dot_size.kg PAIRS. Times the first call and warmed resident dots."
+n::.num(.a@0)
+a::n#[3.125 0.25 -17.125 0.5];b::n#[0.75 -1.5 0.25 5.0 2.0]
+start::.pc();value::+/a*b;cold::.pc()-start
+p::a*b;:[value~+/p;1;.err("system";"dot result differs from the product sum")];p::0
+batch(count)::{[start];start::.pc();{+/a*b;x}'!count;(.pc()-start)%count}
+count::1;{x;0.005>count*batch(count)}{x;count::2*count;0}:~0
+.p(.json(:{;"n";n;"value";value;"first_seconds";cold;"reps";count;"seconds";{x;batch(count)}'!9}))

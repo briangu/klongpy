@@ -1,0 +1,16 @@
+.l("./expect.kg")
+:" Each row uses the same pairwise order as +/ on an individual price vector."
+rowCheck(width)::{[m];m::[;3;width]:^[1.0e16 1.0 -1.0e16 3.0 -0.25];
+    expect("row sums preserve cancellation";+/'m;{+/x}'m)}
+rowCheck'[1 2 7 8 9 63 64 127 128 129 130 513]
+m::[[1.0e16 -1.0e16] [1.0 1.0] [-1.0e16 1.0e16] [0.5 3.5]]
+expect("column sums retain row order";+/m;[0.5 3.5])
+expect("single row";+/([1 2]:^[2.0 3.0]);[2.0 3.0])
+expect("single column";+/([3 1]:^[2.0 -4.0 1.0]);,(-1.0))
+checkRange(n)::{[v];v::n#[5.0 -2.5 9.25 1.0];
+    expect("minimum across tail";&/(v,-3.5);-3.5);
+    expect("maximum across tail";|/(v,12.5);12.5)}
+checkRange'[7 63 64 65 127 128 129 511]
+wide::[2 131072]:^(262144#0.25)
+expect("one output vector fits alongside the resident matrix";+/+/wide;65536.0)
+.p("PASS float reductions")

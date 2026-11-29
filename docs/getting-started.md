@@ -21,6 +21,8 @@ That installs two commands:
 
 Both run the same language on the same interpreter, which is written in Rust. This guide uses `kgpy` for the interactive examples. For unattended scripts, `kg --capabilities` reports the installed features as JSON. [Running kg from a coding agent or CI job](native/building.md#running-kg-from-a-coding-agent-or-ci-job) · [What runs where](what-runs-where.md)
 
+Type `kg --help` or `kgpy --help` to see how to run an expression, start a session, or run a script. In source builds after RC1, `kg help median` finds the statistics function by its description and shows an example you can paste at the prompt. [CLI examples and keyword lookup](native/building.md#running)
+
 The package also installs NumPy and colorama. That is enough for everything on this page. Extra features have their own packages. Ask for them in square brackets:
 
 | Install | Adds | Use it for |

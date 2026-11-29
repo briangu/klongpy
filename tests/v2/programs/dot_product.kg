@@ -1,0 +1,15 @@
+.l("./expect.kg")
+checkDot(n)::{[a b product];a::n#[1.0e16 -1.0e16 0.125 -3.5 0.1];b::n#[1.5 1.25 -1.0 0.75];
+    product::a*b;expect("dot follows the rounded product sum";+/a*b;+/product)}
+checkDot'[1 2 7 8 9 127 128 129 130 255 256 513 2049]
+order::0
+operand::{order::x+10*order;3#(0.5*x)}
+expect("each operand is evaluated once";+/operand(1)*operand(2);1.5)
+expect("right operand runs first";order;21)
+expect("integer and float operands";+/[2 3]*[0.5 2.0];7.0)
+expect("scalar broadcast";+/2*[0.5 1.5];4.0)
+expect("matrix product sums down columns";+/[[1.0 2.0] [3.0 4.0]]*[[2.0 3.0] [4.0 5.0]];[14.0 26.0])
+expect("empty product";+/[]*[];[])
+a::131072#0.125;b::131072#2.0
+expect("dot with space for only the two inputs";+/a*b;32768.0)
+.p("PASS dot product")

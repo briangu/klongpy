@@ -2,6 +2,8 @@
 
 `kgpy` runs Klong files and expressions and starts an interactive Read Eval Print Loop (REPL). This page lists its commands, entry rules and options. It ships with `pip install klongpy`.
 
+From a shell, `kgpy --help` lists run modes and subcommands. In source builds after RC1, use `kgpy help median` to search the bundled Klong libraries before opening a session. Run the expression it shows with `kgpy -e '.l("nstat");nstat.M([1 9 3])'` to get `3`. [Standalone kg and script arguments](native/building.md#running)
+
 Start the REPL with `kgpy`. Line editing, history and tab completion come from Python's `readline` module, so `rlwrap` is not needed:
 
 ```bash
@@ -19,7 +21,7 @@ Commands that start with `]`:
 
 | Command | Description |
 |---------|-------------|
-| `]h topic` | Show help for an operator, adverb, system function or variable. A glyph (`]h /`), a name (`]h Over`, `]h .p`) or part of a name works. `]h` lists all topics by group and `]h all` shows every entry. |
+| `]h topic` | Show help for an operator, adverb, system function or variable. A glyph (`]h /`), a name (`]h Over`, `]h .p`) or part of a name works. `]h median` searches the bundled library when the language index has no match. `]h` lists all topics by group and `]h all` shows every entry. |
 | `]! cmd` | Run a shell command. |
 | `]a topic` | List help entries whose name or title contains `topic` (for example `]a scan`). |
 | `]i dir` | List `.kg` files in a directory. Defaults to `KLONGPATH`. |
