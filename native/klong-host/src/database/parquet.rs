@@ -57,12 +57,12 @@ fn literal_path(path: &Path) -> Result<String> {
     Ok(literal)
 }
 
-pub(crate) fn open(path: &str) -> Result<Value> {
+pub(crate) fn open(path: &str, threads: Option<usize>) -> Result<Value> {
     let path = std::path::absolute(path).map_err(|e| Error::system(e.to_string()))?;
     let version = FileVersion::read(&path)?;
     let literal = literal_path(&path)?;
     let from = format!("read_parquet({literal}, hive_partitioning=false)");
-    let conn = Connection::open(":memory:")?;
+    let conn = Connection::open(":memory:", threads)?;
     let mut schema = conn.query(&format!("SELECT * FROM {from} LIMIT 0"))?;
     let count = unsafe { db::duckdb_column_count(&mut schema.0) };
     let mut names = try_vec(count as usize)?;

@@ -74,6 +74,8 @@ pub struct HostPlatform {
     start: Instant,
     #[cfg(feature = "duckdb")]
     sql_idle: Option<std::rc::Rc<database::IdlePublication>>,
+    #[cfg(feature = "duckdb")]
+    sql_threads: std::rc::Rc<std::cell::Cell<Option<usize>>>,
     pub console: Console,
     pub fs: Files,
     /// The networks `.cli` and `.srv` can use: `tcp`, and whatever a test adds.
@@ -99,7 +101,13 @@ impl HostPlatform {
             #[cfg(feature = "binary-files")] "binary-files",
             #[cfg(feature = "sqlite")] "sqlite",
         ];
-        HostPlatform { features, start: Instant::now(), #[cfg(feature = "duckdb")] sql_idle: None, console, fs: Files::Host(HostFs::default()), transports: vec![Box::new(net::TcpTransport::new())], sink: None, source: None }
+        HostPlatform { features, start: Instant::now(), #[cfg(feature = "duckdb")] sql_idle: None, #[cfg(feature = "duckdb")] sql_threads: Default::default(), console, fs: Files::Host(HostFs::default()), transports: vec![Box::new(net::TcpTransport::new())], sink: None, source: None }
+    }
+
+    /// Initial DuckDB worker count for new database and Parquet connections.
+    #[cfg(feature = "duckdb")]
+    pub fn set_sql_threads(&self, threads: usize) {
+        self.sql_threads.set(Some(threads));
     }
 
     pub fn enable_sql_idle(&mut self, trace: bool) {
@@ -208,13 +216,13 @@ impl Platform for HostPlatform {
 
     #[cfg(feature = "duckdb")]
     fn open_table(&self, path: &str) -> Option<klong_core::error::Result<klong_core::Value>> {
-        matches!(self.fs, Files::Host(_)).then(|| database::parquet::open(path))
+        matches!(self.fs, Files::Host(_)).then(|| database::parquet::open(path, self.sql_threads.get()))
     }
 
     #[cfg(any(feature = "duckdb", feature = "binary-files", feature = "sqlite"))]
     fn register(&self, ip: &mut klong_core::Interp) {
         #[cfg(feature = "duckdb")]
-        database::register(ip, self.sql_idle.clone());
+        database::register(ip, self.sql_idle.clone(), self.sql_threads.clone());
         #[cfg(any(feature = "binary-files", feature = "sqlite"))]
         if matches!(self.fs, Files::Host(_)) {
             #[cfg(feature = "binary-files")]

@@ -79,3 +79,51 @@ At 2,796,160 trades on the same M2 Ultra, the paired medians below include build
 | Integer codes | Skewed | 24.35 | 22.59 | 1.08× |
 
 With integer group indices already prepared, the interleaved query still took 18.81 ms of the 25.13 ms full-query time in separate measurements. Gathering the price and size columns and reducing each group remain the main opportunity on this tape. At 32 trades both versions took about 0.02 ms for the full query. The largest relative gain came from data already grouped by symbol.
+
+## Portfolio exposure from a hardware model
+
+Pass one of the tiny standalone models directly to the CLI. Each describes the cache used in the benchmark placement. The M2 Ultra model supplies a 16 MiB unified L2 shared by four physical performance cores. The Milan model supplies a 96 MiB unified L3 shared by eight physical cores in one core complex. The M2 facts can be checked with `sysctl hw.perflevel0.l2cachesize hw.perflevel0.cpusperl2`. On Milan use the level, type, size and shared CPU list under Linux CPU cache sysfs and the physical core IDs. [M2 Ultra](models/m2-ultra.kg) · [Milan](models/milan.kg)
+
+```sh
+kg --system-config examples/stocks/analytics/models/m2-ultra.kg --stats native/scripts/bench_exposure.kg 524288
+python3 -m examples.stocks.analytics.calibrate_dot compare --kg native/target/release/kg \
+    --target examples/stocks/analytics/models/m2-ultra.kg --output-dir comparison
+```
+
+The model is sufficient for deployment. The optional comparison measures the runtime against the default scheduler at the same resource budget across four fresh processes per setting. It checks each result against both a materialized Klong sum and an independent periodic reference. Raw trials are in `samples.json`.
+
+For an existing partial CompuTwin model, `extract` reads the exact component's capacity and snapshot. The current finance models record the capacity. Supply the observed level, kind, scope and physical core count when exporting their records.
+
+```sh
+python3 -m examples.stocks.analytics.calibrate_dot extract --model /path/to/host.graph \
+    --owner host --cache-component performance_cluster_l2 --cache-level 2 --cache-kind unified \
+    --cache-scope performance_cluster --shared-cores 4 --output host.kg
+```
+
+### Facts-only comparison
+
+The same portfolio expression ran on both machines with the input vectors resident. Times are warm medians from four processes per setting with nine timing batches each. Milan ran on eight physical cores sharing one L3. macOS managed placement on the M2 Ultra.
+
+| Host | Pairs | Default → model workers | Default → model time |
+|---|---:|---:|---:|
+| M2 Ultra | 262,144 | 1 → 4 | 51.8 → 33.7 µs |
+| Milan | 262,144 | 1 → 4 | 58.8 → 24.5 µs |
+| M2 Ultra | 524,288 | 8 → 4 | 75.8 → 47.8 µs |
+| Milan | 524,288 | 8 → 8 | 32.2 → 32.2 µs |
+
+At 2,097,152 pairs the model and default both chose eight workers on both machines. Warm times were 310.3 and 312.7 µs on the M2, and 92.7 and 94.0 µs on Milan, for default and model respectively. The policy estimates useful parallelism. It has no timing samples from the running application and makes no guarantee that its width is optimal.
+
+### Earlier exact-size calibration experiment
+
+The same Klong exposure program ran on an M2 Ultra using the 16 MiB performance-cluster L2 model, and on an EPYC 7773X using its 96 MiB L3 model. Milan used eight physical cores in one cache domain. macOS handled thread placement on the M2. At 262,144 positions both machines returned exactly `-1128840.1875`. The table reports held-out warm medians over four fresh processes per configuration, each timing nine batches.
+
+| Host | Positions | Default workers → calibrated | Default → calibrated |
+|---|---:|---:|---:|
+| M2 Ultra | 262,144 | 1 → 4 | 53.8 → 34.6 µs |
+| Milan | 262,144 | 1 → 8 | 58.8 → 22.7 µs |
+| M2 Ultra | 524,288 | 8 → 4 | 74.2 → 51.3 µs |
+| Milan | 524,288 | 8 → 8 | 32.3 → 32.4 µs |
+
+A second calibration using only the portable target reproduced every worker choice on both hosts. In the original JSON format, the target files occupied 157 bytes on M2 and 158 bytes on Milan. The corresponding dot-only profiles occupied 400 and 545 bytes. At 262,144 positions the repeat measured 55.7 → 37.5 µs on M2 and 61.2 → 23.3 µs on Milan.
+
+For a separate process running only `kg -e 1`, loading and checking the profile increased median wall time from 13.7 to 48.8 ms on M2 and from 1.6 to 8.3 ms on Milan. A long-lived process pays this once. These measurements cover repeated resident CPU queries under the specified placement.

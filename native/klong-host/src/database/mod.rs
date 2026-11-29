@@ -25,7 +25,7 @@ impl Drop for LiveRelation {
     }
 }
 
-pub(crate) fn register(ip: &mut Interp, idle: Option<Rc<IdlePublication>>) {
+pub(crate) fn register(ip: &mut Interp, idle: Option<Rc<IdlePublication>>, threads: Rc<core::cell::Cell<Option<usize>>>) {
     ip.register(
         ".db",
         1,
@@ -35,7 +35,7 @@ pub(crate) fn register(ip: &mut Interp, idle: Option<Rc<IdlePublication>>) {
                 Value::Dict(d) => (":memory:", Some(d.borrow())),
                 _ => return Err(Error::typ(".db expects a path or a dictionary of tables")),
             };
-            let conn = Rc::new(Connection::open(path)?);
+            let conn = Rc::new(Connection::open(path, threads.get())?);
             let mut relations = Vec::new();
             let mut captures = Vec::new();
             if let Some(d) = tables {
@@ -226,7 +226,7 @@ struct Connection {
 }
 
 impl Connection {
-    fn open(path: &str) -> Result<Self> {
+    fn open(path: &str, threads: Option<usize>) -> Result<Self> {
         let path = cstring(path)?;
         let mut ret = Self { db: ptr::null_mut(), conn: ptr::null_mut() };
         let mut message = ptr::null_mut();
@@ -244,6 +244,9 @@ impl Connection {
             if db::duckdb_connect(ret.db, &mut ret.conn) != db::duckdb_state_DuckDBSuccess {
                 return Err(Error::system("cannot connect to database"));
             }
+        }
+        if let Some(n) = threads {
+            ret.query(&format!("SET threads={n}"))?;
         }
         Ok(ret)
     }
@@ -592,7 +595,7 @@ mod idle_tests {
     fn scheduler_fixture() -> (Rc<IdlePublication>, Interp, Value, Value) {
         let idle = Rc::new(IdlePublication::new(false));
         let mut ip = Interp::new(Config::default(), Box::new(NoHooks));
-        register(&mut ip, Some(idle.clone()));
+        register(&mut ip, Some(idle.clone()), Default::default());
         let table = Table::new(vec![(Value::text("n").unwrap(), Value::ints(vec![1]))])
             .unwrap().into_value();
         let mut tables = Dict::default();

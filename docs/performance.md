@@ -122,7 +122,9 @@ rustc --edition=2021 --cfg 'feature="speed"' -C opt-level=3 \
 
 #### Size-dependent threading in standalone kg
 
-Standalone `kg` keeps small float dot products on the calling thread. It starts a reusable worker pool once a dot has at least **262,144 pairs** and **65,536 pairs per configured worker on average**. The default cap is the smaller of eight and the CPUs available to the process. With eight CPUs the first eligible size is **524,288 pairs**. Set `KLONG_NUM_THREADS=1` for serial execution or a smaller positive cap when several processes share a host. `kg --stats` reports how many pool workers the process created. Heap-limited and allocation-failure tests use the serial kernel. Both paths split and recombine along the same floating-point reduction tree.
+Without a cache model, standalone `kg` keeps small float dot products on the calling thread. It starts a reusable worker pool once a dot has at least **262,144 pairs** and **65,536 pairs per configured worker on average**. The default cap is the smaller of eight and the CPUs available to the process. With eight CPUs the first eligible size is **524,288 pairs**. Set `KLONG_NUM_THREADS=1` for serial execution or a smaller positive cap when several processes share a host. `kg --stats` reports how many pool workers the process created. Heap-limited and allocation-failure tests use the serial kernel. Both paths split and recombine along the same floating-point reduction tree.
+
+The following measurements use this default policy. For the topology-aware policy, see [how kg chooses dot workers from a cache model](#how-kg-chooses-dot-workers-from-a-cache-model).
 
 | Host and core placement | 1M pairs, serial (µs) | 1M pairs, adaptive (µs) | Speedup | 4M pairs, adaptive (µs) | 8M pairs, adaptive (µs) |
 |---|---:|---:|---:|---:|---:|
@@ -147,6 +149,36 @@ The NumPy reference uses `np.resize` to repeat the two float patterns in `bench_
 KLONG_NUM_THREADS=1 native/target/release/kg --stats --strict 2 native/scripts/bench_dot_size.kg 1000000
 KLONG_NUM_THREADS=8 native/target/release/kg --stats --strict 2 native/scripts/bench_dot_size.kg 1000000
 ```
+
+#### How kg chooses dot workers from a cache model
+
+Pass a tiny Klong hardware description with `--system-config`. For a CPU dot, `kg` computes the worker count directly on each call. The 65,536-pair work allowance is an internal heuristic informed by earlier benchmarks. There is no timing search at startup or during application queries.
+
+For a float64 dot of `N` pairs, the two input vectors occupy `16 × N` bytes. Find the lowest modeled data or unified cache level whose **single-instance capacity** fits that working set. Its physical sharing-core count gives the cache limit. When the working set exceeds every modeled level, use the CPU budget as the cache limit. The CPU budget is the smallest of eight, the CPUs available to the process, and any lower `runtime.threads` or `KLONG_NUM_THREADS` cap.
+
+```text
+workers = max(1, min(floor(N / 65536), cache_limit, cpu_budget))
+```
+
+**Two workers first become eligible at 131,072 pairs** when both limits permit them. At 524,288 pairs the vectors occupy 8 MiB and there is enough work for eight workers. That footprint fits the M2 Ultra's 16 MiB L2 shared by four performance cores and Milan's 96 MiB L3 shared by eight cores. The same expression therefore uses four workers on the M2 and eight on Milan.
+
+| Host | Pairs | Workers, default → model | Warm dot latency, default → model |
+|---|---:|---:|---:|
+| M2 Ultra | 262,144 | 1 → 4 | 51.8 → 33.7 µs |
+| Milan EPYC 7773X | 262,144 | 1 → 4 | 58.8 → 24.5 µs |
+| M2 Ultra | 524,288 | 8 → 4 | 75.8 → 47.8 µs |
+| Milan EPYC 7773X | 524,288 | 8 → 8 | 32.2 → 32.2 µs |
+
+These are warm medians from four fresh processes per setting, nine timing batches per process. Milan used eight physical cores in one core complex. macOS managed placement on the M2 Ultra. The model estimates useful parallelism from the described placement. Actual cache residency and the fastest width can vary with other work on the host.
+
+From the checkout root, this command reports the selected width as `dot workers on last call` on stderr.
+
+```sh
+native/target/release/kg --system-config examples/stocks/analytics/models/m2-ultra.kg \
+    --stats native/scripts/bench_exposure.kg 524288
+```
+
+An explicitly supplied legacy exact-size profile takes precedence over the model. [System model format](native/building.md#system-configuration) · [Model files and comparison harness](https://github.com/briangu/klongpy/tree/main/examples/stocks/analytics#portfolio-exposure-from-a-hardware-model)
 
 ### Array performance worklist
 

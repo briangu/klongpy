@@ -23,9 +23,12 @@ diag = ["klong-rt/diag", "klong-host/diag", "klong-core/diag"]
 int32 = ["klong-rt/int32", "klong-host/int32", "klong-core/int32"]
 float32 = ["klong-rt/float32", "klong-host/float32", "klong-core/float32"]
 # Array kernels and shorter paths a desktop has room for (klong-core/src/fast.rs); the same answers without it.
-speed = ["klong-core/speed", "dep:rayon-core"]
+speed = ["klong-core/speed", "dep:rayon-core", "dep:sha2"]
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = { version = "0.11", optional = true }
 rayon-core = { version = "1.13", optional = true }
 klong-core = { path = "../klong-core", features = ["kgpy-only"] }
 klong-rt = { path = "../klong-rt" }

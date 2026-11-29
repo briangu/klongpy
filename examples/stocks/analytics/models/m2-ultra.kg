@@ -1,0 +1,3 @@
+:" One performance cluster on Apple M2 Ultra. macOS controls thread placement."
+l2:::{;"level";2;"kind";"unified";"scope";"performance_cluster";"capacity_bytes";16*1048576;"shared_by_cores";4}
+:{;"format";"kg.system.v1";"facts";:{;"cpu";:{;"caches";[;l2]}}}

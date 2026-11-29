@@ -1,0 +1,3 @@
+:" One eight-core complex of the EPYC 7773X. The benchmark pins cores 0 through 7."
+l3:::{;"level";3;"kind";"unified";"scope";"core_complex";"capacity_bytes";96*1048576;"shared_by_cores";8}
+:{;"format";"kg.system.v1";"facts";:{;"cpu";:{;"caches";[;l3]}}}

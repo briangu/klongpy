@@ -1,0 +1,5 @@
+:" Check exact results on both sides of a modeled cache boundary."
+check(n)::{[a b p];a::n#[1.0e16 -0.5 0.125];b::n#[0.2 -1.5 0.25];p::a*b;
+    :[(.json(+/p))~.json(+/a*b);1;.err("system";"model-scheduled dot changed the result")]}
+{check(131072-x!2);check(131073+x!2)}'!24
+.p("PASS model-scheduled dot")

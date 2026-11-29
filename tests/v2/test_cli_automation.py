@@ -1,5 +1,7 @@
 """Command-line contracts for build tools and coding agents running without a terminal."""
+import hashlib
 import json
+from pathlib import Path
 import subprocess
 
 import pytest
@@ -128,3 +130,63 @@ def test_evaluator_depth_diagnostic(kg, tmp_path):
     result = invoke(kg, ["--max-depth", "32", str(script)], tmp_path)
     assert result.returncode == 1
     assert "evaluation depth limit" in result.stderr
+
+
+def test_kg_system_config_runs_before_file_and_configures_sql(kg, tmp_path):
+    settings = tmp_path / "config"
+    settings.mkdir()
+    (settings / "cache.kg").write_text("capacity::16*1048576\n")
+    cfg = settings / "host.kg"
+    cfg.write_text('.l("./cache.kg")\nl2:::{;"level";2;"kind";"unified";"scope";"cluster";'
+                   '"capacity_bytes";capacity;"shared_by_cores";4}\n:{;"format";"kg.system.v1";'
+                   '"facts";:{;"cpu";:{;"caches";[;l2]}};"runtime";:{;"threads";1}}\n')
+    opts = ["--system-config", str(cfg)]
+    app = invoke(kg, [*opts, str(PROGRAMS / "system_config.kg"), "exposure"], tmp_path)
+    assert app.returncode == 0, app.stderr
+    assert json.loads(app.stdout) == [16777216, "exposure"]
+    sql = invoke(kg, [*opts, "-e", """d::.db(":memory:");d("SELECT current_setting('threads')")"""], tmp_path)
+    assert sql.returncode == 0 and sql.stdout.strip() == "1", sql.stderr
+    dot = invoke(kg, [*opts, "--stats", "-e", "a::524288#0.5;+/a*a"], tmp_path)
+    assert dot.returncode == 0 and dot.stdout.strip() == "131072.0", dot.stderr
+    assert "dot pool: 0 workers" in dot.stderr
+
+
+@pytest.mark.parametrize("source", ["42", ':{;"format";"kg.system.v2"}',
+                                    ':{;"format";"kg.system.v1";"runtime";:{;"threads";0}}',
+                                    ':{;"format";"kg.system.v1";"runtime";:{;"threadz";2}}'])
+def test_bad_system_config_stops_before_application(kg, tmp_path, source):
+    path = tmp_path / "bad.kg"
+    path.write_text(source)
+    result = invoke(kg, ["--system-config", str(path), "-e", '.p("started")'], tmp_path)
+    assert result.returncode != 0 and "bad.kg" in result.stderr
+    assert "started" not in result.stdout
+
+
+def test_inline_dot_calibration_respects_system_budget_and_binary(kg, tmp_path, monkeypatch):
+    checksum = hashlib.sha256(Path(kg[0]).read_bytes()).hexdigest()
+    program = (
+        ':{;"format";"kg.system.v1";"model_snapshot";"sha256:' + 'a' * 64 + '";'
+        '"runtime";:{;"threads";1;"dot";:{;"sizes";[[262144 4]];"kg_sha256";"' + checksum + '"}}}'
+    )
+    cfg = tmp_path / "measured.kg"
+    cfg.write_text(program)
+    monkeypatch.setenv("KLONG_DOT_PROFILE", str(tmp_path / "missing.json"))
+    result = invoke(kg, ["--system-config", str(cfg), "--stats", "-e", "a::262144#0.5;+/a*a"], tmp_path)
+    assert result.returncode == 0 and result.stdout.strip() == "65536.0", result.stderr
+    assert "dot workers on last call: 1" in result.stderr
+    cfg.write_text(program.replace(checksum, "0" * 64))
+    result = invoke(kg, ["--system-config", str(cfg), "-e", '.p("started")'], tmp_path)
+    assert result.returncode != 0 and "different kg executable" in result.stderr
+    assert result.stdout == ""
+
+
+def test_cache_topology_guides_dot_without_calibrated_sizes(kg, tmp_path):
+    config = tmp_path / "domain.kg"
+    config.write_text('ic:::{;"level";1;"scope";"core";"kind";"instruction";'
+                      '"capacity_bytes";16777216;"shared_by_cores";1}\n'
+                      'dc:::{;"level";2;"scope";"cluster";"kind";"unified";'
+                      '"capacity_bytes";2097152;"shared_by_cores";2}\n'
+                      ':{;"format";"kg.system.v1";"facts";:{;"cpu";:{;"caches";[;ic;dc]}}}')
+    proc = invoke(kg, ["--system-config", str(config), "--stats", str(PROGRAMS / "dot_model.kg")], tmp_path)
+    assert proc.returncode == 0 and "PASS model-scheduled dot" in proc.stdout, proc.stderr
+    assert "dot policy: CPU cache topology" in proc.stderr

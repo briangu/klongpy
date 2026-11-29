@@ -1,0 +1,3 @@
+:" Reads the startup configuration alongside the application's own arguments."
+caches::((.sysconfig@"facts")@"cpu")@"caches"
+.p(.json([;(*caches)@"capacity_bytes";.a@0]))

@@ -221,6 +221,9 @@ dependencies = [
  "klong-static",
  "klong-tools",
  "rayon-core",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

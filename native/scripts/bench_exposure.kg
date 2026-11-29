@@ -1,0 +1,12 @@
+:" Warm CPU portfolio exposure. Each position and its price sensitivity share one index."
+n::.num(.a@0)
+positions::n#[3.125 0.25 -17.125 0.5]
+sensitivities::n#[0.75 -1.5 0.25 5.0 2.0]
+exposure()::{+/positions*sensitivities}
+start::.pc();value::exposure();first::.pc()-start
+products::positions*sensitivities
+:[value~+/products;1;.err("system";"exposure differs from the materialized product sum")]
+products::0
+batch(count)::{[t];t::.pc();{exposure();x}'!count;(.pc()-t)%count}
+count::1;{x;0.005>count*batch(count)}{x;count::2*count;0}:~0
+.p(.json(:{;"pairs";n;"exposure";value;"first_seconds";first;"warm_seconds";{x;batch(count)}'!9}))

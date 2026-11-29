@@ -32,6 +32,7 @@ mod gpu;
 mod dot;
 mod kgpy_only;
 mod profile_doc;
+mod system_config;
 mod lint;
 
 use klong_core::{Config, Error};
@@ -56,6 +57,7 @@ fn mem_pressed() -> bool {
 #[derive(Default)]
 struct Opts {
     capabilities: bool,
+    system_config: Option<String>,
     conformance: bool,
     stats: bool,
     strict: u8,
@@ -96,7 +98,7 @@ macro_rules! device_help {
 
 #[cfg(feature = "speed")]
 macro_rules! dot_help {
-    () => { "\nKLONG_NUM_THREADS caps large CPU dot products (1 to 8, default up to 8).\n" };
+    () => { "\nKLONG_NUM_THREADS caps large CPU dot products (1 to 8, default up to 8).\nKLONG_DOT_PROFILE loads a calibrated kg.dot.v1 JSON file for this host and executable.\n" };
 }
 
 #[cfg(not(feature = "speed"))]
@@ -123,6 +125,7 @@ Run a program
   --conformance         the runner protocol of conformance/README.md (program on stdin)
   --dump-ast FILE       print the canonical parse tree of FILE and exit
 
+  --system-config FILE  run a Klong startup file and expose its dictionary as .sysconfig
   --capabilities        print .ver() as one JSON object and exit
 
 Inspect and build
@@ -164,6 +167,7 @@ fn parse_args() -> Option<Opts> {
             continue;
         }
         match a.as_str() {
+            "--system-config" if o.system_config.is_none() => o.system_config = Some(it.next()?),
             "--capabilities" => o.capabilities = true,
             // (before FILE only: after it the arguments are the program's)
             "-h" | "--help" if o.file.is_none() => {
@@ -230,10 +234,6 @@ fn runtime(o: &Opts, console: Console, gpu: &gpu::Session) -> Runtime<HostPlatfo
         platform.fs = klong_host::Files::Mem(fs);
     }
     let mut rt = Runtime::new(platform, cfg, Some(mem_stats));
-    #[cfg(feature = "speed")]
-    if o.heap_limit == 0 && o.fail_every == 0 {
-        rt.interp.dot_kernel = dot::adaptive;
-    }
     gpu.install(&mut rt.interp);
     rt.interp.kgpy_only = Some(kgpy_only::is);
     let path = klong_host::load_path_env();
@@ -266,6 +266,8 @@ fn stats(rt: &Runtime<HostPlatform>) {
     eprintln!("heap: peak {} bytes, in use {} bytes, limit {}, refused {}", HEAP.peak(), HEAP.used(), HEAP.limit(), HEAP.failed());
     #[cfg(feature = "speed")]
     eprintln!("dot pool: {} workers", dot::pool_size());
+    #[cfg(feature = "speed")]
+    dot::profile_stats();
     eprintln!("depth: {} nested evaluations at most", rt.interp.max_depth_seen);
     eprintln!("stack: {} bytes of native stack at most", rt.interp.max_stack_seen);
 }
@@ -287,6 +289,12 @@ fn run(o: Opts) -> ExitCode {
 }
 
 fn run_with_device(o: &Opts, gpu: &gpu::Session) -> ExitCode {
+    let console = if o.conformance || o.dump_ast.is_some() { Console::Stderr } else { Console::Stdout };
+    let mut rt = runtime(o, console, gpu);
+    if let Err(message) = system_config::configure(&mut rt, o) {
+        eprintln!("kg: {message}");
+        return ExitCode::FAILURE;
+    }
     if let Some(path) = &o.dump_ast {
         let text = match std::fs::read(path).map(String::from_utf8) {
             Ok(Ok(t)) => t,
@@ -295,7 +303,6 @@ fn run_with_device(o: &Opts, gpu: &gpu::Session) -> ExitCode {
                 return ExitCode::from(1);
             }
         };
-        let mut rt = runtime(o, Console::Stderr, gpu);
         return match rt.interp.parse(&text, path) {
             Ok(p) => {
                 let s = klong_core::dump::dump(&p.tree, &rt.interp.syms, &p.stmts);
@@ -318,7 +325,6 @@ fn run_with_device(o: &Opts, gpu: &gpu::Session) -> ExitCode {
                 return ExitCode::from(1);
             }
         };
-        let mut rt = runtime(o, Console::Stderr, gpu);
         // the limits apply to the program, not to starting up
         HEAP.reset_peak();
         HEAP.set_limit(if o.heap_limit == 0 { 0 } else { HEAP.used() + o.heap_limit }, RESERVE);
@@ -345,7 +351,6 @@ fn run_with_device(o: &Opts, gpu: &gpu::Session) -> ExitCode {
         return code;
     }
 
-    let mut rt = runtime(o, Console::Stdout, gpu);
     if o.capabilities {
         return match rt.run(".p(.json(.ver()))", "<capabilities>") {
             Ok(_) => ExitCode::SUCCESS,

@@ -116,6 +116,7 @@ $ kg -e '+/!100'
 | `kg FILE [ARG ...]` | run a file with verbatim arguments available in `.a` |
 | `kg help TOPIC` | look up a bundled operator or library function offline (source builds after RC1) |
 | `kg --capabilities` | print the installed features as JSON |
+| `kg --system-config host.kg FILE [ARG ...]` | run a startup configuration, then the application |
 | `kg --dump-ast FILE` | print the canonical parse tree of a file and exit |
 | `kg --conformance` | the runner protocol of the conformance suite: the program is read from standard input |
 
@@ -204,6 +205,27 @@ $ printf 'x::5\nx*x\n"abc"\n1%%0\n]q\n' | kg | grep -v '^ *$'
 ```
 
 The two leading blanks are the prompt. The last prompt, before `]q`, is removed by the `grep`.
+
+### System configuration
+
+Pass a trusted Klong program with `--system-config FILE`. It runs once in the application interpreter before a script, expression or REPL. Its last expression must return a dictionary with `"format"` set to `"kg.system.v1"`. The CLI binds that dictionary to `.sysconfig`. With no startup file, `.sysconfig` is an empty dictionary. A syntax error, an unsupported format or an invalid setting stops startup before the application runs.
+
+A tiny system model can describe the caches accessible from the cores running the program. This example describes one M2 Ultra performance cluster.
+
+```klong
+l2:::{;"level";2;"kind";"unified";"scope";"performance_cluster";"capacity_bytes";16*1048576;"shared_by_cores";4}
+:{;"format";"kg.system.v1";"facts";:{;"cpu";:{;"caches";[;l2]}}}
+```
+
+```sh
+kg --system-config host.kg analytics.kg trades.parquet
+```
+
+Each entry in `facts.cpu.caches` describes **one cache instance**. Supply its level, kind (`data`, `instruction` or `unified`), sharing scope, byte capacity and count of physical cores that share it. For the benchmark on Milan the corresponding instance is a 96 MiB unified L3 shared by eight cores in one core complex. Supply one data or unified cache per known level on the selected execution path. Levels can be omitted when unknown. Placement and affinity remain under OS control.
+
+The standalone CPU dot kernel uses the combined input size, the sharing-core count of the lowest data-capable level that fits, the CPU budget and an internal minimum of 65,536 pairs per worker. An optional deployment constraint, `runtime.threads`, caps CPU dot workers and sets the initial DuckDB thread count for new databases and Parquet readers. Heap-limited and fault-injected sessions keep the serial dot kernel. [Worker-count formula and measured crossover examples](../performance.md#how-kg-chooses-dot-workers-from-a-cache-model)
+
+Other code can query additional facts in `.sysconfig`. A producer may include a `model_snapshot` SHA-256 fingerprint. The model runs as Klong code and relative `.l("./...")` imports resolve from its directory. A future CompuTwin adapter can supply these facts to the same runtime policy. Earlier explicit dot profiles remain supported for compatibility. [Two model examples and benchmark](https://github.com/briangu/klongpy/tree/main/examples/stocks/analytics#portfolio-exposure-from-a-hardware-model)
 
 ### Running a file
 
