@@ -98,6 +98,8 @@ RUNNABLE = {
     "examples/python/threading/callback_async.kg": PLAIN,
     "examples/python/threading/pool.kg": PLAIN,
     "examples/python/threading/pool_async.kg": PLAIN,
+    "examples/stocks/analytics/models/m2-ultra.kg": PLAIN,
+    "examples/stocks/analytics/models/milan.kg": PLAIN,
     "examples/stocks/options/black-scholes.kg": PLAIN,
     "examples/stocks/tickerplant/native_clients.kg": PLAIN,
     "examples/stocks/tickerplant/native_feed.kg": PLAIN,
