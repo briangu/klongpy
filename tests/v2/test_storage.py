@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from klongpy import KlongInterpreter
-from klongpy.core import KGSym, KLONG_UNDEFINED
+from klongpy.core import KLONG_UNDEFINED
 from klongpy.native_ext import native
 from .peer import connect, server
 from .runtime import evaluate, load, required
@@ -181,8 +181,11 @@ def test_parquet_table_over_ipc_loads_unread_columns(kind, request, tmp_path):
     with server(request.getfixturevalue(kind), kind, tmp_path) as (port, _), connect(port) as peer:
         peer.request("""d::.db(:{});d("COPY (SELECT 12 AS px, 3 AS qty) TO 'trade.parquet' (FORMAT PARQUET)");1""")
         tape = peer.request('.table("trade.parquet")')
-        np.testing.assert_array_equal(tape[KGSym("px")], [12])
-        np.testing.assert_array_equal(tape[KGSym("qty")], [3])
+        names, columns, key_count, _ = tape.__klong_ipc_columns__()
+        assert [str(name) for name in names] == ["px", "qty"]
+        assert key_count == 0
+        np.testing.assert_array_equal(columns[0], [12])
+        np.testing.assert_array_equal(columns[1], [3])
 
 
 def test_parquet_literal_names_and_row_groups(host, storage_driver, tmp_path):
