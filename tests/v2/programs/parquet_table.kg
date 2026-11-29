@@ -1,5 +1,7 @@
 .l("./expect.kg")
 d::.db(:{})
+d("SET extension_directory = './empty-extensions'")
+d("SET autoinstall_known_extensions = false")
 d("COPY (SELECT * FROM (VALUES ('IBM',100.0::DOUBLE,2::BIGINT),('AMD',80.0,4),('IBM',106.0,1)) t(sym,px,qty)) TO 'trades.parquet' (FORMAT PARQUET)")
 t::.table("trades.parquet")
 expect("schema";.schema(t);["sym" "px" "qty"])

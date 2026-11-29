@@ -18,7 +18,7 @@ diag = ["klong-rt/diag", "klong-core/diag"]
 [dependencies]
 crc32fast = { version = "1", optional = true }
 rusqlite = { version = "0.42", default-features = false, features = ["bundled"], optional = true }
-libduckdb-sys = { version = "=1.20000.2", default-features = false, features = ["bundled", "capi-v1"], optional = true }
+libduckdb-sys = { version = "=1.20000.2", default-features = false, features = ["bundled", "capi-v1", "parquet"], optional = true }
 klong-core = { path = "../klong-core", features = ["wide-args"] }
 klong-rt = { path = "../klong-rt", features = ["timers", "ipc", "compress"] }
 rustix = { version = "1.1", features = ["event"] }
