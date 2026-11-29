@@ -2561,6 +2561,10 @@
 <td>run a file with verbatim arguments available in <code>.a</code></td>
 </tr>
 <tr>
+<td><code>kg help TOPIC</code></td>
+<td>look up a bundled operator or library function offline (source builds after RC1)</td>
+</tr>
+<tr>
 <td><code>kg --capabilities</code></td>
 <td>print the installed features as JSON</td>
 </tr>
@@ -2574,83 +2578,93 @@
 </tr>
 </tbody>
 </table>
+<p>Start with <code>kg help median</code> if you know what you want to calculate. It searches operator glyphs and titles, the desktop Parquet table constructor, and the signatures and descriptions from the bundled math, statistics, and eigenvalue libraries. Matching uses case-sensitive substrings. Quote topics containing spaces or shell metacharacters. Search again by qualified name to narrow the results.</p>
+<!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="gp">$ </span>kg<span class="w"> </span><span class="nb">help</span><span class="w"> </span><span class="s1">'nstat.M(D)'</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="go">nstat.M(D)</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="go">    median of data set D</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="go">    .l("nstat");nstat.M([1 9 3])  --&gt;  3</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.l("nstat");nstat.M([1 9 3])'</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="go">3</span>
+</code></pre></div>
+<p>Use the REPL when several expressions share data. Each <code>kg -e</code> invocation starts a fresh session. A file keeps the whole calculation together. For example, save <code>trades::.table(.a@0)</code> and <code>.p(+/trades@"qty")</code> on separate lines in <code>volume.kg</code>. Run <code>kg volume.kg trades.parquet</code> to print total volume for a tape with a numeric <code>qty</code> column. <a href="../../fast_columnar_database/#open-a-read-only-parquet-table">Create a sample Parquet tape</a></p>
 <p><code>kg --help</code> (or <code>-h</code>) prints the forms and every option and exits with status 0; <code>kg --version</code> prints the version. An option that <code>kg</code> does not know prints the same text on standard error and exits with status 2. The output:</p>
 <!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="gp">$ </span>kg<span class="w"> </span>--help<span class="w"> </span><span class="p">|</span><span class="w"> </span>head<span class="w"> </span>-n<span class="w"> </span><span class="m">1</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="go">usage: kg [OPTIONS] [FILE [ARG ...] | -e EXPR | --conformance | --dump-ast FILE]</span>
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="gp">$ </span>kg<span class="w"> </span>--version<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-d.<span class="w"> </span>-f1
-<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="go">kg 2</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="gp">$ </span>kg<span class="w"> </span>--help<span class="w"> </span><span class="p">|</span><span class="w"> </span>head<span class="w"> </span>-n<span class="w"> </span><span class="m">1</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="go">usage: kg [OPTIONS] [FILE [ARG ...] | -e EXPR | --conformance | --dump-ast FILE]</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="gp">$ </span>kg<span class="w"> </span>--version<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-d.<span class="w"> </span>-f1
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="go">kg 2</span>
 </code></pre></div>
 <p><code>klong-sim</code> has the same two options:</p>
 <!-- check-docs: requires-file native/target/release/klong-sim; path native/target/release -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="gp">$ </span>klong-sim<span class="w"> </span>--help
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="go">usage: klong-sim [OPTIONS]</span>
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="go">A simulated board: the real serial console on standard input and output.</span>
-<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="go">  --pty                 serve a pseudo-terminal instead; the first output line is `pty: DEVICE`</span>
-<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="go">  --check-complete      read one entry per line as hex digits, answer complete, incomplete or error</span>
-<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="go">  --dumb                no echo, no editing</span>
-<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="go">  --crlf                end output lines with CR LF</span>
-<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="go">  --no-fs               a board without a file system</span>
-<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a><span class="go">  --fs-bytes N          size of the RAM file system (default 8M)</span>
-<a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a><span class="go">  --heap-limit N        heap budget of the program (default: none)</span>
-<a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a><span class="go">  --stack-budget N      set the limits as a board with a task stack of N bytes would</span>
-<a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a><span class="go">  --stack N             native stack of the evaluating thread (default 64M)</span>
-<a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a><span class="go">  --strict N            strict level 0, 1 or 2</span>
-<a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a><span class="go">  --max-line N          longest input line</span>
-<a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a><span class="go">  --max-entry N         longest multi-line entry</span>
-<a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a><span class="go">  --max-run N           longest program sent with ^A run</span>
-<a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a><span class="go">  --max-file N          longest file sent with ^A put or ^A hex</span>
-<a id="__codelineno-8-19" name="__codelineno-8-19" href="#__codelineno-8-19"></a><span class="go">  --timeout-ms N        a transfer with no byte for this long is abandoned</span>
-<a id="__codelineno-8-20" name="__codelineno-8-20" href="#__codelineno-8-20"></a><span class="go">  -h, --help            print this text and exit</span>
-<a id="__codelineno-8-21" name="__codelineno-8-21" href="#__codelineno-8-21"></a><span class="go">  --version             print the version and exit</span>
-<a id="__codelineno-8-22" name="__codelineno-8-22" href="#__codelineno-8-22"></a><span class="go">Sizes take the suffixes K and M. End of input ends the program.</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="gp">$ </span>klong-sim<span class="w"> </span>--help
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="go">usage: klong-sim [OPTIONS]</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="go">A simulated board: the real serial console on standard input and output.</span>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="go">  --pty                 serve a pseudo-terminal instead; the first output line is `pty: DEVICE`</span>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="go">  --check-complete      read one entry per line as hex digits, answer complete, incomplete or error</span>
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="go">  --dumb                no echo, no editing</span>
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="go">  --crlf                end output lines with CR LF</span>
+<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="go">  --no-fs               a board without a file system</span>
+<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="go">  --fs-bytes N          size of the RAM file system (default 8M)</span>
+<a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="go">  --heap-limit N        heap budget of the program (default: none)</span>
+<a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a><span class="go">  --stack-budget N      set the limits as a board with a task stack of N bytes would</span>
+<a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a><span class="go">  --stack N             native stack of the evaluating thread (default 64M)</span>
+<a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a><span class="go">  --strict N            strict level 0, 1 or 2</span>
+<a id="__codelineno-9-15" name="__codelineno-9-15" href="#__codelineno-9-15"></a><span class="go">  --max-line N          longest input line</span>
+<a id="__codelineno-9-16" name="__codelineno-9-16" href="#__codelineno-9-16"></a><span class="go">  --max-entry N         longest multi-line entry</span>
+<a id="__codelineno-9-17" name="__codelineno-9-17" href="#__codelineno-9-17"></a><span class="go">  --max-run N           longest program sent with ^A run</span>
+<a id="__codelineno-9-18" name="__codelineno-9-18" href="#__codelineno-9-18"></a><span class="go">  --max-file N          longest file sent with ^A put or ^A hex</span>
+<a id="__codelineno-9-19" name="__codelineno-9-19" href="#__codelineno-9-19"></a><span class="go">  --timeout-ms N        a transfer with no byte for this long is abandoned</span>
+<a id="__codelineno-9-20" name="__codelineno-9-20" href="#__codelineno-9-20"></a><span class="go">  -h, --help            print this text and exit</span>
+<a id="__codelineno-9-21" name="__codelineno-9-21" href="#__codelineno-9-21"></a><span class="go">  --version             print the version and exit</span>
+<a id="__codelineno-9-22" name="__codelineno-9-22" href="#__codelineno-9-22"></a><span class="go">Sizes take the suffixes K and M. End of input ends the program.</span>
 </code></pre></div>
 <h3 id="-e"><code>-e</code><a class="headerlink" href="#-e" title="Permanent link">&para;</a></h3>
 <p><code>-e</code> evaluates an expression and prints its value in the form the REPL uses, so a string is shown with its quotes. Output that the program writes with <code>.p</code>, <code>.d</code> and <code>.w</code> comes first. An error is printed to standard error, with the position and the source line, and the exit status is 1.</p>
 <!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.p("sum of squares");+/{x*x}'</span><span class="s2">"'"</span><span class="s1">'!10'</span>
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="go">sum of squares</span>
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="go">285</span>
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'1+"a"'</span>
-<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="go">1:2: type error: cannot apply + (Plus) to integer and string</span>
-<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="go">  1+"a"</span>
-<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="go">   ^</span>
-<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'1+"a"'</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="p">;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="nv">$?</span>
-<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="go">1</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.p("sum of squares");+/{x*x}'</span><span class="s2">"'"</span><span class="s1">'!10'</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="go">sum of squares</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="go">285</span>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'1+"a"'</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="go">1:2: type error: cannot apply + (Plus) to integer and string</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="go">  1+"a"</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="go">   ^</span>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'1+"a"'</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="p">;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="nv">$?</span>
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a><span class="go">1</span>
 </code></pre></div>
 <h3 id="the-repl">The REPL<a class="headerlink" href="#the-repl" title="Permanent link">&para;</a></h3>
 <p>With no argument <code>kg</code> reads one line at a time from standard input and evaluates each line as a program. The prompt is two blanks. A value is printed after the prompt, an error goes to standard error and the loop continues. The line <code>]q</code> or the end of input leaves.</p>
 <p>There is no line editing, no history and no continuation: a definition has to fit on one line. (The <a href="../console/">serial console</a> of a board has all three.) While the REPL waits for a line it still runs timers and serves IPC connections, so a <code>kg</code> that was told <code>.srv(...)</code> is a working server.</p>
 <!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="gp">$ </span><span class="nb">printf</span><span class="w"> </span><span class="s1">'x::5\nx*x\n"abc"\n1%%0\n]q\n'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>kg<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-v<span class="w"> </span><span class="s1">'^ *$'</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="go">  5</span>
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="go">  25</span>
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="go">  "abc"</span>
-<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="go">  :undefined</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="gp">$ </span><span class="nb">printf</span><span class="w"> </span><span class="s1">'x::5\nx*x\n"abc"\n1%%0\n]q\n'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>kg<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-v<span class="w"> </span><span class="s1">'^ *$'</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="go">  5</span>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="go">  25</span>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="go">  "abc"</span>
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="go">  :undefined</span>
 </code></pre></div>
 <p>The two leading blanks are the prompt. The last prompt, before <code>]q</code>, is removed by the <code>grep</code>.</p>
 <h3 id="running-a-file">Running a file<a class="headerlink" href="#running-a-file" title="Permanent link">&para;</a></h3>
 <p><code>kg FILE</code> runs the file and prints only what the program writes. It does not print the value of the last statement. The remaining arguments are available as the list of strings <code>.a</code>. After the file has run, <code>kg</code> keeps going while there is something to wait for: a timer, a server that listens, a queued call. It exits when there is not.</p>
 <!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="gp">$ </span>cat<span class="w"> </span>&gt;<span class="w"> </span>hello.kg<span class="w"> </span>&lt;&lt;<span class="s1">'EOF'</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="go">&gt; greet::{.p("hello, ",x)}</span>
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="go">&gt; greet'.a</span>
-<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="go">&gt; EOF</span>
-<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="gp">$ </span>kg<span class="w"> </span>hello.kg<span class="w"> </span>world<span class="w"> </span>klong
-<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="go">hello, world</span>
-<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="go">hello, klong</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="gp">$ </span>cat<span class="w"> </span>&gt;<span class="w"> </span>hello.kg<span class="w"> </span>&lt;&lt;<span class="s1">'EOF'</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="go">&gt; greet::{.p("hello, ",x)}</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="go">&gt; greet'.a</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="go">&gt; EOF</span>
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="gp">$ </span>kg<span class="w"> </span>hello.kg<span class="w"> </span>world<span class="w"> </span>klong
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="go">hello, world</span>
+<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a><span class="go">hello, klong</span>
 </code></pre></div>
 <p>An error stops the file, is printed in the same form as above, and the status is 1. The line and column are those of the file.</p>
 <h3 id="strict-levels">Strict levels<a class="headerlink" href="#strict-levels" title="Permanent link">&para;</a></h3>
 <p><code>--strict N</code> (0, 1 or 2) sets the <a href="../../strict/">strict level</a> before the program is parsed, as <code>.strict(N)</code> does.</p>
 <!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'zz'</span>
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="go">:zz</span>
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="gp">$ </span>kg<span class="w"> </span>--strict<span class="w"> </span><span class="m">2</span><span class="w"> </span>-e<span class="w"> </span><span class="s1">'zz'</span>
-<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="go">1:1: name error: undefined: zz</span>
-<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="go">  zz</span>
-<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="go">  ^^</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'zz'</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="go">:zz</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="gp">$ </span>kg<span class="w"> </span>--strict<span class="w"> </span><span class="m">2</span><span class="w"> </span>-e<span class="w"> </span><span class="s1">'zz'</span>
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="go">1:1: name error: undefined: zz</span>
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="go">  zz</span>
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="go">  ^^</span>
 </code></pre></div>
 <h2 id="options">Options<a class="headerlink" href="#options" title="Permanent link">&para;</a></h2>
 <p>Options go before <code>FILE</code> or <code>-e</code>. Sizes accept the suffixes <code>K</code> and <code>M</code> (1024 and 1048576).</p>
@@ -2692,7 +2706,7 @@
 </tr>
 <tr>
 <td><code>--stats</code></td>
-<td>after the run, print the peak heap, the deepest nesting and the stack used on standard error</td>
+<td>after the run, print the peak heap, dot pool size, deepest nesting and stack use on standard error</td>
 </tr>
 <tr>
 <td><code>--bench N</code></td>
@@ -2716,24 +2730,25 @@
 </tr>
 </tbody>
 </table>
+<p>For native CPU dot products, <code>KLONG_NUM_THREADS</code> caps the worker pool at 1–8 available CPUs. With eight CPUs, <code>+/a*b</code> first uses the pool at 524,288 float pairs. A value of 1 keeps the calculation on the calling thread. <a href="../../performance/#size-dependent-threading-in-standalone-kg">Threading policy and timings</a></p>
 <p><code>.l</code> looks first beside the file containing the load, or in the working directory at the prompt. It then searches the directories in <code>KLONGPATH</code> followed by the bundled library. <code>KLONGPATH</code> defaults to <code>.:lib</code> on Unix and <code>.;lib</code> on Windows. Separate entries with colons on Unix and semicolons on Windows.</p>
 <h2 id="the-embedded-library">The embedded library<a class="headerlink" href="#the-embedded-library" title="Permanent link">&para;</a></h2>
 <p>The thirteen library files of <code>klongpy/lib</code> (<code>checks</code>, <code>csv</code>, <code>edt</code>, <code>eigenv</code>, <code>help</code>, <code>huffman</code>, <code>math</code>, <code>nstat</code>, <code>print</code>, <code>set</code>, <code>spline</code>, <code>time</code>, <code>util</code>) are part of the program as text, and <code>.l</code> loads them by name. A file of the same name on the load path is used in preference. In a build with IPC the management library <code>mgmt</code> is carried too, see <a href="../management-node/">Management Node</a>.</p>
 <!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.l("nstat");.p(nstat.mu([1 2 3 4]));.p(nstat.sd([1 2 3 4]))'</span>
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="go">2.5</span>
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="go">1.1180339889579018</span>
-<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="go">"1.1180339889579018"</span>
-<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.l("nosuch")'</span><span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sed<span class="w"> </span>-n<span class="w"> </span><span class="s1">'1s/ (looked for.*//p'</span>
-<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="go">1:1: system error: file does not exist: nosuch</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.l("nstat");.p(nstat.mu([1 2 3 4]));.p(nstat.sd([1 2 3 4]))'</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="go">2.5</span>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="go">1.1180339889579018</span>
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="go">"1.1180339889579018"</span>
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.l("nosuch")'</span><span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sed<span class="w"> </span>-n<span class="w"> </span><span class="s1">'1s/ (looked for.*//p'</span>
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a><span class="go">1:1: system error: file does not exist: nosuch</span>
 </code></pre></div>
 <p>(The message goes on to list the places <code>.l</code> looked in; the example cuts it after the name.)</p>
 <p>(The third line is the value of the expression, which <code>-e</code> prints.) Loading costs heap, because parsed code takes 20 to 30 bytes per byte of source, but a load reads one statement at a time, so the peak is about what stays: <code>.l("csv")</code> peaks at about 35 KB, <code>.l("math")</code> at about 141 KB and <code>.l("nstat")</code>, which loads <code>math</code>, at about 281 KB (a whole-file load needed 50 KiB, 495 KiB and 1.04 MiB): the functions of a loaded file are kept as the place of their text and parsed when called. <code>.mem()</code> returns <code>[in use, peak, limit]</code> in bytes. The desktop interpreter uses about 20 KiB after start-up, and <code>nstat</code> takes the peak over 250 KB. The exact numbers change a little from run to run and between builds, so the transcript tests them:</p>
 <!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'(.mem()@0)&lt;(24*1024)'</span>
-<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="go">1</span>
-<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.l("nstat");(.mem()@1)&gt;250000'</span>
-<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="go">1</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'(.mem()@0)&lt;(24*1024)'</span>
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="go">1</span>
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.l("nstat");(.mem()@1)&gt;250000'</span>
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="go">1</span>
 </code></pre></div>
 <h2 id="feature-flags">Feature flags<a class="headerlink" href="#feature-flags" title="Permanent link">&para;</a></h2>
 <p>The workspace has these cargo features. They are chosen when you build, for example <code>cargo build --release --features int32,float32</code> in <code>native/klong-cli</code>.</p>
@@ -2794,17 +2809,17 @@
 </tbody>
 </table>
 <p><code>klong</code> and <code>klong-sim</code> are built with <code>timers</code>, <code>ipc</code> and <code>compress</code> always on, and with <code>files</code> and <code>lib</code> on. The two width features are the ones you switch: <code>klong-cli</code> and <code>klong-sim</code> pass them down, so a narrow host build is</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="nb">cd</span><span class="w"> </span>native
-<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>cargo<span class="w"> </span>build<span class="w"> </span>--release<span class="w"> </span>-p<span class="w"> </span>klong-cli<span class="w"> </span>--features<span class="w"> </span>int32,float32<span class="w"> </span>--target-dir<span class="w"> </span>target/narrow
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="nb">cd</span><span class="w"> </span>native
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>cargo<span class="w"> </span>build<span class="w"> </span>--release<span class="w"> </span>-p<span class="w"> </span>klong-cli<span class="w"> </span>--features<span class="w"> </span>int32,float32<span class="w"> </span>--target-dir<span class="w"> </span>target/narrow
 </code></pre></div>
 <p>A narrow build wraps integers at 32 bits and computes floats in 32 bits:</p>
 <!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'2147483647+1'</span>
-<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="go">2147483648</span>
-<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'9223372036854775807+1'</span>
-<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="go">-9223372036854775808</span>
-<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.ver()@"int"'</span>
-<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="go">64</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'2147483647+1'</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="go">2147483648</span>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'9223372036854775807+1'</span>
+<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="go">-9223372036854775808</span>
+<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'.ver()@"int"'</span>
+<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a><span class="go">64</span>
 </code></pre></div>
 <p>The default build is 64 bits wide, as the first two lines show: <code>2147483647+1</code> is an ordinary number and <code>9223372036854775807+1</code> wraps. In the narrow build <code>.ver()</code> reports <code>["int" 32] ["float" 32]</code>, <code>2147483647+1</code> is <code>-2147483648</code>, and <code>1%3</code> prints <code>0.33333334</code>. (This paragraph is not a checked transcript: only the default build is run for the examples.)</p>
 <p>Two integers within the build width wrap at it, with no error. As in KlongPy, an integer beyond 64 bits is exact: a long literal, a scalar <code>^</code> of two integers, and an operand beyond 64 bits in <code>+ - * &lt; &gt; = | &amp;</code>. With a bigint operand, <code>:%</code> truncates a floating-point quotient. Use <code>.exactdiv(a;b)</code> for an exactly divisible integer pair. The native runtime implements big integers with the <code>num-bigint</code> crate behind the cargo feature <code>bigint</code>, which is on for <code>klong-cli</code> (the <code>kg</code> binary) and the Python extension. A result that fits goes back to an ordinary integer; ordinary integers stay machine integers, and the feature costs <code>fib(24)</code> about 2 percent. A board build leaves the feature off (it adds 22 KB of flash on <code>thumbv6m-none-eabi</code> and <code>thumbv7em-none-eabihf</code> and 32 KB on <code>riscv32imac-unknown-none-elf</code>), and there an integer literal that does not fit the build is a <code>syntax</code> error (<code>malformed number</code>); <code>klong-board</code> and <code>klong-ffi</code> have the feature <code>bigint</code> for a build that has the flash. See <a href="../#how-it-relates-to-klongpy">How it relates to KlongPy</a>.</p>
@@ -2817,45 +2832,46 @@
 <li><strong>Stack budget.</strong> <code>--stack-budget BYTES</code> sets the limits the way a board with a task stack of that size would: recursion is checked against the real stack address and a quarter of the budget is kept for leaf work. This is how you check on the desktop whether a program fits a board.</li>
 </ul>
 <!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="gp">$ </span>kg<span class="w"> </span>--heap-limit<span class="w"> </span>100K<span class="w"> </span>-e<span class="w"> </span><span class="s1">'!1000000'</span>
-<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="go">1:1: memory error: out of memory</span>
-<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="go">  !1000000</span>
-<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="go">  ^^^^^^^^</span>
-<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'f::{:[x&lt;1;0;1+f(x-1)]};f(150)'</span>
-<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a><span class="go">150</span>
-<a id="__codelineno-17-7" name="__codelineno-17-7" href="#__codelineno-17-7"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'f::{:[x&lt;1;0;1+f(x-1)]};f(200)'</span>
-<a id="__codelineno-17-8" name="__codelineno-17-8" href="#__codelineno-17-8"></a><span class="go">1:17: range error: expression nested too deeply</span>
-<a id="__codelineno-17-9" name="__codelineno-17-9" href="#__codelineno-17-9"></a><span class="go">  f::{:[x&lt;1;0;1+f(x-1)]};f(200)</span>
-<a id="__codelineno-17-10" name="__codelineno-17-10" href="#__codelineno-17-10"></a><span class="go">                  ^^^</span>
-<a id="__codelineno-17-11" name="__codelineno-17-11" href="#__codelineno-17-11"></a><span class="go">  hint: the evaluation depth limit was reached</span>
-<a id="__codelineno-17-12" name="__codelineno-17-12" href="#__codelineno-17-12"></a><span class="gp">$ </span>kg<span class="w"> </span>--max-depth<span class="w"> </span><span class="m">100000</span><span class="w"> </span>-e<span class="w"> </span><span class="s1">'f::{:[x&lt;1;0;1+f(x-1)]};f(5000)'</span>
-<a id="__codelineno-17-13" name="__codelineno-17-13" href="#__codelineno-17-13"></a><span class="go">5000</span>
-<a id="__codelineno-17-14" name="__codelineno-17-14" href="#__codelineno-17-14"></a><span class="gp">$ </span>kg<span class="w"> </span>--stack-budget<span class="w"> </span>64K<span class="w"> </span>-e<span class="w"> </span><span class="s1">'f::{:[x&lt;1;0;1+f(x-1)]};f(20)'</span>
-<a id="__codelineno-17-15" name="__codelineno-17-15" href="#__codelineno-17-15"></a><span class="go">20</span>
-<a id="__codelineno-17-16" name="__codelineno-17-16" href="#__codelineno-17-16"></a><span class="gp">$ </span>kg<span class="w"> </span>--stack-budget<span class="w"> </span>64K<span class="w"> </span>-e<span class="w"> </span><span class="s1">'f::{:[x&lt;1;0;1+f(x-1)]};f(40)'</span><span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>tail<span class="w"> </span>-1
-<a id="__codelineno-17-17" name="__codelineno-17-17" href="#__codelineno-17-17"></a><span class="go">  hint: the native stack budget of this build is used up</span>
-<a id="__codelineno-17-18" name="__codelineno-17-18" href="#__codelineno-17-18"></a><span class="gp">$ </span>kg<span class="w"> </span>--steps<span class="w"> </span><span class="m">1000</span><span class="w"> </span>-e<span class="w"> </span><span class="s1">'{1}{x+1}:~0'</span>
-<a id="__codelineno-17-19" name="__codelineno-17-19" href="#__codelineno-17-19"></a><span class="go">1:1: interrupt error: interrupted</span>
-<a id="__codelineno-17-20" name="__codelineno-17-20" href="#__codelineno-17-20"></a><span class="go">  {1}{x+1}:~0</span>
-<a id="__codelineno-17-21" name="__codelineno-17-21" href="#__codelineno-17-21"></a><span class="go">  ^^^^^^^^^^^</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="gp">$ </span>kg<span class="w"> </span>--heap-limit<span class="w"> </span>100K<span class="w"> </span>-e<span class="w"> </span><span class="s1">'!1000000'</span>
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="go">1:1: memory error: out of memory</span>
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="go">  !1000000</span>
+<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="go">  ^^^^^^^^</span>
+<a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'f::{:[x&lt;1;0;1+f(x-1)]};f(150)'</span>
+<a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a><span class="go">150</span>
+<a id="__codelineno-18-7" name="__codelineno-18-7" href="#__codelineno-18-7"></a><span class="gp">$ </span>kg<span class="w"> </span>-e<span class="w"> </span><span class="s1">'f::{:[x&lt;1;0;1+f(x-1)]};f(200)'</span>
+<a id="__codelineno-18-8" name="__codelineno-18-8" href="#__codelineno-18-8"></a><span class="go">1:17: range error: expression nested too deeply</span>
+<a id="__codelineno-18-9" name="__codelineno-18-9" href="#__codelineno-18-9"></a><span class="go">  f::{:[x&lt;1;0;1+f(x-1)]};f(200)</span>
+<a id="__codelineno-18-10" name="__codelineno-18-10" href="#__codelineno-18-10"></a><span class="go">                  ^^^</span>
+<a id="__codelineno-18-11" name="__codelineno-18-11" href="#__codelineno-18-11"></a><span class="go">  hint: the evaluation depth limit was reached</span>
+<a id="__codelineno-18-12" name="__codelineno-18-12" href="#__codelineno-18-12"></a><span class="gp">$ </span>kg<span class="w"> </span>--max-depth<span class="w"> </span><span class="m">100000</span><span class="w"> </span>-e<span class="w"> </span><span class="s1">'f::{:[x&lt;1;0;1+f(x-1)]};f(5000)'</span>
+<a id="__codelineno-18-13" name="__codelineno-18-13" href="#__codelineno-18-13"></a><span class="go">5000</span>
+<a id="__codelineno-18-14" name="__codelineno-18-14" href="#__codelineno-18-14"></a><span class="gp">$ </span>kg<span class="w"> </span>--stack-budget<span class="w"> </span>64K<span class="w"> </span>-e<span class="w"> </span><span class="s1">'f::{:[x&lt;1;0;1+f(x-1)]};f(20)'</span>
+<a id="__codelineno-18-15" name="__codelineno-18-15" href="#__codelineno-18-15"></a><span class="go">20</span>
+<a id="__codelineno-18-16" name="__codelineno-18-16" href="#__codelineno-18-16"></a><span class="gp">$ </span>kg<span class="w"> </span>--stack-budget<span class="w"> </span>64K<span class="w"> </span>-e<span class="w"> </span><span class="s1">'f::{:[x&lt;1;0;1+f(x-1)]};f(40)'</span><span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>tail<span class="w"> </span>-1
+<a id="__codelineno-18-17" name="__codelineno-18-17" href="#__codelineno-18-17"></a><span class="go">  hint: the native stack budget of this build is used up</span>
+<a id="__codelineno-18-18" name="__codelineno-18-18" href="#__codelineno-18-18"></a><span class="gp">$ </span>kg<span class="w"> </span>--steps<span class="w"> </span><span class="m">1000</span><span class="w"> </span>-e<span class="w"> </span><span class="s1">'{1}{x+1}:~0'</span>
+<a id="__codelineno-18-19" name="__codelineno-18-19" href="#__codelineno-18-19"></a><span class="go">1:1: interrupt error: interrupted</span>
+<a id="__codelineno-18-20" name="__codelineno-18-20" href="#__codelineno-18-20"></a><span class="go">  {1}{x+1}:~0</span>
+<a id="__codelineno-18-21" name="__codelineno-18-21" href="#__codelineno-18-21"></a><span class="go">  ^^^^^^^^^^^</span>
 </code></pre></div>
 <p>The figures in the stack-budget lines are for this 64-bit host. The span of a stack-budget error marks the evaluation that crossed the limit, and which one that is depends on how much stack each step of the build uses, so the example shows only the last line of the error, which is the same <code>range error: expression nested too deeply</code> as above with the position that this build reached; the span of a <code>--max-depth</code> error does not depend on the build. On a 32-bit board a level of Klong recursion costs about 0.85 KiB: 864 bytes by the frames of the thumbv6m image, against about 0.8 to 2 KiB on the host. The stack budget is used as <code>bytes</code> less what is kept below the deepest level (a quarter by default; a board can say, <code>Config::for_stack_keep</code>: the Pico keeps 16 KiB of a 108 KiB budget), so 64 KiB gives about 57 levels and 256 KiB about 228 at the default.</p>
 <p>With <code>--stats</code> the program reports what it used, on standard error: the peak heap, the heap in use, the limit and the number of refused allocations (<code>heap: peak 23174 bytes, in use 15679 bytes, limit 0, refused 0</code> for the program below; the heap numbers vary a little), the deepest nesting of evaluations and the native stack. The heap figures are bytes requested from the allocator and include the interpreter's own state of about 15 KiB on the desktop.</p>
 <!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="gp">$ </span>kg<span class="w"> </span>--stats<span class="w"> </span>-e<span class="w"> </span><span class="s1">'+/!1000'</span><span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-v<span class="w"> </span>-e<span class="w"> </span><span class="s1">'^heap'</span><span class="w"> </span>-e<span class="w"> </span><span class="s1">'^stack'</span>
-<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="go">499500</span>
-<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="go">depth: 3 nested evaluations at most</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="gp">$ </span>kg<span class="w"> </span>--stats<span class="w"> </span>-e<span class="w"> </span><span class="s1">'+/!1000'</span><span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-v<span class="w"> </span>-e<span class="w"> </span><span class="s1">'^heap'</span><span class="w"> </span>-e<span class="w"> </span><span class="s1">'^stack'</span>
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a><span class="go">499500</span>
+<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a><span class="go">dot pool: 0 workers</span>
+<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a><span class="go">depth: 3 nested evaluations at most</span>
 </code></pre></div>
 <p>The last line it prints is the native stack, such as <code>stack: 768 bytes of native stack at most</code>. The number depends on how <code>kg</code> was built.</p>
 <h2 id="running-the-conformance-suite">Running the conformance suite<a class="headerlink" href="#running-the-conformance-suite" title="Permanent link">&para;</a></h2>
 <p>The language is checked by the cases in <code>conformance/cases</code>, which KlongPy and the native runtime both run (see the repository's <code>conformance/README.md</code> for the case format). Each case runs a program in a fresh interpreter and compares the printed value, the console output and the kind of the error. <code>native/scripts/conformance.py</code> runs the cases that the default build declares, with the <code>kg --conformance</code> protocol, one process per case, and prints counts per file and a total.</p>
 <p>In the commands below, <code>python</code> is the interpreter you use for KlongPy, and the scripts are in the repository.</p>
 <!-- check-docs: requires-file native/target/release/kg; link native conformance -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="gp">$ </span>python<span class="w"> </span>native/scripts/conformance.py<span class="w"> </span><span class="p">|</span><span class="w"> </span>tail<span class="w"> </span>-1<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-c1-40
-<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a><span class="go">total                         2227  2227</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="gp">$ </span>python<span class="w"> </span>native/scripts/conformance.py<span class="w"> </span><span class="p">|</span><span class="w"> </span>tail<span class="w"> </span>-1<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-c1-40
+<a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a><span class="go">total                         2227  2227</span>
 </code></pre></div>
 <p>Run it without the <code>tail</code> to see the files. The desktop run passed all 2227 cases in 4.0 seconds on 2026-11-27. <code>--narrow</code> runs the cases that a build with <code>int32,float32</code> declares, and <code>KLONG_NATIVE</code> names the binary to test:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="nv">KLONG_NATIVE</span><span class="o">=</span>native/target/narrow/release/kg<span class="w"> </span>python<span class="w"> </span>native/scripts/conformance.py<span class="w"> </span>--narrow
+<div class="highlight"><pre><span></span><code><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a><span class="nv">KLONG_NATIVE</span><span class="o">=</span>native/target/narrow/release/kg<span class="w"> </span>python<span class="w"> </span>native/scripts/conformance.py<span class="w"> </span>--narrow
 </code></pre></div>
 <p>That gave 1408 of 1408 on 2026-11-18 with the narrow build above. The parse trees of the golden files match too: <code>python conformance/run.py --trees --cmd native/target/release/kg</code> reported <code>170 of 170 trees match</code>. The same suite runs through the serial console of a simulated board and of a real one, see <a href="../console/">Serial Console and Upload</a>.</p>
 <p>Not every case runs on every build. A case carries tags, and a build runs the cases whose tags it declares. The desktop binary declares <code>bigint</code>; a build without the feature leaves it out (it wraps), and so do all builds leave out <code>torch-only</code> and <code>kgpy-only</code> (KlongPy's own), <code>desktop</code> (Python interop, databases, web) and the <code>timers</code> and <code>ipc</code> tiers, which have no cases. The narrow build also leaves out <code>float</code>, <code>string-fmt</code> and <code>width64</code>, the cases that pin 64-bit results.</p>

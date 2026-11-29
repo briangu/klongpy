@@ -2165,6 +2165,7 @@
 
 <h1 id="the-kgpy-command-and-the-repl">The kgpy command and the REPL<a class="headerlink" href="#the-kgpy-command-and-the-repl" title="Permanent link">&para;</a></h1>
 <p><code>kgpy</code> runs Klong files and expressions and starts an interactive Read Eval Print Loop (REPL). This page lists its commands, entry rules and options. It ships with <code>pip install klongpy</code>.</p>
+<p>From a shell, <code>kgpy --help</code> lists run modes and subcommands. In source builds after RC1, use <code>kgpy help median</code> to search the bundled Klong libraries before opening a session. Run the expression it shows with <code>kgpy -e '.l("nstat");nstat.M([1 9 3])'</code> to get <code>3</code>. <a href="../native/building/#running">Standalone kg and script arguments</a></p>
 <p>Start the REPL with <code>kgpy</code>. Line editing, history and tab completion come from Python's <code>readline</code> module, so <code>rlwrap</code> is not needed:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>$<span class="w"> </span>kgpy
 </code></pre></div>
@@ -2183,7 +2184,7 @@
 <tbody>
 <tr>
 <td><code>]h topic</code></td>
-<td>Show help for an operator, adverb, system function or variable. A glyph (<code>]h /</code>), a name (<code>]h Over</code>, <code>]h .p</code>) or part of a name works. <code>]h</code> lists all topics by group and <code>]h all</code> shows every entry.</td>
+<td>Show help for an operator, adverb, system function or variable. A glyph (<code>]h /</code>), a name (<code>]h Over</code>, <code>]h .p</code>) or part of a name works. <code>]h median</code> searches the bundled library when the language index has no match. <code>]h</code> lists all topics by group and <code>]h all</code> shows every entry.</td>
 </tr>
 <tr>
 <td><code>]! cmd</code></td>
