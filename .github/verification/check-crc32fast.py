@@ -42,25 +42,25 @@ def rust_tokens(source):
                       re.sub(r"//[^\n]*", "", source))
 
 
-def fast16_tokens(source):
+def function_tokens(source, name, public=False):
     tokens = rust_tokens(source)
-    definitions = [i for i in range(5, len(tokens))
-                   if tokens[i - 1:i + 1] == ["fn", "update_fast_16"]]
+    definitions = [i for i in range(1, len(tokens))
+                   if tokens[i - 1:i + 1] == ["fn", name]]
     if len(definitions) != 1:
-        raise ValueError("expected one portable update_fast_16 definition")
-    start = definitions[0] - 5
+        raise ValueError(f"expected one portable {name} definition")
+    start = definitions[0] - (5 if public else 1)
     opened = tokens.index("{", definitions[0])
     depth = 1
     for end in range(opened + 1, len(tokens)):
         depth += (tokens[end] == "{") - (tokens[end] == "}")
         if depth == 0:
             return tokens[start:end + 1]
-    raise ValueError("unterminated portable update_fast_16 definition")
+    raise ValueError(f"unterminated portable {name} definition")
 
 
 def control_coordinates(source):
     """Extract the coordinates of the reviewed control shape, rejecting extra statements."""
-    written = fast16_tokens(source)
+    written = function_tokens(source, "update_fast_16", public=True)
     template = rust_tokens(FAST16)
     if len(written) != len(template):
         raise ValueError("portable update_fast_16 changed statement shape")
@@ -80,6 +80,60 @@ def check_control(source):
         raise SystemExit(f"Review the Lean CRC control model: {error}") from error
     if actual != PLAN.read_text():
         raise SystemExit(f"Review the Lean CRC control coordinates: {actual.strip()}")
+
+
+def check_local_maps(source):
+    # Every accepted block is a fixed XOR of table lookups on input bytes
+    # or bytes of the input XOR the seed. No data-dependent control flow.
+    for width in (4, 8, 16):
+        terms = []
+        for row in range(width):
+            byte = width - 1 - row
+            if byte >= 4:
+                offset = hex(byte) if width == 16 else str(byte)
+                index = f"block[{offset}]"
+            elif byte == 3:
+                index = "(w0 >> 24)"
+            elif byte == 0:
+                index = "(w0 & 0xFF)"
+            else:
+                index = f"((w0 >> {8 * byte}) & 0xFF)"
+            terms.append(f"CRC32_TABLE[{hex(row)}][{index} as usize]")
+        name = f"fold_{width}"
+        body = (f"fn {name}(crc: u32, block: &[u8]) -> u32 {{"
+                "let w0 = u32::from_le_bytes([block[0], block[1], block[2], block[3]]) ^ crc;"
+                + " ^ ".join(terms) + "}")
+        if function_tokens(source, name) != rust_tokens(body):
+            raise ValueError(f"review portable {name} and its linear-map proof")
+
+    # The remaining branches depend only on length. The two complements
+    # cancel on internal edges when working with the raw CRC state.
+    tails = {
+        "update_short": """
+            pub(crate) fn update_short(prev: u32, buf: &[u8]) -> u32 {
+                if buf.len() < 4 { update_slow(prev, buf) }
+                else { update_4_to_15(prev, buf) }
+            }""",
+        "update_4_to_15": """
+            fn update_4_to_15(prev: u32, mut buf: &[u8]) -> u32 {
+                let mut crc = !prev;
+                if buf.len() >= 8 { crc = fold_8(crc, buf); buf = &buf[8..]; }
+                if buf.len() >= 4 { crc = fold_4(crc, buf); buf = &buf[4..]; }
+                update_slow(!crc, buf)
+            }""",
+        "update_slow": """
+            pub(crate) fn update_slow(prev: u32, buf: &[u8]) -> u32 {
+                let mut crc = !prev;
+                for &byte in buf.iter() {
+                    crc = CRC32_TABLE[0][((crc as u8) ^ byte) as usize] ^ (crc >> 8);
+                }
+                !crc
+            }""",
+    }
+    for name, body in tails.items():
+        actual = function_tokens(source, name, public=body.strip().startswith("pub"))
+        if actual != rust_tokens(body):
+            raise ValueError(f"review the portable {name} remainder proof")
 
 
 def portable_source():
@@ -103,7 +157,9 @@ def portable_source():
 
 def main():
     source = portable_source()
-    check_control((source / "baseline.rs").read_text())
+    baseline = (source / "baseline.rs").read_text()
+    check_control(baseline)
+    check_local_maps(baseline)
     with TemporaryDirectory() as tmp:
         runner = Path(tmp) / "crc32fast-check"
         subprocess.run(

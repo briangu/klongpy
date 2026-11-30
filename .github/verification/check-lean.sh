@@ -12,7 +12,24 @@ if (( ${#sources[@]} == 0 )); then
   exit 1
 fi
 
-for source in "${sources[@]}"; do
+# Ask Lean which local source modules each proof imports, then build their oleans first.
+LEAN_SRC_PATH="$PWD/docs/assets/verification" python3 - "${sources[@]}" > "$work/order" <<'PYORDER'
+from graphlib import TopologicalSorter
+from pathlib import Path
+import subprocess
+import sys
+
+sources = {Path(name).resolve(): name for name in sys.argv[1:]}
+graph = TopologicalSorter()
+for path in sources:
+    dependencies = subprocess.check_output(["lean", "--src-deps", str(path)], text=True)
+    local_imports = [Path(line).resolve() for line in dependencies.splitlines()]
+    graph.add(path, *(dep for dep in local_imports if dep in sources))
+for path in graph.static_order():
+    print(sources[path])
+PYORDER
+
+while IFS= read -r source; do
   module=${source##*/}
   module=${module%.lean}
   echo "Checking $source"
@@ -23,7 +40,7 @@ for source in "${sources[@]}"; do
     printf '\n#audit_axioms %s\n' "$module"
   } > "$work/Audit.lean"
   lean -DwarningAsError=true "$work/Audit.lean"
-done
+done < "$work/order"
 
 echo "Checking the native installed definitions against the Lean program"
 KLONG_NOTIONAL_INSTALLED_CERTIFICATE="$work/runtime-installed.typed" \

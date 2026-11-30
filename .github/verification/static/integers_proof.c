@@ -32,6 +32,18 @@ int main(void) {
     __CPROVER_assert(integers_greater(&program, x, y) == (x > y), "greater than");
     __CPROVER_assert(integers_equal(&program, x, y) == (x == y), "integer equality");
     __CPROVER_assert(integers_same(&program, x, y) == (x == y), "integer match");
+    kg_uint x2 = ux * ux;
+    kg_uint x4 = x2 * x2;
+    kg_uint x6 = x4 * x2;
+    kg_uint x12 = x6 * x6;
+    __CPROVER_assert((kg_uint)integers_powerZero(&program, x) == (kg_uint)1,
+                     "constant exponent zero");
+    __CPROVER_assert((kg_uint)integers_powerOne(&program, x) == ux,
+                     "constant exponent one");
+    __CPROVER_assert((kg_uint)integers_powerSix(&program, x) == x6,
+                     "even constant exponent modulo word width");
+    __CPROVER_assert((kg_uint)integers_powerThirteen(&program, x) == x12 * ux,
+                     "odd constant exponent modulo word width");
     __CPROVER_assert(trap_count == 0, "total integer operations do not trap");
 
     kg_int quotient = integers_quotient(&program, x, y);

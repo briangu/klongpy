@@ -2,51 +2,24 @@
 
 import argparse
 from hashlib import sha256
-import json
 import os
 from pathlib import Path
+from runpy import run_path
 import subprocess
 from tempfile import TemporaryDirectory
-import tomllib
 
 
 VERIFY = Path(__file__).resolve().parent
-NATIVE = VERIFY.parents[1] / "native"
-VERSION = "0.5.1"
-SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
-CHECKSUM = "93e7820bc0a80a0238e650327316f929ba18d5be054b647490a3a6a339f3e7c0"
+SHARED = run_path(str(VERIFY / "check-bigint-add.py"))
 SIGNATURE = "fn mul_with_carry(a: BigDigit, b: BigDigit, acc: &mut DoubleBigDigit) -> BigDigit {"
-
-
-def function(source, signature):
-    parts = source.split(signature)
-    if len(parts) != 2 or "\n}" not in parts[1]:
-        raise ValueError(f"could not find exactly one definition of {signature}")
-    return signature + parts[1].split("\n}", 1)[0] + "\n}\n"
-
-
-def production_root():
-    lock = tomllib.loads((NATIVE / "Cargo.lock").read_text())
-    revisions = [(p["version"], p.get("source"), p.get("checksum"))
-                 for p in lock["package"] if p["name"] == "num-bigint"]
-    if revisions != [(VERSION, SOURCE, CHECKSUM)]:
-        raise SystemExit(f"Review scalar multiplication for resolved revisions: {revisions}")
-    metadata = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--locked", "--format-version", "1", "--features", "klong-core/bigint"],
-        cwd=NATIVE, text=True))
-    packages = {p["id"]: p for p in metadata["packages"]}
-    core = next(n for n in metadata["resolve"]["nodes"] if packages[n["id"]]["name"] == "klong-core")
-    dependency = next(packages[d["pkg"]] for d in core["deps"] if d["name"] == "num_bigint")
-    if (dependency["version"], dependency["source"]) != (VERSION, SOURCE):
-        raise SystemExit(f"Unexpected bigint dependency: {dependency['id']}")
-    return Path(dependency["manifest_path"]).parent / "src"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kani", action="store_true")
     args = parser.parse_args()
-    root = production_root()
+    root = SHARED["production_root"]()
+    function = SHARED["function"]
     multiplication = (root / "biguint/multiplication.rs").read_text()
     body = function(multiplication, SIGNATURE)
     # Fail closed if the reviewed implementation changes.
@@ -56,6 +29,10 @@ def main():
         raise SystemExit(f"Review changed mul_with_carry body: {actual}")
 
     scalar = function(multiplication, "fn scalar_mul(a: &mut BigUint, b: BigDigit) {")
+    scalar_expected = "23d43c5ac454cc7631b11ee7e953c93188f9cd57146ea6ba62f2680c06f49d69"
+    scalar_actual = sha256(scalar.encode()).hexdigest()
+    if scalar_actual != scalar_expected:
+        raise SystemExit(f"Review changed scalar_mul loop: {scalar_actual}")
     required = ["0 => a.set_zero()", "1 => {}", "if b.is_power_of_two()", "mul_with_carry(*a, b, &mut carry)"]
     if any(scalar.count(fragment) != 1 for fragment in required):
         raise SystemExit("Review when scalar_mul routes through mul_with_carry")

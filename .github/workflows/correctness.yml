@@ -106,6 +106,10 @@ jobs:
         run: python .github/verification/check-bigint-add.py
       - name: Check portable bigint borrow chains
         run: python .github/verification/check-bigint-sub.py
+      - name: Check locked scalar bigint multiplication
+        run: python .github/verification/check-bigint-mul.py
+      - name: Check locked bigint single-word division
+        run: python .github/verification/check-bigint-word-div.py
       - name: Run the exact arithmetic Klong program on both hosts
         run: python -m pytest -q tests/v2/test_aoc.py::test_aoc_primitives -k aoc_exact
       - name: Check overflow at 64 bits without bigint
@@ -193,5 +197,17 @@ jobs:
       - name: Verify the locked portable bigint borrow step
         if: matrix.check == 'runtime-rust'
         run: python3 .github/verification/check-bigint-sub.py --kani
+      - name: Verify locked scalar bigint multiplication
+        if: matrix.check == 'runtime-rust'
+        run: python3 .github/verification/check-bigint-mul.py --kani
+      - name: Verify locked portable bigint single-word division
+        if: matrix.check == 'runtime-rust'
+        run: python3 .github/verification/check-bigint-word-div.py --kani
+      - name: Verify the locked grade-school multiply-accumulate kernel
+        if: matrix.check == 'runtime-rust'
+        run: python3 .github/verification/check-bigint-mac.py --kani
+      - name: Verify the locked scalar shift path
+        if: matrix.check == 'runtime-rust'
+        run: python3 .github/verification/check-bigint-shift.py --kani
       - name: Check Cargo lockfile
         run: git diff --exit-code -- native/Cargo.lock

@@ -1549,6 +1549,11 @@ fn d_at(ip: &mut Interp, a: Value, b: Value) -> Result<Value> {
 }
 
 #[cfg(kani)]
+pub(crate) fn kani_d_at(ip: &mut Interp, a: Value, b: Value) -> Result<Value> {
+    d_at(ip, a, b)
+}
+
+#[cfg(kani)]
 #[path = "ops/at_dispatch_proof.rs"]
 mod at_dispatch_proof;
 

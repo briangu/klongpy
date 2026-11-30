@@ -92,6 +92,54 @@ fn parsed_step_checks_intermediates_at_signed_boundaries() {
 }
 
 #[test]
+fn parsed_step_matches_checked_reference_for_full_width_generated_rows() {
+    let mut rt = loaded_runtime();
+    let step = rt.interp.global("step").expect("step was defined");
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        state as Int
+    };
+    let mut counts = [0; 3]; // success, multiply overflow, add overflow
+    for case in 0..512 {
+        let (total, price, quantity) = (next(), next(), next());
+        // Uniform full-width pairs almost always overflow before addition.
+        let (total, price, quantity) = match case % 4 {
+            0 => (total, price, quantity),
+            1 => (0, price, if quantity < 0 { -1 } else { 1 }),
+            2 => (if price < 0 { Int::MIN } else { Int::MAX }, price, 1),
+            _ => (total, price % 65536, quantity % 32768),
+        };
+        let expected = price
+            .checked_mul(quantity)
+            .ok_or(".exactmul")
+            .and_then(|product| total.checked_add(product).ok_or(".exactadd"));
+        let actual = rt.interp.apply(
+            &step,
+            vec![Value::Int(total), Value::ints(vec![price, quantity])],
+            None,
+        );
+        match (expected, actual) {
+            (Ok(wanted), Ok(Value::Int(got))) => {
+                counts[0] += 1;
+                assert_eq!(got, wanted);
+            }
+            (Err(op), Err(error)) => {
+                counts[if op == ".exactmul" { 1 } else { 2 }] += 1;
+                assert_eq!(error.kind, Kind::Range);
+                let source = error.source.as_ref().expect("range error has a source");
+                let (start, _) = error.span.expect("range error has a call site");
+                assert!(source.text[start as usize..].starts_with(op));
+            }
+            _ => panic!("wrong result for ({total}; [{price} {quantity}])"),
+        }
+    }
+    assert!(counts.iter().all(|&n| n >= 64), "{counts:?}");
+}
+
+#[test]
 fn public_fold_reports_the_first_failing_operation_for_short_batches() {
     let mut rt = loaded_runtime();
     let batch = rt.interp.syms.intern("batch");

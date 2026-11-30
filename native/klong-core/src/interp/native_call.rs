@@ -1,6 +1,32 @@
 use super::{sym, try_push, Interp, NativeFn, Result, SymId, Value, Vec, WILDCARD};
 
 impl Interp {
+    /// Visit the positional values of the top `n` pending slots in callback order.
+    fn visit_native_args(
+        slots: &[(SymId, Option<Value>)],
+        n: usize,
+        mut visit: impl FnMut(&Value) -> Result<()>,
+    ) -> Result<()> {
+        let start = slots.len() - n;
+        for (k, v) in slots[start..].iter() {
+            if sym::is_arg(*k) {
+                if let Some(v) = v {
+                    visit(v)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(kani)]
+    pub fn kani_visit_native_args(
+        slots: &[(SymId, Option<Value>)],
+        n: usize,
+        visit: impl FnMut(&Value) -> Result<()>,
+    ) -> Result<()> {
+        Self::visit_native_args(slots, n, visit)
+    }
+
     /// Give back the `k` arguments on top of the slots (a call that fails before it runs).
     #[cold]
     pub(super) fn drop_args(&mut self, k: usize) {
@@ -36,14 +62,7 @@ impl Interp {
     /// Gather the native callback's positional arguments from the top of the frame.
     pub(super) fn native_args(slots: &[(SymId, Option<Value>)], n: usize) -> Result<Vec<Value>> {
         let mut args: Vec<Value> = Vec::new();
-        let start = slots.len() - n;
-        for (k, v) in slots[start..].iter() {
-            if sym::is_arg(*k) {
-                if let Some(v) = v {
-                    try_push(&mut args, v.clone())?;
-                }
-            }
-        }
+        Self::visit_native_args(slots, n, |v| try_push(&mut args, v.clone()))?;
         Ok(args)
     }
 }

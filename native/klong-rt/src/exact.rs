@@ -97,6 +97,10 @@ impl Operation {
     }
 }
 
+fn invoke(operation: Operation, args: &[Value]) -> Result<Value> {
+    operation.apply(args)
+}
+
 pub(crate) fn register(ip: &mut Interp) {
     for (name, operation) in [
         (".exactadd", Operation::Add),
@@ -107,7 +111,7 @@ pub(crate) fn register(ip: &mut Interp) {
         ip.register(
             name,
             2,
-            Rc::new(move |_: &mut Interp, args: &[Value]| operation.apply(args)),
+            Rc::new(move |_: &mut Interp, args: &[Value]| invoke(operation, args)),
         );
     }
 }
@@ -293,6 +297,167 @@ mod proofs {
         let success = ManuallyDrop::new(nested_notional(-7, 3, 2, &mut added));
         assert!(added);
         assert!(matches!(&*success, Ok(Value::Int(-1))));
+    }
+
+    #[cfg(not(feature = "bigint"))]
+    mod notional_oracle {
+        use super::*;
+        use core::sync::atomic::{AtomicI64, AtomicU8, Ordering::Relaxed};
+
+        static TOTAL: AtomicI64 = AtomicI64::new(0);
+        static PRICE: AtomicI64 = AtomicI64::new(0);
+        static QUANTITY: AtomicI64 = AtomicI64::new(0);
+        static PRODUCT: AtomicI64 = AtomicI64::new(0);
+        static SUM: AtomicI64 = AtomicI64::new(0);
+        static CALL: AtomicU8 = AtomicU8::new(0);
+
+        fn set(total: Int, price: Int, quantity: Int, product: Int, sum: Int) {
+            TOTAL.store(i64::from(total), Relaxed);
+            PRICE.store(i64::from(price), Relaxed);
+            QUANTITY.store(i64::from(quantity), Relaxed);
+            PRODUCT.store(i64::from(product), Relaxed);
+            SUM.store(i64::from(sum), Relaxed);
+            CALL.store(0, Relaxed);
+        }
+
+        fn expect(operation: Operation, left: Int, right: Int, call: u8) {
+            assert_eq!(CALL.fetch_add(1, Relaxed), call);
+            if call == 0 {
+                assert!(matches!(operation, Operation::Multiply));
+                assert_eq!(i64::from(left), PRICE.load(Relaxed));
+                assert_eq!(i64::from(right), QUANTITY.load(Relaxed));
+            } else {
+                assert!(matches!(operation, Operation::Add));
+                assert_eq!(i64::from(left), TOTAL.load(Relaxed));
+                assert_eq!(i64::from(right), PRODUCT.load(Relaxed));
+            }
+        }
+
+        fn success(operation: Operation, left: Int, right: Int) -> Result<Option<Int>> {
+            let call = CALL.load(Relaxed);
+            expect(operation, left, right, call);
+            Ok(Some(if call == 0 { PRODUCT.load(Relaxed) } else { SUM.load(Relaxed) } as Int))
+        }
+
+        fn multiply_failure(operation: Operation, left: Int, right: Int) -> Result<Option<Int>> {
+            expect(operation, left, right, 0);
+            Ok(None)
+        }
+
+        fn add_failure(operation: Operation, left: Int, right: Int) -> Result<Option<Int>> {
+            let call = CALL.load(Relaxed);
+            expect(operation, left, right, call);
+            Ok((call == 0).then(|| PRODUCT.load(Relaxed) as Int))
+        }
+
+        fn inputs() -> (Int, Int, Int, Int, Int) {
+            kani::any()
+        }
+
+        #[kani::proof]
+        #[kani::stub(Operation::machine, success)]
+        #[kani::unwind(5)]
+        fn arbitrary_notional_success_preserves_both_operands_and_order() {
+            let (total, price, quantity, product, sum) = inputs();
+            set(total, price, quantity, product, sum);
+            let mut added = false;
+            let result = ManuallyDrop::new(nested_notional(total, price, quantity, &mut added));
+            assert!(added && CALL.load(Relaxed) == 2);
+            assert!(matches!(&*result, Ok(Value::Int(value)) if *value == sum));
+        }
+
+        #[kani::proof]
+        #[kani::stub(Operation::machine, multiply_failure)]
+        #[kani::unwind(5)]
+        fn arbitrary_notional_multiply_failure_stops_before_add() {
+            let (total, price, quantity, product, sum) = inputs();
+            set(total, price, quantity, product, sum);
+            let mut added = false;
+            let result = ManuallyDrop::new(nested_notional(total, price, quantity, &mut added));
+            assert!(!added && CALL.load(Relaxed) == 1);
+            assert!(matches!(&*result, Err(error) if error.kind == Kind::Range));
+        }
+
+        #[kani::proof]
+        #[kani::stub(Operation::machine, add_failure)]
+        #[kani::unwind(5)]
+        fn arbitrary_notional_add_failure_follows_product() {
+            let (total, price, quantity, product, sum) = inputs();
+            set(total, price, quantity, product, sum);
+            let mut added = false;
+            let result = ManuallyDrop::new(nested_notional(total, price, quantity, &mut added));
+            assert!(added && CALL.load(Relaxed) == 2);
+            assert!(matches!(&*result, Err(error) if error.kind == Kind::Range));
+        }
+    }
+    #[cfg(not(feature = "bigint"))]
+    mod visited_exact_call {
+        use super::*;
+        use core::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering::Relaxed};
+
+        static OP: AtomicU8 = AtomicU8::new(0);
+        static LEFT: AtomicI64 = AtomicI64::new(0);
+        static RIGHT: AtomicI64 = AtomicI64::new(0);
+        static ANSWER: AtomicI64 = AtomicI64::new(0);
+        static FITS: AtomicBool = AtomicBool::new(false);
+
+        fn machine(operation: Operation, left: Int, right: Int) -> Result<Option<Int>> {
+            assert_eq!(operation as u8, OP.load(Relaxed));
+            assert_eq!(i64::from(left), LEFT.load(Relaxed));
+            assert_eq!(i64::from(right), RIGHT.load(Relaxed));
+            Ok(FITS.load(Relaxed).then(|| ANSWER.load(Relaxed) as Int))
+        }
+
+        fn apply_visited(operation: Operation, slots: &[(klong_core::SymId, Option<Value>)], expected: [Int; 2], answer: Int, fits: bool) {
+            OP.store(operation as u8, Relaxed);
+            LEFT.store(i64::from(expected[0]), Relaxed);
+            RIGHT.store(i64::from(expected[1]), Relaxed);
+            ANSWER.store(i64::from(answer), Relaxed);
+            FITS.store(fits, Relaxed);
+            let mut values = [None; 2];
+            let mut count = 0;
+            Interp::kani_visit_native_args(slots, 2, |value| {
+                let Value::Int(value) = value else { panic!("machine integer expected") };
+                values[count] = Some(*value);
+                count += 1;
+                Ok(())
+            }).unwrap();
+            assert_eq!(values, expected.map(Some));
+            let args = ManuallyDrop::new([Value::Int(expected[0]), Value::Int(expected[1])]);
+            let result = ManuallyDrop::new(invoke(operation, &args[..]));
+            if fits {
+                assert!(matches!(&*result, Ok(Value::Int(value)) if *value == answer));
+            } else {
+                assert!(matches!(&*result, Err(error) if error.kind == Kind::Range));
+            }
+        }
+
+        #[kani::proof]
+        #[kani::stub(Operation::machine, machine)]
+        fn visited_multiply_handoff_preserves_operands_and_outcome() {
+            let (total, price, quantity, answer): (Int, Int, Int, Int) = kani::any();
+            let fits: bool = kani::any();
+            let slots = ManuallyDrop::new([
+                (klong_core::SymId(0), Some(Value::Int(total))),
+                (klong_core::SymId(0), Some(Value::Int(price))),
+                (klong_core::SymId(1), Some(Value::Int(quantity))),
+            ]);
+            apply_visited(Operation::Multiply, &slots[..], [price, quantity], answer, fits);
+            assert!(matches!(slots[0], (_, Some(Value::Int(value))) if value == total));
+        }
+
+        #[kani::proof]
+        #[kani::stub(Operation::machine, machine)]
+        fn visited_add_handoff_preserves_operands_and_outcome() {
+            let (total, product, answer): (Int, Int, Int) = kani::any();
+            let fits: bool = kani::any();
+            let slots = ManuallyDrop::new([
+                (klong_core::SymId(0), Some(Value::Int(total))),
+                (klong_core::SymId(1), Some(Value::Int(product))),
+            ]);
+            apply_visited(Operation::Add, &slots[..], [total, product], answer, fits);
+            assert!(matches!(slots[0], (_, Some(Value::Int(value))) if value == total));
+        }
     }
 
     // A compositional check for all four operations. The separate machine

@@ -4,6 +4,10 @@ mod table {
 
 mod baseline {
     include!(concat!(env!("CRC32FAST_SOURCE"), "/baseline.rs"));
+
+    pub(super) fn raw_block(seed: u32, bytes: &[u8]) -> u32 {
+        fold_16(seed, bytes)
+    }
 }
 
 const POLY: u32 = 0xedb8_8320;
@@ -33,8 +37,30 @@ fn check_table(table: &[[u32; 256]; 16]) -> Result<(), (usize, usize)> {
     Ok(())
 }
 
+// Exhaust the complete byte domain to establish that each actual table row
+// maps an XOR of input bits to the XOR of their individual images.
+fn check_linear_table(table: &[[u32; 256]; 16]) {
+    for row in table {
+        for byte in 0..256 {
+            let mut image = 0;
+            for bit in 0..8 {
+                if byte & (1 << bit) != 0 {
+                    image ^= row[1 << bit];
+                }
+            }
+            assert_eq!(row[byte], image);
+        }
+    }
+}
+
 fn check_update(raw_seed: u32, bytes: &[u8]) {
     let expected = bytes.iter().copied().fold(raw_seed, raw_byte);
+    // These are the exact local premises of portable_update_refines_checksum.
+    match bytes.len() {
+        16 => assert_eq!(baseline::raw_block(raw_seed, bytes), expected),
+        0..=15 => assert_eq!(!baseline::update_short(!raw_seed, bytes), expected),
+        _ => {}
+    }
     // Remove the external complements so the basis is for the raw linear map.
     let actual = !baseline::update_fast_16(!raw_seed, bytes);
     assert_eq!(
@@ -47,6 +73,7 @@ fn check_update(raw_seed: u32, bytes: &[u8]) {
 
 fn main() {
     assert_eq!(check_table(&table::CRC32_TABLE), Ok(()));
+    check_linear_table(&table::CRC32_TABLE);
     let mut corrupt = table::CRC32_TABLE;
     corrupt[15][255] ^= 1;
     assert_eq!(check_table(&corrupt), Err((15, 255)));

@@ -17,6 +17,8 @@ mod body_call;
 mod expression;
 #[cfg(kani)]
 mod eval_result_proofs;
+#[cfg(kani)]
+mod exact_field_binding_proofs;
 #[cfg(all(test, feature = "host", feature = "speed"))]
 mod leaf_operand_proofs;
 mod chain_call;

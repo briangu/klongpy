@@ -10,7 +10,21 @@ for width in 64 32; do
     --harness checked_add_refines_integer_add --harness checked_mul_refines_integer_mul \
     --harness checked_sub_refines_integer_sub --harness apply_maps_checked_result \
     --harness range_constructor_sets_range_kind --harness routes_each_machine_outcome \
-    --harness fixed_profile_notional_preserves_operation_order --output-format terse
+    --harness fixed_profile_notional_preserves_operation_order \
+    --harness arbitrary_notional_success_preserves_both_operands_and_order \
+    --harness arbitrary_notional_multiply_failure_stops_before_add \
+    --harness arbitrary_notional_add_failure_follows_product \
+    --harness visited_multiply_handoff_preserves_operands_and_outcome \
+    --harness visited_add_handoff_preserves_operands_and_outcome --output-format terse
+  cargo kani -Z stubbing -p klong-core "${features[@]}" \
+    --harness one_history_row_field_binds_collects_and_restores_real_slots \
+    --default-unwind 6 --output-format terse
+  cargo kani -Z stubbing -p klong-core "${features[@]}" \
+    --harness field_zero_binds_price_above_total \
+    --default-unwind 6 --output-format terse
+  cargo kani -Z stubbing -p klong-core "${features[@]}" \
+    --harness field_one_binds_quantity_above_total_price \
+    --default-unwind 6 --output-format terse
   cargo kani -Z unstable-options -p klong-rt "${features[@]}" \
     --harness checked_div_refines_integral_quotient --output-format terse --cbmc-args --z3
   echo "Verifying signed i$width dispatch into arbitrary precision"

@@ -10,6 +10,10 @@ equal::{x=y}
 same::{x~y}
 quotient::{x:%y}
 remainder::{x!y}
+powerZero::{x^0}
+powerOne::{x^1}
+powerSix::{x^6}
+powerThirteen::{x^13}
 .entry("sum";"int int -> int")
 .entry("difference";"int int -> int")
 .entry("product";"int int -> int")
@@ -22,3 +26,7 @@ remainder::{x!y}
 .entry("same";"int int -> int")
 .entry("quotient";"int int -> int")
 .entry("remainder";"int int -> int")
+.entry("powerZero";"int -> int")
+.entry("powerOne";"int -> int")
+.entry("powerSix";"int -> int")
+.entry("powerThirteen";"int -> int")
