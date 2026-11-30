@@ -547,6 +547,17 @@ impl List {
             self.may_reach_host_values |= nesting.may_reach_host_values;
         }
     }
+
+    pub(crate) fn set_reserved(&mut self, index: usize, value: Value) {
+        let nesting = Nesting::of(core::slice::from_ref(&value));
+        self.depth = self.depth.max(nesting.depth + 1);
+        self.has_dict |= nesting.has_dict;
+        #[cfg(feature = "host")]
+        {
+            self.may_reach_host_values |= nesting.may_reach_host_values;
+        }
+        self.items[index] = value;
+    }
 }
 
 /// Depth and dictionary flag of a run of values that are about to share a container.
@@ -680,7 +691,7 @@ fn hash_bytes(b: &[u8]) -> u32 {
 }
 
 // Casting 2^63 to i64 saturates, so the upper bound is exclusive.
-fn exact_i64(f: f64) -> Option<i64> {
+pub(crate) fn exact_i64(f: f64) -> Option<i64> {
     let n = f as i64;
     (f < -(i64::MIN as f64) && f >= i64::MIN as f64 && n as f64 == f).then_some(n)
 }

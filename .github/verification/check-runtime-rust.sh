@@ -55,7 +55,8 @@ cargo kani -Z stubbing -p klong-core --no-default-features --features speed,host
 for features in tables tables,int32; do
   cargo kani -Z stubbing -p klong-core --no-default-features --features "$features" \
     --harness colliding_composite_keys_reject_only_equal_rows \
-    --harness indexed_update_replaces_matching_row_or_appends --default-unwind 6 --output-format terse
+    --harness indexed_update_replaces_matching_row_or_appends \
+    --harness probe_key_index_matches_linear_lookup_under_collisions --default-unwind 6 --output-format terse
 done
 for features in speed speed,int32; do
   cargo kani -p klong-core --no-default-features --features "$features" \

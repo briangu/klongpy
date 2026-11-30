@@ -275,6 +275,7 @@ fn flt_to_int(f: Flt) -> Result<Int> {
     Ok(f as Int)
 }
 
+#[cfg(any(feature = "bigint", feature = "speed"))]
 fn in_machine_integer_range(f: Flt) -> bool {
     f >= Int::MIN as Flt && f < -(Int::MIN as Flt)
 }

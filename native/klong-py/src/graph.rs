@@ -38,7 +38,7 @@ struct PayloadLink(Mutex<Option<Py<PyWeakrefReference>>>);
 
 impl PayloadLink {
     fn get<'py>(&self, py: Python<'py>) -> Option<Bound<'py, Payload>> {
-        self.0.lock().unwrap().as_ref()?.bind(py).upgrade()?.downcast_into().ok()
+        self.0.lock().unwrap().as_ref()?.bind(py).upgrade()?.cast_into().ok()
     }
 
     fn connect(&self, payload: &Bound<'_, Payload>) -> PyResult<()> {
@@ -500,23 +500,23 @@ impl<'py> Walker<'py> {
 
 fn refresh(py: Python<'_>, owner: &Bound<'_, PyAny>, retired: &mut Vec<Vec<Py<Payload>>>) {
     let mut walker = Walker::new(py);
-    if let Ok(engine) = owner.downcast::<Klong>() {
+    if let Ok(engine) = owner.cast::<Klong>() {
         let engine = engine.borrow();
         engine.visit_values(&mut walker);
         engine.roots.replace(walker, retired);
-    } else if let Ok(func) = owner.downcast::<KFn>() {
+    } else if let Ok(func) = owner.cast::<KFn>() {
         let func = func.borrow();
         walker.value(&func.f);
         func.roots.replace(walker, retired);
-    } else if let Ok(dict) = owner.downcast::<NativeDict>() {
+    } else if let Ok(dict) = owner.cast::<NativeDict>() {
         let dict = dict.borrow();
         walker.value(&Value::Dict(dict.d.clone()));
         dict.roots.replace(walker, retired);
-    } else if let Ok(object) = owner.downcast::<NativeObject>() {
+    } else if let Ok(object) = owner.cast::<NativeObject>() {
         let object = object.borrow();
         walker.value(&object.v);
         object.roots.replace(walker, retired);
-    } else if let Ok(table) = owner.downcast::<NativeTable>() {
+    } else if let Ok(table) = owner.cast::<NativeTable>() {
         let table = table.borrow();
         walker.value(&table.value);
         table.roots.replace(walker, retired);

@@ -17,7 +17,7 @@ use crate::eval_ir::{Arr, Data, IrEvaluator, Trap, TRAP_BOUNDS};
 use crate::fixed as fx;
 use crate::ir::Program;
 use crate::sig::{is_fixed, parse_signature, parse_type, Signature, Ty};
-use klong_core::value::{Arr as KArr, Flt, Int, NativeFn, Value, WILDCARD};
+use klong_core::value::{Arr as KArr, Flt, Int, NativeFn, Value};
 use klong_core::{Error, Interp};
 use klong_host::HostPlatform;
 use klong_rt::Runtime;

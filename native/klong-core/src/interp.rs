@@ -287,6 +287,7 @@ pub struct Interp {
     hooks: Box<dyn Hooks>,
     depth: u32,
     ticks: u64,
+    frame_seq: u64,
     /// The function values made for a few tree nodes lately (a function literal's body is made into one at every
     /// call: an allocation). Each entry keeps its tree alive, so a tree's address cannot be taken for another's.
     lazy_cache: core::cell::RefCell<Vec<(usize, u32, Rc<Tree>, NodeId, usize)>>,
@@ -390,6 +391,7 @@ impl Interp {
             hooks,
             depth: 0,
             ticks: 0,
+            frame_seq: 0,
             lazy_cache: core::cell::RefCell::new(Vec::new()),
             lazy_stats: core::cell::Cell::new((0, 0, 0)),
             body_cache: core::cell::RefCell::new([None, None, None, None, None, None, None, None]),
@@ -1233,7 +1235,7 @@ impl Interp {
 
     #[inline]
     pub(crate) fn tick(&mut self) -> Result<()> {
-        self.ticks += 1;
+        self.ticks = self.ticks.wrapping_add(1);
         if self.ticks & self.cfg.tick_mask as u64 == 0 {
             return self.slow_tick();
         }
@@ -1336,7 +1338,8 @@ impl Interp {
         let top = self.slots[start..].iter().map(|(s, _)| s.0 as usize).max().unwrap_or(0);
         self.grow_shadow(top)?;
         // (the room was made above)
-        self.frames.push(FrameRef::enter(&self.slots, &mut self.shadow, n, self.ticks));
+        self.frame_seq = self.frame_seq.wrapping_add(1);
+        self.frames.push(FrameRef::enter(&self.slots, &mut self.shadow, n, self.frame_seq));
         if !self.modules.is_empty() {
             self.fmods.push(self.cur_mod);
         }

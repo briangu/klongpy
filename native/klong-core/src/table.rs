@@ -19,11 +19,89 @@ pub struct Table {
 pub struct TableData {
     columns: Vec<(Value, Value)>,
     key_columns: Vec<usize>,
+    /// Open-addressed hash table mapping composite key hashes to row indices (`usize::MAX` = empty).
+    /// Empty when unindexed or invalidated (rebuilt lazily on keyed insert).
+    key_index: Vec<usize>,
     rows: usize,
     revision: u64,
     last_rewrite_revision: u64,
     symbol_lookup: bool,
     metadata: Option<Rc<dyn Any>>,
+}
+
+const EMPTY_SLOT: usize = usize::MAX;
+
+fn index_capacity(entries: usize) -> Result<usize> {
+    let min = entries.saturating_mul(2).max(16);
+    min.checked_next_power_of_two().ok_or_else(Error::memory)
+}
+
+fn combine_key_hash(mut hash: u32, part: u32) -> u32 {
+    hash = hash.wrapping_mul(0x9e37_79b9).wrapping_add(part);
+    hash
+}
+
+fn build_key_index_from_table(columns: &[(Value, Value)], keys: &[usize], rows: usize, target_entries: usize) -> Result<Vec<usize>> {
+    let cap = index_capacity(target_entries)?;
+    let mask = cap - 1;
+    let mut table = try_vec(cap)?;
+    table.resize(cap, EMPTY_SLOT);
+    for row in 0..rows {
+        let mut hash = 0u32;
+        for &key in keys {
+            let cell = columns[key].1.item(row);
+            if let Some(e) = take_deferred() {
+                return Err(e);
+            }
+            let part = key_hash(&cell).ok_or_else(|| bad_key(&cell))?;
+            hash = combine_key_hash(hash, part);
+        }
+        let mut slot = (hash as usize) & mask;
+        while table[slot] != EMPTY_SLOT {
+            slot = (slot + 1) & mask;
+        }
+        table[slot] = row;
+    }
+    Ok(table)
+}
+
+fn build_key_index_from_vecs(columns: &[Vec<Value>], keys: &[usize], rows: usize, target_entries: usize) -> Result<Vec<usize>> {
+    let cap = index_capacity(target_entries)?;
+    let mask = cap - 1;
+    let mut table = try_vec(cap)?;
+    table.resize(cap, EMPTY_SLOT);
+    for row in 0..rows {
+        let mut hash = 0u32;
+        for &key in keys {
+            let cell = &columns[key][row];
+            let part = key_hash(cell).ok_or_else(|| bad_key(cell))?;
+            hash = combine_key_hash(hash, part);
+        }
+        let mut slot = (hash as usize) & mask;
+        while table[slot] != EMPTY_SLOT {
+            slot = (slot + 1) & mask;
+        }
+        table[slot] = row;
+    }
+    Ok(table)
+}
+
+fn probe_key_index<F>(table: &[usize], hash: u32, mut matches_row: F) -> core::result::Result<usize, usize>
+where
+    F: FnMut(usize) -> bool,
+{
+    let mask = table.len() - 1;
+    let mut slot = (hash as usize) & mask;
+    loop {
+        let entry = table[slot];
+        if entry == EMPTY_SLOT {
+            return Err(slot);
+        }
+        if matches_row(entry) {
+            return Ok(entry);
+        }
+        slot = (slot + 1) & mask;
+    }
 }
 
 enum AppendColumn<'a> {
@@ -150,6 +228,137 @@ impl TableData {
         self.revision += 1;
         Ok(true)
     }
+
+    // O(1) keyed upsert when every column is uniquely owned and no column needs widening.
+    // All validations, hash-index sizing and column reservations finish before any mutation.
+    fn upsert_in_place(&mut self, rows: &[Value], capacity: usize) -> Result<bool> {
+        if self.key_columns.is_empty()
+            || !rows.iter().all(|row| match row {
+                Value::Ints(row) => row.rank() == 1,
+                Value::Flts(row) => row.rank() == 1,
+                Value::List(_) => true,
+                _ => false,
+            })
+        {
+            return Ok(false);
+        }
+        // Pre-compute and validate incoming key hashes before borrowing columns mutably.
+        let mut row_hashes = try_vec(rows.len())?;
+        for row in rows {
+            let mut hash = 0u32;
+            for &key in &self.key_columns {
+                let cell = row.item(key);
+                if let Some(e) = take_deferred() {
+                    return Err(e);
+                }
+                let part = key_hash(&cell).ok_or_else(|| bad_key(&cell))?;
+                hash = combine_key_hash(hash, part);
+            }
+            row_hashes.push(hash);
+        }
+        // Check ownership and storage-type compatibility for every column.
+        for (i, (_, column)) in self.columns.iter().enumerate() {
+            let ok = match column {
+                Value::Ints(a) => a.rank() == 1 && Rc::strong_count(a) == 1 && rows.iter().all(|row| matches!(row.item(i), Value::Int(_))),
+                Value::Flts(a) => a.rank() == 1 && Rc::strong_count(a) == 1 && rows.iter().all(|row| matches!(row.item(i), Value::Flt(_))),
+                Value::List(list) => Rc::strong_count(list) == 1,
+                _ => false,
+            };
+            if !ok {
+                return Ok(false);
+            }
+        }
+        // Ensure hash index is populated and has < 50% load factor even if every row is new.
+        let needed_cap = index_capacity(capacity)?;
+        if self.key_index.len() < needed_cap {
+            self.key_index = build_key_index_from_table(&self.columns, &self.key_columns, self.rows, capacity)?;
+        }
+        // Reserve capacity in every column before mutating anything.
+        for (i, (_, column)) in self.columns.iter_mut().enumerate() {
+            match column {
+                Value::Ints(a) => {
+                    let Some(a) = Rc::get_mut(a) else { return Ok(false) };
+                    a.data.try_reserve(rows.len()).map_err(|_| Error::memory())?;
+                }
+                Value::Flts(a) => {
+                    let Some(a) = Rc::get_mut(a) else { return Ok(false) };
+                    a.data.try_reserve(rows.len()).map_err(|_| Error::memory())?;
+                }
+                Value::List(list) => {
+                    let Some(list) = Rc::get_mut(list) else { return Ok(false) };
+                    list.reserve_append(rows.iter().map(|row| row.item(i)))?;
+                }
+                _ => return Ok(false),
+            }
+        }
+        // All fallible steps succeeded; apply O(1) upserts in place.
+        let mut count = self.rows;
+        for (row, hash) in rows.iter().zip(row_hashes) {
+            let found = probe_key_index(&self.key_index, hash, |idx| {
+                self.key_columns.iter().all(|&j| key_eq(&self.columns[j].1.item(idx), &row.item(j)))
+            });
+            match found {
+                Ok(pos) => {
+                    for (i, (_, column)) in self.columns.iter_mut().enumerate() {
+                        match column {
+                            Value::Ints(a) => {
+                                if let Some(a) = Rc::get_mut(a) {
+                                    if let Some(v) = row.item(i).as_int() {
+                                        a.data[pos] = v;
+                                    }
+                                }
+                            }
+                            Value::Flts(a) => {
+                                if let Some(a) = Rc::get_mut(a) {
+                                    if let Some(v) = row.item(i).as_flt() {
+                                        a.data[pos] = v;
+                                    }
+                                }
+                            }
+                            Value::List(list) => {
+                                if let Some(list) = Rc::get_mut(list) {
+                                    list.set_reserved(pos, row.item(i));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Err(slot) => {
+                    for (i, (_, column)) in self.columns.iter_mut().enumerate() {
+                        match column {
+                            Value::Ints(a) => {
+                                if let Some(a) = Rc::get_mut(a) {
+                                    if let Some(v) = row.item(i).as_int() {
+                                        a.data.push(v);
+                                    }
+                                }
+                            }
+                            Value::Flts(a) => {
+                                if let Some(a) = Rc::get_mut(a) {
+                                    if let Some(v) = row.item(i).as_flt() {
+                                        a.data.push(v);
+                                    }
+                                }
+                            }
+                            Value::List(list) => {
+                                if let Some(list) = Rc::get_mut(list) {
+                                    list.append_reserved(core::iter::once(row.item(i)));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    self.key_index[slot] = count;
+                    count += 1;
+                }
+            }
+        }
+        self.rows = count;
+        self.revision += 1;
+        self.last_rewrite_revision = self.revision;
+        Ok(true)
+    }
 }
 
 fn column_name(v: &Value) -> Result<&str> {
@@ -233,7 +442,7 @@ impl Table {
         let mut key_columns = try_vec(key_count)?;
         key_columns.extend(0..key_count);
         Ok(Self {
-            data: RefCell::new(TableData { columns, key_columns, rows, revision: 0, last_rewrite_revision: 0, symbol_lookup, metadata: None }),
+            data: RefCell::new(TableData { columns, key_columns, key_index: Vec::new(), rows, revision: 0, last_rewrite_revision: 0, symbol_lookup, metadata: None }),
             load_column: None,
         })
     }
@@ -249,7 +458,7 @@ impl Table {
             columns.push((name, Value::Undefined));
         }
         Ok(Self {
-            data: RefCell::new(TableData { columns, rows, key_columns: Vec::new(), revision: 0, last_rewrite_revision: 0, symbol_lookup: false, metadata: None }),
+            data: RefCell::new(TableData { columns, rows, key_columns: Vec::new(), key_index: Vec::new(), revision: 0, last_rewrite_revision: 0, symbol_lookup: false, metadata: None }),
             load_column: Some(Box::new(load)),
         })
     }
@@ -338,6 +547,7 @@ impl Table {
         data.check_unique_keys(&keys, None)?;
         let result = Value::raw_list(names)?;
         data.key_columns = keys;
+        data.key_index.clear();
         data.revision += 1;
         Ok(result)
     }
@@ -353,6 +563,7 @@ impl Table {
             return false;
         }
         data.key_columns.clear();
+        data.key_index.clear();
         data.revision += 1;
         true
     }
@@ -381,6 +592,7 @@ impl Table {
         if let Some(i) = data.column_index(column) {
             if data.key_columns.contains(&i) {
                 data.check_unique_keys(&data.key_columns, Some((i, &values)))?;
+                data.key_index.clear();
             }
             data.columns[i].1 = values;
         } else {
@@ -428,7 +640,7 @@ impl Table {
         // Work in temporary columns. All shape checks and allocations must finish
         // before any alias can observe the replacement.
         let capacity = data.rows.checked_add(rows.len()).ok_or_else(Error::memory)?;
-        if data.append_in_place(rows, capacity)? {
+        if data.append_in_place(rows, capacity)? || data.upsert_in_place(rows, capacity)? {
             return Ok(());
         }
         let mut columns = try_vec(width)?;
@@ -437,13 +649,40 @@ impl Table {
             values.extend(checked_items(column)?);
             columns.push(values);
         }
+        let mut new_key_index = if !data.key_columns.is_empty() {
+            build_key_index_from_vecs(&columns, &data.key_columns, data.rows, capacity)?
+        } else {
+            Vec::new()
+        };
         for row in rows {
             let row = checked_items(row)?;
-            for &key in &data.key_columns {
-                let cell = &row[key];
-                key_hash(cell).ok_or_else(|| bad_key(cell))?;
+            if data.key_columns.is_empty() {
+                update_columns(&mut columns, &data.key_columns, row);
+            } else {
+                let mut hash = 0u32;
+                for &key in &data.key_columns {
+                    let cell = &row[key];
+                    let part = key_hash(cell).ok_or_else(|| bad_key(cell))?;
+                    hash = combine_key_hash(hash, part);
+                }
+                let found = probe_key_index(&new_key_index, hash, |idx| {
+                    data.key_columns.iter().all(|&j| key_eq(&columns[j][idx], &row[j]))
+                });
+                match found {
+                    Ok(pos) => {
+                        for (column, cell) in columns.iter_mut().zip(row) {
+                            column[pos] = cell;
+                        }
+                    }
+                    Err(slot) => {
+                        let new_pos = columns[0].len();
+                        for (column, cell) in columns.iter_mut().zip(row) {
+                            column.push(cell);
+                        }
+                        new_key_index[slot] = new_pos;
+                    }
+                }
             }
-            update_columns(&mut columns, &data.key_columns, row);
         }
         let count = columns[0].len();
         let mut updates = try_vec(width)?;
@@ -460,12 +699,191 @@ impl Table {
             rewrote_rows |= core::mem::discriminant(column) != core::mem::discriminant(&update);
             *column = update;
         }
+        data.key_index = new_key_index;
         data.rows = count;
         data.revision += 1;
         if rewrote_rows {
             data.last_rewrite_revision = data.revision;
         }
         Ok(())
+    }
+
+    /// As-of join (`left` enriched with the latest matching `right` row where `right[timecol] <= left[timecol]`).
+    /// Preserves `left`'s row order and columns; unmatched right-side cells are `:undefined`.
+    pub fn asof_join(&self, right: &Table, on: &[&str], timecol: &str) -> Result<Table> {
+        let left_data = self.materialized_data()?;
+        let right_data = if core::ptr::eq(self, right) {
+            None
+        } else {
+            Some(right.materialized_data()?)
+        };
+        let rdata: &TableData = right_data.as_deref().unwrap_or(&*left_data);
+
+        let mut left_on = try_vec(on.len())?;
+        let mut right_on = try_vec(on.len())?;
+        for &name in on {
+            let li = left_data.column_index(name).ok_or_else(|| Error::range(".aj: unknown key column in left table"))?;
+            let ri = rdata.column_index(name).ok_or_else(|| Error::range(".aj: unknown key column in right table"))?;
+            if left_on.contains(&li) {
+                return Err(Error::shape(".aj: duplicate key column"));
+            }
+            left_on.push(li);
+            right_on.push(ri);
+        }
+        let left_time_idx = left_data.column_index(timecol).ok_or_else(|| Error::range(".aj: unknown time column in left table"))?;
+        let right_time_idx = rdata.column_index(timecol).ok_or_else(|| Error::range(".aj: unknown time column in right table"))?;
+
+        #[derive(Clone, Copy)]
+        enum TimeVal {
+            Int(Int),
+            Flt(Flt),
+        }
+        fn extract_time(v: &Value) -> Result<TimeVal> {
+            match v {
+                Value::Int(i) => Ok(TimeVal::Int(*i)),
+                Value::Flt(f) if !f.is_nan() => Ok(TimeVal::Flt(*f)),
+                Value::Flt(_) => Err(Error::range(".aj: NaN timestamp is not allowed")),
+                _ => Err(Error::typ(".aj: time column must hold integers or finite reals")),
+            }
+        }
+        fn cmp_time(a: TimeVal, b: TimeVal) -> core::cmp::Ordering {
+            match (a, b) {
+                (TimeVal::Int(x), TimeVal::Int(y)) => x.cmp(&y),
+                (TimeVal::Flt(x), TimeVal::Flt(y)) => x.total_cmp(&y),
+                (TimeVal::Int(x), TimeVal::Flt(y)) => {
+                    if let Some(yi) = crate::value::exact_i64(y as f64) {
+                        (x as i64).cmp(&yi)
+                    } else {
+                        (x as f64).total_cmp(&(y as f64))
+                    }
+                }
+                (TimeVal::Flt(x), TimeVal::Int(y)) => {
+                    if let Some(xi) = crate::value::exact_i64(x as f64) {
+                        xi.cmp(&(y as i64))
+                    } else {
+                        (x as f64).total_cmp(&(y as f64))
+                    }
+                }
+            }
+        }
+
+        // Group right rows by `on` key using an open-addressed hash table.
+        let rrows = rdata.rows;
+        let lrows = left_data.rows;
+        let mut group_reps: Vec<usize> = try_vec(0)?;
+        let mut group_rows: Vec<Vec<(TimeVal, usize)>> = try_vec(0)?;
+        let cap = index_capacity(rrows.max(1))?;
+        let mut group_index = try_vec(cap)?;
+        group_index.resize(cap, EMPTY_SLOT);
+
+        for r in 0..rrows {
+            let t = extract_time(&rdata.columns[right_time_idx].1.item(r))?;
+            let mut hash = 0u32;
+            for &rk in &right_on {
+                let cell = rdata.columns[rk].1.item(r);
+                if let Some(e) = take_deferred() {
+                    return Err(e);
+                }
+                let part = key_hash(&cell).ok_or_else(|| bad_key(&cell))?;
+                hash = combine_key_hash(hash, part);
+            }
+            let found = probe_key_index(&group_index, hash, |g| {
+                let rep = group_reps[g];
+                right_on.iter().all(|&rk| key_eq(&rdata.columns[rk].1.item(rep), &rdata.columns[rk].1.item(r)))
+            });
+            match found {
+                Ok(g) => try_push(&mut group_rows[g], (t, r))?,
+                Err(slot) => {
+                    let g = group_reps.len();
+                    try_push(&mut group_reps, r)?;
+                    let mut v = try_vec(1)?;
+                    v.push((t, r));
+                    try_push(&mut group_rows, v)?;
+                    group_index[slot] = g;
+                }
+            }
+        }
+
+        // Ensure each group's timeline is stably sorted by timestamp (O(n) check when already sorted).
+        for grp in &mut group_rows {
+            let sorted = grp.windows(2).all(|w| cmp_time(w[0].0, w[1].0) != core::cmp::Ordering::Greater);
+            if !sorted {
+                grp.sort_by(|a, b| cmp_time(a.0, b.0));
+            }
+        }
+
+        // Match each left row against its right-side group via binary search.
+        let mut matched: Vec<Option<usize>> = try_vec(lrows)?;
+        for l in 0..lrows {
+            let lt = extract_time(&left_data.columns[left_time_idx].1.item(l))?;
+            let mut hash = 0u32;
+            for &lk in &left_on {
+                let cell = left_data.columns[lk].1.item(l);
+                if let Some(e) = take_deferred() {
+                    return Err(e);
+                }
+                let part = key_hash(&cell).ok_or_else(|| bad_key(&cell))?;
+                hash = combine_key_hash(hash, part);
+            }
+            let found = probe_key_index(&group_index, hash, |g| {
+                let rep = group_reps[g];
+                left_on.iter().zip(&right_on).all(|(&lk, &rk)| {
+                    key_eq(&left_data.columns[lk].1.item(l), &rdata.columns[rk].1.item(rep))
+                })
+            });
+            let hit = match found {
+                Ok(g) => {
+                    let grp = &group_rows[g];
+                    let pos = grp.partition_point(|&(rt, _)| cmp_time(rt, lt) != core::cmp::Ordering::Greater);
+                    if pos == 0 { None } else { Some(grp[pos - 1].1) }
+                }
+                Err(_) => None,
+            };
+            matched.push(hit);
+        }
+
+        // Assemble output columns: left columns (with right overrides for shared non-key/non-time names) + extra right columns.
+        let mut out_cols: Vec<(Value, Value)> = try_vec(left_data.columns.len() + rdata.columns.len())?;
+        let mut handled_right = try_vec(rdata.columns.len())?;
+        handled_right.resize(rdata.columns.len(), false);
+        for &rk in &right_on {
+            handled_right[rk] = true;
+        }
+        handled_right[right_time_idx] = true;
+
+        for (li, (name, col)) in left_data.columns.iter().enumerate() {
+            let cname = column_name(name)?;
+            if li != left_time_idx && !left_on.contains(&li) {
+                if let Some(ri) = rdata.column_index(cname) {
+                    handled_right[ri] = true;
+                    let mut vals = try_vec(lrows)?;
+                    let rcol = &rdata.columns[ri].1;
+                    for &m in &matched {
+                        vals.push(match m {
+                            Some(r) => rcol.item(r),
+                            None => Value::Undefined,
+                        });
+                    }
+                    out_cols.push((name.clone(), Value::from_items(vals)?));
+                    continue;
+                }
+            }
+            out_cols.push((name.clone(), col.clone()));
+        }
+        for (ri, (name, rcol)) in rdata.columns.iter().enumerate() {
+            if handled_right[ri] {
+                continue;
+            }
+            let mut vals = try_vec(lrows)?;
+            for &m in &matched {
+                vals.push(match m {
+                    Some(r) => rcol.item(r),
+                    None => Value::Undefined,
+                });
+            }
+            out_cols.push((name.clone(), Value::from_items(vals)?));
+        }
+        Table::new(out_cols)
     }
 }
 
@@ -566,6 +984,7 @@ mod proofs {
                 (Value::Undefined, Value::ints(instrument.to_vec())),
             ],
             key_columns: Vec::new(),
+            key_index: Vec::new(),
             rows: 3,
             revision: 0,
             last_rewrite_revision: 0,
@@ -580,6 +999,31 @@ mod proofs {
             assert!(matches!(result, Err(ref e) if e.kind == Kind::Shape));
         } else {
             assert!(result.is_ok());
+        }
+    }
+
+    #[kani::proof]
+    fn probe_key_index_matches_linear_lookup_under_collisions() {
+        let keys: [Int; 2] = kani::any();
+        kani::assume(keys[0] != keys[1]);
+        let query: Int = kani::any();
+        // Force collisions with a 1-bit hash inside a 4-slot open-addressed table.
+        let mut table = [EMPTY_SLOT; 4];
+        for i in 0..2 {
+            let h = (keys[i] as u32) & 1;
+            let Err(slot) = probe_key_index(&table, h, |idx| keys[idx] == keys[i]) else {
+                panic!("distinct keys must not match");
+            };
+            table[slot] = i;
+        }
+        let qh = (query as u32) & 1;
+        let expected = keys.iter().position(|&k| k == query);
+        match probe_key_index(&table, qh, |idx| keys[idx] == query) {
+            Ok(pos) => assert_eq!(Some(pos), expected),
+            Err(slot) => {
+                assert_eq!(expected, None);
+                assert_eq!(table[slot], EMPTY_SLOT);
+            }
         }
     }
 }

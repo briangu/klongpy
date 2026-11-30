@@ -50,13 +50,13 @@ fn import_cell(py: Python<'_>, ip: &mut Interp, cell: &Bound<'_, PyAny>, depth: 
     if cell.is_none() {
         return Ok(Value::Undefined);
     }
-    if let Ok(list) = cell.downcast::<PyList>() {
+    if let Ok(list) = cell.cast::<PyList>() {
         return pack(list.iter().map(|v| import_cell(py, ip, &v, depth + 1)).collect::<PyResult<Vec<_>>>()?);
     }
-    if let Ok(tuple) = cell.downcast::<PyTuple>() {
+    if let Ok(tuple) = cell.cast::<PyTuple>() {
         return pack(tuple.iter().map(|v| import_cell(py, ip, &v, depth + 1)).collect::<PyResult<Vec<_>>>()?);
     }
-    if let Ok(dict) = cell.downcast::<PyDict>() {
+    if let Ok(dict) = cell.cast::<PyDict>() {
         let mut out = Dict::default();
         for (name, value) in dict.iter() {
             out.set(from_py(py, ip, &name)?, import_cell(py, ip, &value, depth + 1)?).map_err(k2py)?;
@@ -80,7 +80,7 @@ pub(super) fn is_ipc_table(value: &Bound<'_, PyAny>) -> PyResult<bool> {
 
 pub(super) fn import_ipc_table(py: Python<'_>, ip: &mut Interp, source: &Bound<'_, PyAny>) -> PyResult<Value> {
     let bytes = py.import("klongpy.ipc")?.getattr("encode")?.call1((source,))?;
-    klong_ipc::decode(bytes.downcast::<PyBytes>()?.as_bytes(), true, &mut ip.syms).map_err(|e| match e {
+    klong_ipc::decode(bytes.cast::<PyBytes>()?.as_bytes(), true, &mut ip.syms).map_err(|e| match e {
         klong_ipc::DecodeError::Protocol(message) => PyTypeError::new_err(message),
         klong_ipc::DecodeError::Value(e) => k2py(e),
     })

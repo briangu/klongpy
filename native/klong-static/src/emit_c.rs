@@ -910,6 +910,7 @@ impl<'a> Gen<'a> {
         Gen { em, spec, code: Code { lines: Vec::new(), depth: 1, n: 0, scalars: 0 }, params: Vec::new(), locals: HashMap::new(), free: Vec::new(), live: Vec::new(), calls: Vec::new(), tag, line: 0 }
     }
 
+    #[allow(dead_code)]
     fn fail(&mut self, _node: &Node, message: String) {
         if self.em.err.is_none() {
             self.em.err = Some(format!("the C emitter cannot compile this: {} [unsupported-op]", message));

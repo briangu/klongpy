@@ -279,7 +279,7 @@ fn k2py(mut e: Error) -> PyErr {
         // the span of the expression that called the Python function that failed: `_klong_span` = (start, end, source name,
         // source text), set once (the innermost call)
         if let Some((a, b)) = e.span {
-            Python::with_gil(|py| {
+            Python::attach(|py| {
                 let v = p.value(py);
                 if !v.hasattr("_klong_span").unwrap_or(true) {
                     let (name, text) = match &e.source {
@@ -302,11 +302,11 @@ fn k2py(mut e: Error) -> PyErr {
 }
 
 fn py2k(e: PyErr) -> Error {
-    if let Some(error) = Python::with_gil(|py| decode_native_error(py, &e)) {
+    if let Some(error) = Python::attach(|py| decode_native_error(py, &e)) {
         return error;
     }
     let msg = e.to_string();
-    let k = Python::with_gil(|py| {
+    let k = Python::attach(|py| {
         // a KlongPy error (the host's own: an index out of range in a tensor) says its kind
         let kind = e.value(py).getattr("kind").ok().and_then(|k| k.extract::<String>().ok());
         match kind.as_deref() {
@@ -615,14 +615,14 @@ impl KFn {
     }
 
     #[pyo3(signature = (*args))]
-    fn __call__(slf: &Bound<'_, Self>, py: Python<'_>, args: &Bound<'_, PyTuple>) -> PyResult<PyObject> {
+    fn __call__(slf: &Bound<'_, Self>, py: Python<'_>, args: &Bound<'_, PyTuple>) -> PyResult<Py<PyAny>> {
         let handle = slf.borrow();
         let k = handle.owner.borrow(py);
         handle.roots.register(slf.as_any(), k.graph_id)?;
         k.apply(py, &handle.f, args)
     }
     #[pyo3(signature = (*args))]
-    fn _call_ipc(slf: &Bound<'_, Self>, py: Python<'_>, args: &Bound<'_, PyTuple>) -> PyResult<PyObject> {
+    fn _call_ipc(slf: &Bound<'_, Self>, py: Python<'_>, args: &Bound<'_, PyTuple>) -> PyResult<Py<PyAny>> {
         let handle = slf.borrow();
         let k = handle.owner.borrow(py);
         handle.roots.register(slf.as_any(), k.graph_id)?;
@@ -636,7 +636,7 @@ impl KFn {
     }
     /// Two `KFn` are equal when they are the same function value (the same native function, the same operator).
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
-        match other.downcast::<KFn>() {
+        match other.cast::<KFn>() {
             Ok(o) => fn_key(&o.borrow().f) == fn_key(&self.f),
             Err(_) => false,
         }
@@ -680,20 +680,20 @@ impl KFn {
         self.info(py).map(|i| i.projection).unwrap_or(false)
     }
     /// A projection's arguments in order: the value, or None for a hole (an argument written as an expression is given as its source text).
-    fn bound_args(&self, py: Python<'_>) -> PyResult<Vec<Option<PyObject>>> {
+    fn bound_args(&self, py: Python<'_>) -> PyResult<Vec<Option<Py<PyAny>>>> {
         let owner = self.owner.clone_ref(py);
         let bound = self.info(py).map(|i| i.bound).unwrap_or_default();
         let k = self.owner.borrow(py);
-        k.with_ip(py, |ip| -> PyResult<Vec<Option<PyObject>>> {
+        k.with_ip(py, |ip| -> PyResult<Vec<Option<Py<PyAny>>>> {
             bound.iter().map(|b| b.as_ref().map(|v| Ok(to_py(py, ip, v, Some(&owner))?.unbind())).transpose()).collect()
         })
     }
     /// What a projection calls (a function value), or None.
-    fn callee(&self, py: Python<'_>) -> PyResult<Option<PyObject>> {
+    fn callee(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
         let owner = self.owner.clone_ref(py);
         let c = self.info(py).and_then(|i| i.callee);
         let k = self.owner.borrow(py);
-        k.with_ip(py, |ip| -> PyResult<Option<PyObject>> { c.as_ref().map(|v| Ok(to_py(py, ip, v, Some(&owner))?.unbind())).transpose() })
+        k.with_ip(py, |ip| -> PyResult<Option<Py<PyAny>>> { c.as_ref().map(|v| Ok(to_py(py, ip, v, Some(&owner))?.unbind())).transpose() })
     }
 }
 
@@ -753,7 +753,7 @@ impl Ext for HostArr {
         if !self.opaque {
             return None;
         }
-        Python::with_gil(|py| match self.obj.bind(py).and_then(|obj| table::import_table(py, ip, &obj)) {
+        Python::attach(|py| match self.obj.bind(py).and_then(|obj| table::import_table(py, ip, &obj)) {
             Ok(value) => value,
             Err(error) => Some(Err(py2k(error))),
         })
@@ -762,7 +762,7 @@ impl Ext for HostArr {
         if self.opaque {
             return None;
         }
-        Python::with_gil(|py| self.obj.bind(py).ok()?.getattr("shape").ok()?.extract::<Vec<u32>>().ok())
+        Python::attach(|py| self.obj.bind(py).ok()?.getattr("shape").ok()?.extract::<Vec<u32>>().ok())
     }
     fn key_identity(&self) -> Option<usize> {
         // a Python object that is not an array is its own key, by identity (as Python hashes a function or a class)
@@ -773,7 +773,7 @@ impl Ext for HostArr {
             return Some(Err(Error::typ(klong_core::msg!("{}: a python object is not a Klong value this can use", what))));
         }
         Some(
-            Python::with_gil(|py| -> PyResult<Value> {
+            Python::attach(|py| -> PyResult<Value> {
                 let r = self.table.bind(py)?.call_method1("to_native", (self.obj.bind(py)?, what))?;
                 let prev = NATIVE_ONLY.with(|n| n.replace(true));
                 let v = with_ip_of(|ip| from_py(py, ip, &r));
@@ -784,7 +784,7 @@ impl Ext for HostArr {
         )
     }
     fn host_monad(&self, ip: &mut Interp, glyph: &str, x: &Value) -> Option<klong_core::error::Result<Value>> {
-        let forwarded = Python::with_gil(|py| -> PyResult<Option<Value>> {
+        let forwarded = Python::attach(|py| -> PyResult<Option<Value>> {
             let a = operand(py, ip, x)?;
             self.forward(py, ip, "monad", vec![PyString::new(py, glyph).into_any(), a])
         });
@@ -803,7 +803,7 @@ impl Ext for HostArr {
         }
     }
     fn host_dyad(&self, ip: &mut Interp, glyph: &str, x: &Value, y: &Value) -> Option<klong_core::error::Result<Value>> {
-        let forwarded = Python::with_gil(|py| -> PyResult<Option<Value>> {
+        let forwarded = Python::attach(|py| -> PyResult<Option<Value>> {
             let a = operand(py, ip, x)?;
             let b = operand(py, ip, y)?;
             self.forward(py, ip, "dyad", vec![PyString::new(py, glyph).into_any(), a, b])
@@ -827,7 +827,7 @@ impl Ext for HostArr {
         Some(ip.dyad(op, nx, ny))
     }
     fn host_adverb(&self, ip: &mut Interp, glyph: &str, verb: &Value, op: Option<&str>, x: &Value, y: Option<&Value>) -> Option<klong_core::error::Result<Value>> {
-        let forwarded = Python::with_gil(|py| -> PyResult<Option<Value>> {
+        let forwarded = Python::attach(|py| -> PyResult<Option<Value>> {
             let f = to_py_owner(py, ip, verb)?;
             let a = operand(py, ip, x)?;
             let b = match y {
@@ -846,7 +846,7 @@ impl Ext for HostArr {
         }
     }
     fn host_converged(&self, p: &Value, q: &Value) -> Option<bool> {
-        Python::with_gil(|py| -> PyResult<Option<bool>> {
+        Python::attach(|py| -> PyResult<Option<bool>> {
             with_ip_of(|ip| {
                 let (a, b) = (to_py_owner(py, ip, p)?, to_py_owner(py, ip, q)?);
                 let r = self.table.bind(py)?.call_method1("converged", (a, b))?;
@@ -863,7 +863,7 @@ impl Ext for HostArr {
         if self.opaque {
             return None;
         }
-        let r = Python::with_gil(|py| -> PyResult<Option<Value>> {
+        let r = Python::attach(|py| -> PyResult<Option<Value>> {
             with_ip_of(|ip| {
                 let r = self.table.bind(py)?.call_method1("items", (self.obj.bind(py)?,))?;
                 if r.is_none() {
@@ -885,7 +885,7 @@ impl Ext for HostArr {
         if self.opaque {
             return None;
         }
-        Python::with_gil(|py| -> PyResult<Option<bool>> {
+        Python::attach(|py| -> PyResult<Option<bool>> {
             let r = self.table.bind(py)?.call_method1("truthy", (self.obj.bind(py)?,))?;
             if r.is_none() {
                 Ok(None)
@@ -896,7 +896,7 @@ impl Ext for HostArr {
         .unwrap_or(None)
     }
     fn host_format(&self, display: bool) -> Option<String> {
-        Python::with_gil(|py| -> PyResult<Option<String>> {
+        Python::attach(|py| -> PyResult<Option<String>> {
             let r = self.table.bind(py)?.call_method1("format", (self.obj.bind(py)?, display))?;
             if r.is_none() {
                 Ok(None)
@@ -907,7 +907,7 @@ impl Ext for HostArr {
         .unwrap_or(None)
     }
     fn host_collect(&self, items: &[Value]) -> Option<klong_core::error::Result<Value>> {
-        let r = Python::with_gil(|py| -> PyResult<Option<Value>> {
+        let r = Python::attach(|py| -> PyResult<Option<Value>> {
             with_ip_of(|ip| {
                 let l = PyList::empty(py);
                 for q in items {
@@ -1081,9 +1081,9 @@ fn from_py(py: Python<'_>, ip: &mut Interp, o: &Bound<'_, PyAny>) -> PyResult<Va
         return Ok(Value::Ext(Rc::new(klong_core::value::ExtBox(Box::new(HostArr { obj: ValueReference::new(py, o.clone().unbind())?, table: current_table(py)?, opaque: true })))));
     }
     if o.is_exact_instance_of::<PyString>() {
-        return Value::text(o.downcast::<PyString>()?.to_str()?).map_err(k2py);
+        return Value::text(o.cast::<PyString>()?.to_str()?).map_err(k2py);
     }
-    if let Ok(b) = o.downcast::<PyBool>() {
+    if let Ok(b) = o.cast::<PyBool>() {
         return Ok(Value::Int(b.is_true() as Int));
     }
     if o.is_instance_of::<PyInt>() {
@@ -1113,12 +1113,12 @@ fn from_py(py: Python<'_>, ip: &mut Interp, o: &Bound<'_, PyAny>) -> PyResult<Va
         }
         return Value::text(&s).map_err(k2py);
     }
-    if let Ok(nv) = o.downcast::<NativeVec>() {
+    if let Ok(nv) = o.cast::<NativeVec>() {
         return Ok(nv.borrow().v.clone());
     }
     if o.is_instance(h.kdict.bind(py))? {
         // the view of a native dictionary: that dictionary
-        if let Ok(handle) = o.getattr("_h")?.downcast::<NativeDict>() {
+        if let Ok(handle) = o.getattr("_h")?.cast::<NativeDict>() {
             let view = handle.borrow();
             let owner = view.owner.borrow(py).graph_id;
             view.roots.register(handle.as_any(), owner)?;
@@ -1126,21 +1126,21 @@ fn from_py(py: Python<'_>, ip: &mut Interp, o: &Bound<'_, PyAny>) -> PyResult<Va
             return Ok(Value::Dict(view.d.clone()));
         }
     }
-    if let Ok(kf) = o.downcast::<KFn>() {
+    if let Ok(kf) = o.cast::<KFn>() {
         let function = kf.borrow();
         let owner = function.owner.borrow(py).graph_id;
         function.roots.register(kf.as_any(), owner)?;
         function.roots.import(py, owner);
         return Ok(function.f.clone());
     }
-    if let Ok(no) = o.downcast::<NativeObject>() {
+    if let Ok(no) = o.cast::<NativeObject>() {
         let object = no.borrow();
         let owner = object.owner.as_ref().map_or(0, |owner| owner.borrow(py).graph_id);
         object.roots.register(no.as_any(), owner)?;
         object.roots.import(py, owner);
         return Ok(object.v.clone());
     }
-    if let Ok(table) = o.downcast::<NativeTable>() {
+    if let Ok(table) = o.cast::<NativeTable>() {
         let view = table.borrow();
         let owner = view.owner.borrow(py).graph_id;
         view.roots.register(table.as_any(), owner)?;
@@ -1166,11 +1166,11 @@ fn from_py(py: Python<'_>, ip: &mut Interp, o: &Bound<'_, PyAny>) -> PyResult<Va
         }
         return ndarray_to_native(py, ip, &h, o);
     }
-    if let Ok(l) = o.downcast::<PyList>() {
+    if let Ok(l) = o.cast::<PyList>() {
         let items = l.iter().map(|q| from_py_preserving_dtypes(py, ip, &q, false)).collect::<PyResult<Vec<_>>>()?;
         return python_list(items);
     }
-    if let Ok(t) = o.downcast::<PyTuple>() {
+    if let Ok(t) = o.cast::<PyTuple>() {
         let items = t.iter().map(|q| from_py_preserving_dtypes(py, ip, &q, false)).collect::<PyResult<Vec<_>>>()?;
         return python_list(items);
     }
@@ -1178,7 +1178,7 @@ fn from_py(py: Python<'_>, ip: &mut Interp, o: &Bound<'_, PyAny>) -> PyResult<Va
         // a subclass of dict (an OrderedDict, a defaultdict, a table) has meaning of its own: kept as the object it is, not copied
         return Ok(Value::Ext(Rc::new(klong_core::value::ExtBox(Box::new(HostArr { obj: ValueReference::new(py, o.clone().unbind())?, table: current_table(py)?, opaque: true })))));
     }
-    if let Ok(d) = o.downcast::<PyDict>() {
+    if let Ok(d) = o.cast::<PyDict>() {
         let mut out = Dict::default();
         for (k, v) in d.iter() {
             out.set(from_py(py, ip, &k)?, from_py_preserving_dtypes(py, ip, &v, false)?).map_err(k2py)?;
@@ -1320,7 +1320,7 @@ fn callable_value_of(py: Python<'_>, ip: &mut Interp, name: &str, f: Py<PyAny>, 
     let guard = reg.clone();
     let nf: klong_core::value::NativeFn = Rc::new(move |ip: &mut Interp, args: &[Value]| -> klong_core::error::Result<Value> {
         let _keep = &guard;
-        Python::with_gil(|py| -> PyResult<Value> {
+        Python::attach(|py| -> PyResult<Value> {
             let mut pa = Vec::with_capacity(args.len());
             for a in args {
                 pa.push(to_py_owner(py, ip, a)?);
@@ -1648,15 +1648,15 @@ impl Klong {
         self.live_owner(py).ok_or_else(|| pyo3::exceptions::PyReferenceError::new_err("interpreter reference was collected"))
     }
 
-    fn apply(&self, py: Python<'_>, f: &Value, args: &Bound<'_, PyTuple>) -> PyResult<PyObject> {
+    fn apply(&self, py: Python<'_>, f: &Value, args: &Bound<'_, PyTuple>) -> PyResult<Py<PyAny>> {
         self.apply_values(py, f, args, |ip, f, vals| ip.apply(f, vals, None))
     }
 
     fn apply_values(&self, py: Python<'_>, f: &Value, args: &Bound<'_, PyTuple>,
         apply: impl FnOnce(&mut Interp, &Value, Vec<Value>) -> klong_core::error::Result<Value>,
-    ) -> PyResult<PyObject> {
+    ) -> PyResult<Py<PyAny>> {
         let owner = self.owner(py)?;
-        self.with_ip(py, |ip| -> PyResult<PyObject> {
+        self.with_ip(py, |ip| -> PyResult<Py<PyAny>> {
             let vals = args.iter().map(|a| from_py_host(py, ip, &a)).collect::<PyResult<Vec<_>>>()?;
             let v = apply(ip, f, vals).map_err(k2py)?;
             Ok(to_py(py, ip, &v, Some(&owner))?.unbind())
@@ -1720,10 +1720,10 @@ impl Klong {
 
     /// Evaluate and convert the result.
     #[pyo3(signature = (src, name=None))]
-    fn eval(&self, py: Python<'_>, src: &str, name: Option<&str>) -> PyResult<PyObject> {
+    fn eval(&self, py: Python<'_>, src: &str, name: Option<&str>) -> PyResult<Py<PyAny>> {
         let owner = self.owner(py)?;
         let name = name.unwrap_or("<string>");
-        self.with_ip(py, |ip| -> PyResult<PyObject> {
+        self.with_ip(py, |ip| -> PyResult<Py<PyAny>> {
             match self.in_source(name, |ip| ip.run(src, name), ip).map_err(k2py)? {
                 Some(v) => Ok(to_py(py, ip, &v, Some(&owner))?.unbind()),
                 None => Ok(py.None()),
@@ -1733,10 +1733,10 @@ impl Klong {
 
     /// KlongPy's `exec`: the value of every statement, as a list.
     #[pyo3(signature = (src, name=None))]
-    fn exec(&self, py: Python<'_>, src: &str, name: Option<&str>) -> PyResult<PyObject> {
+    fn exec(&self, py: Python<'_>, src: &str, name: Option<&str>) -> PyResult<Py<PyAny>> {
         let owner = self.owner(py)?;
         let name = name.unwrap_or("<string>");
-        self.with_ip(py, |ip| -> PyResult<PyObject> {
+        self.with_ip(py, |ip| -> PyResult<Py<PyAny>> {
             ip.collect = Some(Vec::new());
             let r = self.in_source(name, |ip| ip.run(src, name), ip);
             let vals = ip.collect.take().unwrap_or_default();
@@ -1785,9 +1785,9 @@ impl Klong {
         })
     }
 
-    fn __getitem__(&self, py: Python<'_>, name: &str) -> PyResult<PyObject> {
+    fn __getitem__(&self, py: Python<'_>, name: &str) -> PyResult<Py<PyAny>> {
         let owner = self.owner(py)?;
-        self.with_ip(py, |ip| -> PyResult<PyObject> {
+        self.with_ip(py, |ip| -> PyResult<Py<PyAny>> {
             match ip.global(name) {
                 Some(v) => Ok(to_py(py, ip, &v, Some(&owner))?.unbind()),
                 None => Err(pyo3::exceptions::PyKeyError::new_err(name.to_string())),
@@ -1878,7 +1878,7 @@ impl Klong {
         let f = hold_for(self, f);
         self.with_ip(py, |ip| {
             ip.host_op = Some(Rc::new(move |ip: &mut Interp, glyph: &str, args: &[Value]| -> klong_core::error::Result<Value> {
-                Python::with_gil(|py| -> PyResult<Value> {
+                Python::attach(|py| -> PyResult<Value> {
                     let mut pa: Vec<Bound<'_, PyAny>> = vec![PyString::new(py, glyph).into_any()];
                     for a in args {
                         pa.push(to_py_owner(py, ip, a)?);
@@ -1918,7 +1918,7 @@ impl Klong {
                                 return Some(a.clone());
                             }
                         }
-                        let r = Python::with_gil(|py| -> PyResult<Option<Value>> {
+                        let r = Python::attach(|py| -> PyResult<Option<Value>> {
                             let arr = to_py_with(py, ip, v, None, false)?;
                             let t = current_table(py)?;
                             let r = t.bind(py)?.call_method1("adopt", (arr,))?;
@@ -1964,7 +1964,7 @@ impl Klong {
 
     /// Call a global function by name.
     #[pyo3(signature = (name, *args))]
-    fn call(&self, py: Python<'_>, name: &str, args: &Bound<'_, PyTuple>) -> PyResult<PyObject> {
+    fn call(&self, py: Python<'_>, name: &str, args: &Bound<'_, PyTuple>) -> PyResult<Py<PyAny>> {
         let f = self.with_ip(py, |ip| ip.global(name)).ok_or_else(|| pyo3::exceptions::PyKeyError::new_err(name.to_string()))?;
         self.apply(py, &f, args)
     }
@@ -1993,7 +1993,7 @@ impl Klong {
         let read = read.map(|object| hold_for(self, object));
         p.sink = Some(Box::new(move |bytes: &[u8], is_err: bool| {
             let text = String::from_utf8_lossy(bytes).into_owned();
-            Python::with_gil(|py| {
+            Python::attach(|py| {
                 let f = if is_err { error.as_ref().or(write.as_ref()) } else { write.as_ref() };
                 let r = match f {
                     Some(f) => f.bind(py).and_then(|f| f.call1((text,))).map(|_| ()),
@@ -2009,12 +2009,12 @@ impl Klong {
         p.source = Some(Box::new(move |buf: &mut [u8]| {
             let mut spare = spare.borrow_mut();
             if spare.is_empty() {
-                let got = Python::with_gil(|py| -> PyResult<Vec<u8>> {
+                let got = Python::attach(|py| -> PyResult<Vec<u8>> {
                     let r = match &read {
                         Some(f) => f.bind(py)?.call1((buf.len(),))?,
                         None => py.import("sys")?.getattr("stdin")?.call_method0("readline")?,
                     };
-                    if let Ok(s) = r.downcast::<PyString>() {
+                    if let Ok(s) = r.cast::<PyString>() {
                         return Ok(s.to_str()?.as_bytes().to_vec());
                     }
                     r.extract::<Vec<u8>>()
@@ -2022,7 +2022,7 @@ impl Klong {
                 match got {
                     Ok(b) => *spare = b,
                     Err(e) => {
-                        Python::with_gil(|py| e.print(py));
+                        Python::attach(|py| e.print(py));
                         return 0;
                     }
                 }
@@ -2038,9 +2038,9 @@ impl Klong {
     /// (a host that read `text` from a stream puts back the rest with `seek(-(len(text) - used), 1)`, or by the characters' encoding in bytes), `complete`
     /// False when the text ended inside the object (an open `[`) or where an atom could go on (`12`): a caller that can read more does, and asks again.
     /// None when the text has no object (blank). Nothing else is evaluated. A text that does not start an object is a `NativeError`.
-    fn read_datum(&self, py: Python<'_>, text: &str) -> PyResult<Option<(PyObject, usize, bool)>> {
+    fn read_datum(&self, py: Python<'_>, text: &str) -> PyResult<Option<(Py<PyAny>, usize, bool)>> {
         let owner = self.owner(py)?;
-        self.with_ip(py, |ip| -> PyResult<Option<(PyObject, usize, bool)>> {
+        self.with_ip(py, |ip| -> PyResult<Option<(Py<PyAny>, usize, bool)>> {
             match ip.read_datum_ex(text).map_err(k2py)? {
                 Some((used, v, complete)) => {
                     let chars = text.get(..used).map(|t| t.chars().count()).unwrap_or(used);
@@ -2116,7 +2116,7 @@ impl Klong {
         rt.declarations.set_resolver(lookup.map(|lookup| {
             let lookup = hold_for(self, lookup);
             let r: klong_rt::declare::Resolver = Rc::new(move |ip: &mut Interp, name: &str, args: &[Value]| {
-                Python::with_gil(|py| -> Option<PyResult<Value>> {
+                Python::attach(|py| -> Option<PyResult<Value>> {
                     let f = match lookup.bind(py).and_then(|lookup| lookup.call1((name,))) {
                         Ok(f) => f,
                         Err(e) => return Some(Err(e)),
@@ -2151,7 +2151,7 @@ impl Klong {
                     if ws.is_empty() {
                         return Ok(());
                     }
-                    Python::with_gil(|py| f.bind(py).and_then(|f| f.call1((ws,))).map(|_| ())).map_err(py2k)
+                    Python::attach(|py| f.bind(py).and_then(|f| f.call1((ws,))).map(|_| ())).map_err(py2k)
                 });
                 hook
             });
@@ -2169,7 +2169,7 @@ impl Klong {
     /// Call the function a symbol's value is: `name` is a global; when its value is a symbol, that symbol's value is the function
     /// (as `:name` called with arguments is in Klong). A name that is not defined is a `KeyError`.
     #[pyo3(signature = (name, *args))]
-    fn call_sym(&self, py: Python<'_>, name: &str, args: &Bound<'_, PyTuple>) -> PyResult<PyObject> {
+    fn call_sym(&self, py: Python<'_>, name: &str, args: &Bound<'_, PyTuple>) -> PyResult<Py<PyAny>> {
         let mut f = self.with_ip(py, |ip| ip.global(name)).ok_or_else(|| pyo3::exceptions::PyKeyError::new_err(name.to_string()))?;
         for _ in 0..16 {
             let next = match &f {
@@ -2219,7 +2219,7 @@ fn names_arg(o: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<String>>> {
 
 /// Run `f` on a thread with a large stack (the parser recurses on the native stack, as the `klong` binary's does), with the GIL released.
 fn on_big_stack<T: Send + 'static>(py: Python<'_>, f: impl FnOnce() -> T + Send + 'static) -> PyResult<T> {
-    py.allow_threads(move || {
+    py.detach(move || {
         std::thread::Builder::new()
             .stack_size(256 << 20)
             .spawn(f)
@@ -2323,7 +2323,7 @@ fn tool_err(e: klong_tools::ToolError) -> PyErr {
 
 #[pyfunction]
 fn library_help(py: Python<'_>, topic: String) -> PyResult<String> {
-    py.allow_threads(move || klong_tools::help::lookup(topic)).map_err(tool_err)
+    py.detach(move || klong_tools::help::lookup(topic)).map_err(tool_err)
 }
 
 /// `kgpy ast`: the canonical parse tree of a program (`klongpy/dump.py`: `dump(parse_program(...))`), one line per statement. Nothing runs.
@@ -2332,7 +2332,7 @@ fn library_help(py: Python<'_>, topic: String) -> PyResult<String> {
 #[pyo3(signature = (text, name=None))]
 fn ast_text(py: Python<'_>, text: String, name: Option<String>) -> PyResult<String> {
     let name = name.unwrap_or_else(|| "<string>".to_string());
-    py.allow_threads(move || klong_tools::ast::ast_text(&text, &name)).map_err(tool_err)
+    py.detach(move || klong_tools::ast::ast_text(&text, &name)).map_err(tool_err)
 }
 
 /// The REPL's completeness check of an entry (`klongpy/repl_input.py`, `check_text`): "complete", "incomplete" or "error".
@@ -2359,7 +2359,7 @@ fn repl_complete(line: &str, names: Vec<String>, commands: Vec<String>, klongpat
 /// evaluating `fn::TEXT` (plain) or TEXT (named) and restoring `fn`.
 #[pyfunction]
 fn function_form(py: Python<'_>, text: String) -> Option<(bool, u8, Option<Vec<String>>, Vec<String>)> {
-    py.allow_threads(move || klong_tools::func::function_form(&text)).map(|f| (f.named, f.arity, f.params, f.locals))
+    py.detach(move || klong_tools::func::function_form(&text)).map(|f| (f.named, f.arity, f.params, f.locals))
 }
 
 /// The text a function goes out as over IPC: its literal, with `fn(a;b)::` in front when it has named parameters. None when the text
@@ -2408,7 +2408,7 @@ fn globals_arg(g: Option<&Bound<'_, PyAny>>) -> PyResult<HashMap<String, klong_s
     if g.is_none() {
         return Ok(out);
     }
-    for (k, v) in g.downcast::<PyDict>()?.iter() {
+    for (k, v) in g.cast::<PyDict>()?.iter() {
         out.insert(k.extract::<String>()?, litval_of(&v)?);
     }
     Ok(out)
@@ -2437,7 +2437,7 @@ fn litval_of(obj: &Bound<'_, PyAny>) -> PyResult<klong_static::check::LitVal> {
     if obj.is_instance_of::<PyDict>() {
         return Ok(LitVal::Dict);
     }
-    if let Ok(h) = obj.downcast::<PyTuple>() {
+    if let Ok(h) = obj.cast::<PyTuple>() {
         // (elem, shape): a type
         if h.len() == 2 {
             if let (Ok(elem), Ok(shape)) = (h.get_item(0)?.extract::<String>(), h.get_item(1)?.extract::<Vec<usize>>()) {
@@ -2522,7 +2522,7 @@ fn report_chars(r: &klong_static::Report, src: usize, sp: (usize, usize)) -> (us
 #[pyfunction]
 #[pyo3(signature = (name, text, int64=false, base_dir=None, resolve=true, lib_dir=None, all_functions=false, globals=None))]
 #[allow(clippy::too_many_arguments)]
-fn check_report(py: Python<'_>, name: String, text: String, int64: bool, base_dir: Option<String>, resolve: bool, lib_dir: Option<String>, all_functions: bool, globals: Option<Bound<'_, PyAny>>) -> PyResult<PyObject> {
+fn check_report(py: Python<'_>, name: String, text: String, int64: bool, base_dir: Option<String>, resolve: bool, lib_dir: Option<String>, all_functions: bool, globals: Option<Bound<'_, PyAny>>) -> PyResult<Py<PyAny>> {
     use pyo3::types::PyDict;
     let globals = globals_arg(globals.as_ref())?;
     let r = on_big_stack(py, move || {
@@ -2733,7 +2733,7 @@ fn lint_rules() -> Vec<(String, String, String)> {
 /// `examples` is `[(body, signature, inputs)]`: `f::{body}` entered with `signature` is inside the profile with the result type the signature names;
 /// `inputs` is JSON text of the arguments a test calls it with, or None.
 #[pyfunction]
-fn static_tables(py: Python<'_>) -> PyResult<PyObject> {
+fn static_tables(py: Python<'_>) -> PyResult<Py<PyAny>> {
     use klong_static::tables as t;
     let d = PyDict::new(py);
     let rule = |r: &t::Rule| (r.id, r.group, r.title, r.section, r.hint);
@@ -2902,7 +2902,7 @@ fn to_host(obj: &Bound<'_, PyAny>) -> HostValue {
             }
         }
     }
-    if let Ok(s) = obj.downcast::<PyString>() {
+    if let Ok(s) = obj.cast::<PyString>() {
         return HostValue::Str(s.to_string());
     }
     let (mut shape, mut leaves) = (Vec::new(), Vec::new());
@@ -3057,14 +3057,14 @@ impl StaticProgram {
         let mut table: HashMap<String, HostFn> = HashMap::new();
         let mut extern_refs = Vec::new();
         if let Some(d) = externs {
-            let d = d.downcast::<PyDict>()?;
+            let d = d.cast::<PyDict>()?;
             for (k, f) in d.iter() {
                 let name: String = k.extract()?;
                 let f = Arc::new(PythonReference(Mutex::new(Some(f.unbind()))));
                 extern_refs.push(f.clone());
                 let callback = Arc::downgrade(&f);
                 let cb: HostFn = Rc::new(move |_ip: &mut klong_core::Interp, a: &[klong_core::Value]| {
-                    Python::with_gil(|py| {
+                    Python::attach(|py| {
                         let args: PyResult<Vec<Bound<'_, PyAny>>> = a
                             .iter()
                             .map(|v| {

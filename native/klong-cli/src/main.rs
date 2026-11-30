@@ -532,6 +532,9 @@ pub fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("compile") && std::env::args().nth(2).as_deref() == Some("c") {
         return compile::main("compile");
     }
+    if std::env::args().nth(1).as_deref() == Some("compile") && std::env::args().nth(2).as_deref() == Some("wasm") {
+        return compile::main("compile-wasm");
+    }
     if std::env::args().nth(1).as_deref() == Some("fpga") && std::env::args().nth(2).as_deref() == Some("source") {
         return compile::main("fpga");
     }

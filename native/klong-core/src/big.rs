@@ -31,6 +31,69 @@ pub fn from_i128(n: i128) -> Value {
     norm(BigInt::from(n))
 }
 
+/// Exact integer rounding modes for `round_div`.
+#[derive(Clone, Copy)]
+pub enum RoundMode {
+    HalfEven,
+    HalfUp,
+    HalfDown,
+    Floor,
+    Ceil,
+    Trunc,
+}
+
+/// Round exact rational `n / d` to an integer according to `mode`, or `None` if `d == 0`.
+pub fn round_div(n: &BigInt, d: &BigInt, mode: RoundMode) -> Option<Value> {
+    if d.is_zero() {
+        return None;
+    }
+    let (n, d) = if d.is_negative() { (-n, -d) } else { (n.clone(), d.clone()) };
+    let q = &n / &d;
+    let r = &n % &d;
+    if r.is_zero() {
+        return Some(norm(q));
+    }
+    let neg = n.is_negative();
+    let two_r = r.abs() << 1usize;
+    let cmp = two_r.cmp(&d);
+    let away = match mode {
+        RoundMode::Trunc => false,
+        RoundMode::Floor => neg,
+        RoundMode::Ceil => !neg,
+        RoundMode::HalfUp => cmp != Ordering::Less,
+        RoundMode::HalfDown => cmp == Ordering::Greater,
+        RoundMode::HalfEven => match cmp {
+            Ordering::Greater => true,
+            Ordering::Less => false,
+            Ordering::Equal => q.bit(0),
+        },
+    };
+    let out = if away {
+        if neg { q - 1 } else { q + 1 }
+    } else {
+        q
+    };
+    Some(norm(out))
+}
+
+/// Exact integer sum starting from `acc` over `rest`.
+pub fn sum_ints(acc: Int, rest: &[Int]) -> Value {
+    let mut wide = BigInt::from(acc);
+    for &v in rest {
+        wide += v;
+    }
+    norm(wide)
+}
+
+/// Exact integer dot product starting from `acc` over equal-length slices `a` and `b`.
+pub fn dot_ints(acc: Int, a: &[Int], b: &[Int]) -> Value {
+    let mut wide = BigInt::from(acc);
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        wide += i128::from(x) * i128::from(y);
+    }
+    norm(wide)
+}
+
 pub(crate) fn saturating_i128(n: &BigInt) -> i128 {
     n.to_i128().unwrap_or_else(|| if n.is_negative() { i128::MIN } else { i128::MAX })
 }

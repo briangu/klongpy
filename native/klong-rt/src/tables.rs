@@ -100,4 +100,35 @@ pub(crate) fn register_with_open(interp: &mut Interp, open: impl Fn(&str) -> Opt
             Err(Error::typ(".schema: expected a table or database"))
         }),
     );
+    interp.register(
+        ".aj",
+        3,
+        Rc::new(|_: &mut Interp, a: &[Value]| {
+            let [left, right, keys] = a else {
+                return Err(Error::arity(klong_core::msg!(".aj takes 3 arguments (left; right; keys), got {}", a.len())));
+            };
+            let left = table_arg(left, ".aj")?;
+            let right = table_arg(right, ".aj")?;
+            let keys = keys.unhost(".aj")?;
+            let key_items = if keys.is_list() {
+                keys.items()?
+            } else if matches!(keys, Value::Str(_)) {
+                alloc::vec![keys]
+            } else {
+                return Err(Error::typ(".aj: keys must be a time column name or a list of [key... time] column names"));
+            };
+            if key_items.is_empty() {
+                return Err(Error::range(".aj: keys must name at least the time column"));
+            }
+            let mut names = try_vec(key_items.len())?;
+            for item in &key_items {
+                match item {
+                    Value::Str(s) => names.push(s.as_str()),
+                    _ => return Err(Error::typ(".aj: key column names must be strings")),
+                }
+            }
+            let (time_name, on_names) = names.split_last().unwrap();
+            Ok(left.asof_join(right, on_names, time_name)?.into_value())
+        }),
+    );
 }

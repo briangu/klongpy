@@ -469,6 +469,38 @@ impl<P: Platform + 'static> Runtime<P> {
                 }
             }),
         );
+        let sh = shared.clone();
+        interp.register(
+            ".nowns",
+            0,
+            Rc::new(move |_: &mut Interp, _: &[Value]| {
+                let wall = sh.platform.try_borrow().map_err(|_| Error::internal("runtime state in use"))?.wall_clock_ns();
+                match wall {
+                    Some(ns) => {
+                        #[cfg(not(feature = "int32"))]
+                        {
+                            Ok(Value::Int(ns))
+                        }
+                        #[cfg(feature = "int32")]
+                        {
+                            if let Ok(v) = Int::try_from(ns) {
+                                Ok(Value::Int(v))
+                            } else {
+                                #[cfg(feature = "bigint")]
+                                {
+                                    Ok(klong_core::big::from_i128(i128::from(ns)))
+                                }
+                                #[cfg(not(feature = "bigint"))]
+                                {
+                                    Err(Error::range(".nowns: timestamp exceeds the integer width of this build"))
+                                }
+                            }
+                        }
+                    }
+                    None => Err(Error::system(klong_core::dmsg!("no wall clock", "this platform has no wall clock: .nowns() needs one that knows the date (.pc() measures time since the start)"))),
+                }
+            }),
+        );
         // `.rn()`: xorshift64* (Vigna, 2014), one 64-bit word of state, the same on every target. The float is the top 53 bits of the
         // output over 2^53 (64-bit floats) or the top 24 over 2^24 (32-bit floats: the 64-bit value cut to 24 bits). `.seed(n)` sets the
         // state from the integer n through one step of splitmix64, so that the sequence after `.seed(n)` is the same on every target.

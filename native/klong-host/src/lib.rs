@@ -238,6 +238,9 @@ impl Platform for HostPlatform {
     fn wall_clock(&self) -> Option<f64> {
         SystemTime::now().duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs_f64())
     }
+    fn wall_clock_ns(&self) -> Option<i64> {
+        SystemTime::now().duration_since(UNIX_EPOCH).ok().and_then(|d| i64::try_from(d.as_nanos()).ok())
+    }
     fn idle(&mut self) {}
     fn real_path(&self, path: &str) -> Option<String> {
         let p = if path.is_empty() { "." } else { path };

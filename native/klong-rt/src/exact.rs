@@ -97,6 +97,172 @@ impl Operation {
     }
 }
 
+#[derive(Clone, Copy)]
+enum RoundMode {
+    HalfEven,
+    HalfUp,
+    HalfDown,
+    Floor,
+    Ceil,
+    Trunc,
+}
+
+fn parse_round_mode(ip: &Interp, v: &Value) -> Result<RoundMode> {
+    let name = match v {
+        Value::Sym(s) => ip.syms.name(*s),
+        Value::Str(s) => s.as_str(),
+        _ => return Err(Error::typ(".exactround: mode must be a symbol or string")),
+    };
+    match name {
+        "even" | "half_even" => Ok(RoundMode::HalfEven),
+        "halfup" | "half_up" => Ok(RoundMode::HalfUp),
+        "halfdown" | "half_down" => Ok(RoundMode::HalfDown),
+        "floor" => Ok(RoundMode::Floor),
+        "ceil" => Ok(RoundMode::Ceil),
+        "trunc" => Ok(RoundMode::Trunc),
+        _ => Err(Error::range(".exactround: unknown rounding mode (use :even, :halfup, :halfdown, :floor, :ceil, or :trunc)")),
+    }
+}
+
+fn round_i128(n: i128, d: i128, mode: RoundMode) -> Result<i128> {
+    if d == 0 {
+        return Err(Error::range(".exactround: division by zero"));
+    }
+    let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
+    let q = n / d;
+    let r = n % d;
+    if r == 0 {
+        return Ok(q);
+    }
+    let step = if n < 0 { -1 } else { 1 };
+    let cmp = r.unsigned_abs().checked_mul(2).unwrap_or(u128::MAX).cmp(&d.unsigned_abs());
+    let away = match mode {
+        RoundMode::Trunc => false,
+        RoundMode::Floor => n < 0,
+        RoundMode::Ceil => n > 0,
+        RoundMode::HalfUp => cmp != core::cmp::Ordering::Less,
+        RoundMode::HalfDown => cmp == core::cmp::Ordering::Greater,
+        RoundMode::HalfEven => match cmp {
+            core::cmp::Ordering::Greater => true,
+            core::cmp::Ordering::Less => false,
+            core::cmp::Ordering::Equal => (q & 1) != 0,
+        },
+    };
+    Ok(if away { q + step } else { q })
+}
+
+#[cfg(feature = "bigint")]
+fn round_bigint(n: &Value, d: &Value, mode: RoundMode) -> Result<Value> {
+    let type_error = || Error::typ(".exactround requires integer numerator and denominator");
+    let n = big::int_of(n).ok_or_else(type_error)?;
+    let d = big::int_of(d).ok_or_else(type_error)?;
+    let m = match mode {
+        RoundMode::HalfEven => big::RoundMode::HalfEven,
+        RoundMode::HalfUp => big::RoundMode::HalfUp,
+        RoundMode::HalfDown => big::RoundMode::HalfDown,
+        RoundMode::Floor => big::RoundMode::Floor,
+        RoundMode::Ceil => big::RoundMode::Ceil,
+        RoundMode::Trunc => big::RoundMode::Trunc,
+    };
+    big::round_div(&n, &d, m).ok_or_else(|| Error::range(".exactround: division by zero"))
+}
+
+fn exact_round(ip: &Interp, args: &[Value]) -> Result<Value> {
+    let [num, den, mode] = args else {
+        return Err(Error::arity(".exactround takes 3 arguments (numerator; denominator; mode)"));
+    };
+    let mode = parse_round_mode(ip, mode)?;
+    if let (Value::Int(n), Value::Int(d)) = (num, den) {
+        let q = round_i128(i128::from(*n), i128::from(*d), mode)?;
+        if let Ok(v) = Int::try_from(q) {
+            return Ok(Value::Int(v));
+        }
+        #[cfg(feature = "bigint")]
+        return Ok(big::from_i128(q));
+        #[cfg(not(feature = "bigint"))]
+        return Err(Error::range("exact result exceeds the integer width of this build"));
+    }
+    #[cfg(feature = "bigint")]
+    return round_bigint(num, den, mode);
+    #[cfg(not(feature = "bigint"))]
+    Err(Error::typ(".exactround requires integer numerator and denominator"))
+}
+
+fn exact_sum(args: &[Value]) -> Result<Value> {
+    let [xs] = args else {
+        return Err(Error::arity(".exactsum takes 1 argument"));
+    };
+    let xs = xs.unhost(".exactsum")?;
+    if !xs.is_list() {
+        return Err(Error::typ(".exactsum requires a list of integers"));
+    }
+    if let Value::Ints(a) = &xs {
+        if a.rank() == 1 {
+            let mut acc: Int = 0;
+            for (idx, &v) in a.data.iter().enumerate() {
+                if let Some(next) = acc.checked_add(v) {
+                    acc = next;
+                } else {
+                    #[cfg(feature = "bigint")]
+                    return Ok(big::sum_ints(acc, &a.data[idx..]));
+                    #[cfg(not(feature = "bigint"))]
+                    {
+                        let _ = idx;
+                        return Err(Error::range("exact result exceeds the integer width of this build"));
+                    }
+                }
+            }
+            return Ok(Value::Int(acc));
+        }
+    }
+    let items = xs.items()?;
+    let mut acc = Value::Int(0);
+    for item in &items {
+        acc = Operation::Add.apply(&[acc, item.clone()])?;
+    }
+    Ok(acc)
+}
+
+fn exact_dot(args: &[Value]) -> Result<Value> {
+    let [xs, ys] = args else {
+        return Err(Error::arity(".exactdot takes 2 arguments"));
+    };
+    let xs = xs.unhost(".exactdot")?;
+    let ys = ys.unhost(".exactdot")?;
+    if !xs.is_list() || !ys.is_list() {
+        return Err(Error::typ(".exactdot requires two lists of integers"));
+    }
+    let n = xs.len().unwrap_or(0);
+    if ys.len().unwrap_or(0) != n {
+        return Err(Error::shape(".exactdot: operand lengths differ"));
+    }
+    if let (Value::Ints(a), Value::Ints(b)) = (&xs, &ys) {
+        if a.rank() == 1 && b.rank() == 1 {
+            let mut acc: Int = 0;
+            for idx in 0..n {
+                let prod = a.data[idx].checked_mul(b.data[idx]);
+                if let Some(next) = prod.and_then(|p| acc.checked_add(p)) {
+                    acc = next;
+                } else {
+                    #[cfg(feature = "bigint")]
+                    return Ok(big::dot_ints(acc, &a.data[idx..], &b.data[idx..]));
+                    #[cfg(not(feature = "bigint"))]
+                    return Err(Error::range("exact result exceeds the integer width of this build"));
+                }
+            }
+            return Ok(Value::Int(acc));
+        }
+    }
+    let left = xs.items()?;
+    let right = ys.items()?;
+    let mut acc = Value::Int(0);
+    for (a, b) in left.iter().zip(right.iter()) {
+        let prod = Operation::Multiply.apply(&[a.clone(), b.clone()])?;
+        acc = Operation::Add.apply(&[acc, prod])?;
+    }
+    Ok(acc)
+}
+
 fn invoke(operation: Operation, args: &[Value]) -> Result<Value> {
     operation.apply(args)
 }
@@ -114,6 +280,21 @@ pub(crate) fn register(ip: &mut Interp) {
             Rc::new(move |_: &mut Interp, args: &[Value]| invoke(operation, args)),
         );
     }
+    ip.register(
+        ".exactround",
+        3,
+        Rc::new(|ip: &mut Interp, args: &[Value]| exact_round(ip, args)),
+    );
+    ip.register(
+        ".exactsum",
+        1,
+        Rc::new(|_: &mut Interp, args: &[Value]| exact_sum(args)),
+    );
+    ip.register(
+        ".exactdot",
+        2,
+        Rc::new(|_: &mut Interp, args: &[Value]| exact_dot(args)),
+    );
 }
 
 #[cfg(kani)]

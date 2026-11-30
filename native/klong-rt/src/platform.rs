@@ -20,6 +20,10 @@ pub trait Platform {
     fn now_us(&self) -> u64;
     /// Seconds since 1970, if known.
     fn wall_clock(&self) -> Option<f64>;
+    /// Nanoseconds since 1970-01-01 00:00:00 UTC as an exact signed 64-bit integer, if known.
+    fn wall_clock_ns(&self) -> Option<i64> {
+        self.wall_clock().map(|s| (s * 1e9) as i64)
+    }
     /// Watchdog, yield. Called often (every 4096 calls or adverb iterations of an evaluation).
     fn idle(&mut self);
     /// The evaluator's slow tick (every `Config::tick_mask + 1` calls of Klong functions): `idle` by default. A

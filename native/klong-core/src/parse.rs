@@ -444,8 +444,6 @@ impl<'a> Parser<'a> {
             }
         }
     }
-    #[cfg(not(feature = "diag"))]
-    fn rec_args(&mut self, _id: NodeId, _spans: Vec<Span>) {}
     #[cfg(feature = "diag")]
     fn rec_op(&mut self, id: NodeId, span: Span) {
         if self.rec {
