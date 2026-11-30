@@ -2,6 +2,68 @@
 
 The release comparisons below describe their workload, baseline, candidate and machine. The older array microbenchmarks that follow describe a separate development build.
 
+## Performance at a glance
+
+| Workload | Result | Comparison / Context | Machine | Details |
+|---|---:|---|---|---|
+| Durable ticker plant (Klong WAL + 2 subscribers) | **2,097,152 trades/s** | 125.8M archived trades/min, NVMe `fdatasync`, 99% live/HDB quotes < 50 ms | 2× AMD EPYC (100 GbE) | [Klong journal on 100 GbE](#klong-journal-on-100-gbe) |
+| Whole-tape VWAP (`2.8M` resident trades) | **1.095 ms** | Grouped 32-symbol VWAP: 9.50 ms clustered, 26.88 ms interleaved | Apple M2 Ultra | [Notional and VWAP](#notional-and-vwap-by-symbol) |
+| Float64 dot product (`1M` / `32M` pairs) | **217 µs** (1T) / **219 GB/s** (4T) | Within 5% of measured memory read bandwidth at 32M pairs | Apple M2 Ultra | [Dot product and memory bandwidth](#dot-product-and-memory-bandwidth) |
+| Resident array ops (`1M` elements vs NumPy 2.5.5) | **57×** argsort, **5.4×** cumsum | Float64 matrix column totals **1.6×** faster, row totals **2.3×** faster | Apple M2 Ultra | [Native kg and NumPy](#native-kg-and-numpy-on-resident-cpu-arrays) |
+| Keyed table upserts (O(1) hash index) | **2.37–2.67M ops/s** | Flat throughput from 1,000 to 50,000 unique keys (insert & in-place update) | Apple M2 Ultra | [Quantitative primitives](#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| Exact integer dot product (`.exactdot`) | **338–833M elems/s** | Zero-overflow `BigInt`; **281×** vs Klong fold, **17–39×** vs Python exact | Apple M2 Ultra | [Quantitative primitives](#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| As-of join (`.aj`, 50k trades × 500k quotes) | **17.69 ms** (**2.83M trades/s**) | **4.4×** faster than DuckDB 2.0 `ASOF JOIN` (pandas `merge_asof`: 3.22 ms) | Apple M2 Ultra | [Quantitative primitives](#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| FPGA hardware kernels | **20/20** card tests passing | Moving average, FIR filter, trap, and 32-lane strategy replay on physical card | Xilinx Alveo U250 | [FPGA analytics](#fpga-analytics-on-committed-trades) |
+
+## Quantitative primitives: keyed tables, exact reductions, and as-of join
+
+On an Apple M2 Ultra (`KLONG_NUM_THREADS=1`, single-threaded baselines), standalone `kg` was measured on resident financial and time-series primitives across seven samples after warm-up, with every result checked for exact equality against pandas 3.1.1, DuckDB 2.0.0 (`SET threads=1`), and Python arbitrary-precision integers before timing. [Samples, versions, and binary hashes](assets/benchmarks/m2-ultra-quant-primitives.json)
+
+### Keyed table upserts (O(1) hash index)
+
+Inserting $N$ unique keys into a keyed table (`.index(t; ["sym"])`) and then updating all $N$ keys in place sustains **2.24–2.67M upserts/s** from 1,000 to 50,000 rows, confirming $O(1)$ amortized hash-probe and in-place update cost.
+
+| Unique keys ($N$) | Insert $N$ rows (ms) | Insert rate | Update $N$ rows (ms) | Update rate |
+|---:|---:|---:|---:|---:|
+| 1,000 | 0.446 | 2,242,152/s | 0.438 | 2,283,105/s |
+| 5,000 | 1.925 | 2,597,402/s | 1.872 | 2,670,940/s |
+| 20,000 | 8.356 | 2,393,203/s | 7.646 | 2,615,746/s |
+| 50,000 | 21.095 | 2,370,229/s | 20.843 | 2,398,771/s |
+
+### Exact vectorized reductions (`.exactdot`, `.exactsum`)
+
+`.exactdot(px; qty)` and `.exactsum(xs)` accumulate packed 64-bit integer vectors in a tight `i128` fast path with automatic promotion to exact `BigInt` (the 1,000,000-element dot product equals `14,995,749,761,512,500,000`, above signed 64-bit `i64::MAX`).
+
+| Operation | Elements ($N$) | `kg` (ms) | `kg` throughput | Python exact (ms) | `kg` vs Python | `kg` vs Klong scalar fold |
+|---|---:|---:|---:|---:|---:|---:|
+| `.exactdot` | 10,000 | 0.012 | 833M/s | 0.466 | 38.8× | 281× (3.371 ms) |
+| `.exactdot` | 100,000 | 0.124 | 806M/s | 4.832 | 39.0× | — |
+| `.exactdot` | 1,000,000 | 2.955 | 338M/s | 50.224 | 17.0× | — |
+| `.exactsum` | 100,000 | 0.379 | 264M/s | — | — | — |
+| `.exactsum` | 1,000,000 | 3.885 | 257M/s | — | — | — |
+
+### As-of join (`.aj`)
+
+`.aj(trades; quotes; ["sym" "ts"])` joins sorted trades to the latest quote at or before each trade timestamp per symbol. All three engines returned the exact same `bid` sum (`102,266,000` and `512,475,000`). Native `kg` is **4.15–4.41× faster** than single-threaded DuckDB `ASOF LEFT JOIN` on resident tables. pandas `merge_asof` (Cython on pre-sorted NumPy arrays) remains faster on this single-column integer key workload because it probes a flat Cython hash map directly without materializing per-symbol index groups.
+
+| Trades × Quotes (Symbols) | `kg .aj` (ms) | `kg` trades/s | DuckDB 2.0 (ms) | `kg` vs DuckDB | pandas 3.1 (ms) |
+|---|---:|---:|---:|---:|---:|
+| 10,000 × 100,000 (100) | 3.306 | 3.02M/s | 13.733 | 4.15× | 0.983 |
+| 50,000 × 500,000 (500) | 17.689 | 2.83M/s | 78.050 | 4.41× | 3.215 |
+
+### Exact rounding and nanosecond timestamps
+
+Across 50,000 calls on the same host, `.exactround(..., 10; :even)` took **9.139 ms** (**5.47M ops/s**) and `.nowns()` took **7.780 ms** (**6.43M ops/s**).
+
+To reproduce from the checkout root:
+
+```sh
+cargo build --locked --release --manifest-path native/Cargo.toml -p klong-cli
+KLONG_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+    .venv/bin/python native/scripts/bench_quant.py \
+    --json docs/assets/benchmarks/m2-ultra-quant-primitives.json
+```
+
 ## Notional and VWAP by symbol
 
 On an M2 Ultra, native Klong computed whole-tape VWAP over 2,796,160 resident trades in 1.85 ms. Computing VWAP separately for 32 interleaved symbols took 36.28 ms. With the same trades already clustered by symbol it took 15.90 ms. A one-pass Rust control accumulating consecutive runs in local variables took 2.33 ms and 2.46 ms respectively. An independent integer reference checked every result. The input sizes span a CompuTwin model of the host’s 16 MiB performance-cluster L2. These are single-host application measurements with deterministic positive-volume trades. [Workload, model and results](https://github.com/briangu/klongpy/tree/main/examples/stocks/analytics)

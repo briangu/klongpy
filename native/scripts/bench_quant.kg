@@ -1,0 +1,93 @@
+:" Quant & financial primitives benchmark for native kg.
+   Runs warm-up + median of 7 samples per workload on resident data.
+   Outputs JSON for docs/performance.md and native/scripts/bench_quant.py.
+   Run: KLONG_NUM_THREADS=1 native/target/release/kg native/scripts/bench_quant.kg "
+
+median(xs)::{[s n];s::xs@<xs;n::#s;s@n:%2}
+ms(t)::{(_(t*1000000.0))%1000.0}
+rate(n;t)::{:[t>0;_(n%t);0]}
+samples::7
+
+:" 1. Keyed table upserts: insert N unique keys, then update N existing keys "
+oneKeyed(n)::{[t t0 t1 t2];
+    t::.table(:{;"sym";[];"px";[];"qty";[]});
+    .index(t;["sym"]);
+    t0::.pc();
+    {.insert(t;[;x;1000+x;100])}'!n;
+    t1::.pc();
+    {.insert(t;[;x;2000+x;200])}'!n;
+    t2::.pc();
+    [;(t1-t0);(t2-t1);#t]}
+
+benchKeyed(n)::{[runs ins upd];
+    oneKeyed(n);
+    runs::{oneKeyed(n)}'!samples;
+    ins::median({x@0}'runs);
+    upd::median({x@1}'runs);
+    :{;"n";n;
+       "insert_ms";ms(ins);"insert_ops_s";rate(n;ins);
+       "update_ms";ms(upd);"update_ops_s";rate(n;upd);
+       "rows";(runs@0)@2}}
+
+:" 2. Vectorized exact reductions (.exactdot, .exactsum) vs scalar Klong exact fold "
+benchExactDot(n;doScalar)::{[px qty vecs folds vMed fMed rVec rFold];
+    px::10000000000+!n;
+    qty::1000+(7*!n)!1000;
+    rVec::.exactdot(px;qty);
+    rFold:::[doScalar;0 {.exactadd(x;.exactmul(px@y;qty@y))}/!n;rVec];
+    vecs::{[t0];t0::.pc();.exactdot(px;qty);.pc()-t0}'!samples;
+    vMed::median(vecs);
+    folds:::[doScalar;{[t0];t0::.pc();0 {.exactadd(x;.exactmul(px@y;qty@y))}/!n;.pc()-t0}'!samples;[0.0]];
+    fMed::median(folds);
+    :{;"n";n;
+       "exactdot_ms";ms(vMed);"exactdot_elems_s";rate(n;vMed);
+       "scalar_fold_ms";:[doScalar;ms(fMed);0];
+       "speedup";:[doScalar&(vMed>0);(_((fMed%vMed)*10.0))%10.0;0];
+       "match";rVec=rFold;
+       "result";$rVec}}
+
+benchExactSum(n)::{[xs times med r];
+    xs::1000000000000000+!n;
+    r::.exactsum(xs);
+    times::{[t0];t0::.pc();.exactsum(xs);.pc()-t0}'!samples;
+    med::median(times);
+    :{;"n";n;"exactsum_ms";ms(med);"exactsum_elems_s";rate(n;med);"result";$r}}
+
+:" 3. As-Of Join (.aj) "
+benchAj(nTrades;nQuotes;nSyms)::{[tSym tTs qSym qTs qBid trades quotes res times med bidSum];
+    tSym::(!nTrades)!nSyms;
+    tTs::1000+10*!nTrades;
+    qSym::(!nQuotes)!nSyms;
+    qTs::500+!nQuotes;
+    qBid::10000+(!nQuotes)!500;
+    trades::.table(:{;"sym";tSym;"ts";tTs;"qty";nTrades#100});
+    quotes::.table(:{;"sym";qSym;"ts";qTs;"bid";qBid});
+    res::.aj(trades;quotes;["sym" "ts"]);
+    bidSum::.exactsum(res@"bid");
+    times::{[t0];t0::.pc();.aj(trades;quotes;["sym" "ts"]);.pc()-t0}'!samples;
+    med::median(times);
+    :{;"trades";nTrades;"quotes";nQuotes;"syms";nSyms;
+       "aj_ms";ms(med);"trades_s";rate(nTrades;med);
+       "out_rows";#(res@"bid");"bid_sum";$bidSum}}
+
+:" 4. Exact rounding (.exactround) & nanosecond timestamps (.nowns) "
+benchMicro(n)::{[rTimes nTimes rMed nMed];
+    {.exactround((1000*x)+5;10;:even)}'!1000;
+    {.nowns()}'!1000;
+    rTimes::{[t0];t0::.pc();{.exactround((1000*x)+5;10;:even)}'!n;.pc()-t0}'!samples;
+    nTimes::{[t0];t0::.pc();{.nowns()}'!n;.pc()-t0}'!samples;
+    rMed::median(rTimes);
+    nMed::median(nTimes);
+    :{;"n";n;
+       "exactround_ms";ms(rMed);"exactround_ops_s";rate(n;rMed);
+       "nowns_ms";ms(nMed);"nowns_ops_s";rate(n;nMed)}}
+
+results:::{;
+    "samples";samples;
+    "keyed_upserts";[;(benchKeyed(1000));(benchKeyed(5000));(benchKeyed(20000));(benchKeyed(50000))];
+    "exact_dot";[;(benchExactDot(10000;1));(benchExactDot(100000;0));(benchExactDot(1000000;0))];
+    "exact_sum";[;(benchExactSum(100000));(benchExactSum(1000000))];
+    "asof_join";[;(benchAj(10000;100000;100));(benchAj(50000;500000;500))];
+    "micro";benchMicro(50000)}
+
+.p(.json(results))

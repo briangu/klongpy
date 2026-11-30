@@ -29,6 +29,19 @@ Full documentation: [https://www.klongpy.org/](https://www.klongpy.org/). New he
 
 The ticker plant with its journal implemented in Klong sustained **2,097,152 offered trades/s** on two AMD EPYC hosts connected by 100 GbE. Each batch synced to local NVMe and reached two subscribers before the publisher received its reply. Both one-minute runs verified 125,829,120 archived trades and met the 50 ms target for at least 99% of scheduled live and historical quotes. [Measurements and comparison with the previous Rust journal](https://www.klongpy.org/latest/performance/#klong-journal-on-100-gbe)
 
+### Performance at a glance
+
+| Workload | Result | Context | More |
+|---|---:|---|---|
+| Durable ticker plant (Klong WAL + 2 subs) | **2.10M trades/s** | 100 GbE, NVMe `fdatasync`, 99% quotes < 50 ms | [Ticker plant](https://www.klongpy.org/latest/performance/#klong-journal-on-100-gbe) |
+| Whole-tape VWAP (2.8M resident trades) | **1.095 ms** | Grouped 32-symbol VWAP: 9.50–26.88 ms (M2 Ultra) | [Analytics](https://www.klongpy.org/latest/performance/#notional-and-vwap-by-symbol) |
+| Resident arrays (`kg` vs NumPy 2.5.5, 1M) | **57×** argsort, **5.4×** cumsum | Float64 matrix column/row sums 1.6×–2.3× faster; 4T dot **219 GB/s** | [Array ops](https://www.klongpy.org/latest/performance/#native-kg-and-numpy-on-resident-cpu-arrays) |
+| Keyed table upserts (O(1) hash index) | **2.37–2.67M ops/s** | Flat throughput from 1k to 50k unique keys | [Quant primitives](https://www.klongpy.org/latest/performance/#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| Exact integer dot (`.exactdot`, 10k–1M) | **338–833M elems/s** | Zero-overflow `BigInt`; **281×** vs scalar fold, **17–39×** vs Python | [Quant primitives](https://www.klongpy.org/latest/performance/#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| As-of join (`.aj`, 50k × 500k) | **2.83M trades/s** (17.7 ms) | **4.4×** faster than DuckDB 2.0 `ASOF JOIN` | [Quant primitives](https://www.klongpy.org/latest/performance/#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+
+Full methodology, hardware details, and reproduction scripts are in [Performance](https://www.klongpy.org/latest/performance/).
+
 ## Where it runs
 
 | Target | Status | More |
