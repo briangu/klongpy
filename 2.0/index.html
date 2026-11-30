@@ -309,6 +309,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Targets and status">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#performance-at-a-glance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Performance at a glance
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2138,6 +2155,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Targets and status">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#performance-at-a-glance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Performance at a glance
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2246,6 +2280,55 @@
 <p>The row count comes from file metadata. The sum reads only <code>qty</code> and caches it for the next calculation. Try it in a desktop <code>kg</code> or <code>kgpy</code> built from <code>main</code>. <a href="fast_columnar_database/#open-a-read-only-parquet-table">Create a sample tape and calculate VWAP by symbol</a></p>
 <h2 id="targets-and-status">Targets and status<a class="headerlink" href="#targets-and-status" title="Permanent link">&para;</a></h2>
 <p>The ticker plant with its journal implemented in Klong sustained <strong>2,097,152 offered trades/s</strong> on two AMD EPYC hosts connected by 100 GbE. Each batch synced to local NVMe and reached two subscribers before the publisher received its reply. Both one-minute runs verified 125,829,120 archived trades and met the 50 ms target for at least 99% of scheduled live and historical quotes. <a href="performance/#klong-journal-on-100-gbe">Journal measurements</a> · <a href="performance/#fpga-analytics-on-committed-trades">FPGA analytics on committed trades</a></p>
+<h3 id="performance-at-a-glance">Performance at a glance<a class="headerlink" href="#performance-at-a-glance" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Workload</th>
+<th style="text-align: right;">Result</th>
+<th>Context</th>
+<th>More</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Durable ticker plant (Klong WAL + 2 subs)</td>
+<td style="text-align: right;"><strong>2.10M trades/s</strong></td>
+<td>100 GbE, NVMe <code>fdatasync</code>, 99% quotes &lt; 50 ms</td>
+<td><a href="performance/#klong-journal-on-100-gbe">Ticker plant</a></td>
+</tr>
+<tr>
+<td>Whole-tape VWAP (2.8M resident trades)</td>
+<td style="text-align: right;"><strong>1.095 ms</strong></td>
+<td>Grouped 32-symbol VWAP: 9.50–26.88 ms (M2 Ultra)</td>
+<td><a href="performance/#notional-and-vwap-by-symbol">Analytics</a></td>
+</tr>
+<tr>
+<td>Resident arrays (<code>kg</code> vs NumPy 2.5.5, 1M)</td>
+<td style="text-align: right;"><strong>57×</strong> argsort, <strong>5.4×</strong> cumsum</td>
+<td>Float64 matrix column/row sums 1.6×–2.3× faster; 4T dot <strong>219 GB/s</strong></td>
+<td><a href="performance/#native-kg-and-numpy-on-resident-cpu-arrays">Array ops</a></td>
+</tr>
+<tr>
+<td>Keyed table upserts (O(1) hash index)</td>
+<td style="text-align: right;"><strong>2.37–2.67M ops/s</strong></td>
+<td>Flat throughput from 1k to 50k unique keys</td>
+<td><a href="performance/#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join">Quant primitives</a></td>
+</tr>
+<tr>
+<td>Exact integer dot (<code>.exactdot</code>, 10k–1M)</td>
+<td style="text-align: right;"><strong>338–833M elems/s</strong></td>
+<td>Zero-overflow <code>BigInt</code>; <strong>281×</strong> vs scalar fold, <strong>17–39×</strong> vs Python</td>
+<td><a href="performance/#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join">Quant primitives</a></td>
+</tr>
+<tr>
+<td>As-of join (<code>.aj</code>, 50k × 500k)</td>
+<td style="text-align: right;"><strong>2.83M trades/s</strong> (17.7 ms)</td>
+<td><strong>4.4×</strong> faster than DuckDB 2.0 <code>ASOF JOIN</code></td>
+<td><a href="performance/#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join">Quant primitives</a></td>
+</tr>
+</tbody>
+</table>
 <table>
 <thead>
 <tr>
