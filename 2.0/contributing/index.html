@@ -1052,6 +1052,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../correctness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../correctness-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../system-functions/" class="md-nav__link">
         
   
@@ -2914,7 +2970,7 @@
 </code></pre></div>
 <p><code>mike deploy</code> only writes to the named branch; it does not change your working tree.</p>
 <h2 id="what-ci-runs">What CI runs<a class="headerlink" href="#what-ci-runs" title="Permanent link">&para;</a></h2>
-<p>Two workflows in <code>.github/workflows/</code>.</p>
+<p>The test, correctness and publishing workflows live under <code>.github/workflows/</code>.</p>
 <p><code>unittests.yml</code> runs on a push to <code>main</code>, on every pull request and by hand:</p>
 <table>
 <thead>
@@ -2944,7 +3000,7 @@
 </table>
 <p>Because <code>tests/test_docs_examples.py</code> is part of <code>tests/</code>, these jobs also run the documentation checker on every page; blocks that need a package that is not installed are skipped.</p>
 <p><code>gh-pages.yml</code> publishes the docs, as described above, on a push to <code>main</code> and by hand.</p>
-<p>CI does not build the Rust workspace, does not run <code>cargo test</code>, does not run <code>conformance/run.py</code> against the native binary or the console, and does not build the firmware. The native test files in <code>tests/</code> skip there because the binary is not built. CI does not run the PeachQ tests or any test on macOS or MPS.</p>
+<p><code>correctness.yml</code> builds the checkout's release CLI, runs native conformance and exact-arithmetic comparisons, checks the 32- and 64-bit arithmetic profiles, and exercises journal recovery. Separate jobs audit Lean theorems and run the Kani checks for exact arithmetic, seeded traversal, indexing, bounded floating reduction and the binary journal codec. Board firmware, physical board tests and macOS/MPS qualification use their own release procedures. <a href="../correctness-coverage/#proof-coverage">Correctness coverage</a></p>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../conformance/">Conformance suite</a></li>

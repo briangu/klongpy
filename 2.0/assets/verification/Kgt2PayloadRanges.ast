@@ -1,0 +1,5 @@
+(def (sym maxRows) (num 8388604))
+(def (sym left) (d "-" (call (sym file) (qsym size)) (call (sym file) (qsym pos))))
+(cond (d "<" (sym left) (d "*" (num 32) (sym n))) (cond (sym legacy) (call (sym bad) (str "incomplete legacy journal record with unchecked length")) (sym torn)) (call (fn 0 (def (sym cols) (d ":^" (elist (num 4) (sym n)) (call (sym readPayload) (sym file) (d "*" (num 4) (sym n))))) (cond (d "~" (sym checksum) (call (sym .crc32) (num 8) (sym cols))) (elist (str "batch") (sym end) (d "," (m "," (sym first)) (sym cols))) (call (sym bad) (str "damaged journal record"))))))
+(def (sym values) (call (sym file) (elist (qsym read) (num 8) (sym n))))
+(call (sym require) (d "~" (m "#" (sym values)) (sym n)) (str "journal shortened during read"))

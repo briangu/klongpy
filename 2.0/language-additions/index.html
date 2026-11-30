@@ -1347,6 +1347,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../correctness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../correctness-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../system-functions/" class="md-nav__link">
         
   
@@ -2700,7 +2756,7 @@
 <p>With four inputs and classic Klong, pass a list and take it apart with a head <a href="#in-a-function">destructuring</a>: <code>g::{[a b c d]::x;(a*b)+c*d}</code> called as <code>g([1 2 3 4])</code>.</p>
 <h3 id="rules">Rules<a class="headerlink" href="#rules" title="Permanent link">&para;</a></h3>
 <p>The parameter names are local to the function. They shadow a global of the same name and leave it alone, and they need no locals list at strict level 1 or 2. The body may still start with a locals list, or with a head destructuring.</p>
-<p>A classic function (one written without named parameters) that is called from the body sees the parameters and locals, before the globals. A function with named parameters does not: it reads its own parameters and locals, then the globals, and never its caller's names. The tutorial shows it in <a href="../tutorial/#dynamic-scoping">Dynamic scoping</a>, and why to pass arguments instead.</p>
+<p>A function with named parameters starts a new lookup scope. It reads its own parameters and locals, then the globals. A classic function called from its body can see those parameters and locals. A classic callback passed to another named function can still read the local names of the function that created it while that invocation is active. See the tutorial on <a href="../tutorial/#dynamic-scoping">dynamic scoping</a>.</p>
 <!-- check-docs: strict 2 -->
 <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>?&gt; a::100
 <a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>100
@@ -2758,12 +2814,12 @@
 <a id="__codelineno-14-13" name="__codelineno-14-13" href="#__codelineno-14-13"></a>?&gt; g'[1 2]
 <a id="__codelineno-14-14" name="__codelineno-14-14" href="#__codelineno-14-14"></a>error: g takes 4 arguments, got 1
 </code></pre></div>
-<p>More arguments than parameters is an arity error at every strict level, since no classic program can depend on it. Fewer written arguments is a projection, and <code>f@list</code> with too few members is an arity error:</p>
+<p>More arguments than parameters raise an arity error at every strict level. A call with fewer arguments returns a projection, including when <code>f@list</code> supplies the arguments.</p>
 <!-- check-docs: continue -->
 <div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>?&gt; g(1;2;3;4;5)
 <a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>error: g takes 4 arguments, got 5
-<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>?&gt; g@[1 2]
-<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a>error: the function takes 4 arguments, got 2
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>?&gt; (g@[1 2])@[3 4]
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a>14
 </code></pre></div>
 <h3 id="from-python">From Python<a class="headerlink" href="#from-python" title="Permanent link">&para;</a></h3>
 <p><code>klong['f']</code> is a Python callable. Arguments are positional or keyword, by parameter name. For a function written with <code>x</code>, <code>y</code> and <code>z</code> the keywords are <code>x</code>, <code>y</code> and <code>z</code>. Python callers do not get projections: too few, too many, an unknown keyword or a parameter given twice raises <code>KlongArityError</code>.</p>

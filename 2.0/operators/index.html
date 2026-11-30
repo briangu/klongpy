@@ -1556,6 +1556,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../correctness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../correctness-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../system-functions/" class="md-nav__link">
         
   
@@ -3691,13 +3747,15 @@ and <a href="https://github.com/briangu/klongpy/discussions/82">discussion #82</
 <a id="__codelineno-23-9" name="__codelineno-23-9" href="#__codelineno-23-9"></a>?&gt; 9223372036854775808&lt;9223372036854775809
 <a id="__codelineno-23-10" name="__codelineno-23-10" href="#__codelineno-23-10"></a>1
 </code></pre></div>
-<p><code>^</code> of two integer scalars with a non-negative exponent is exact (<code>10^400</code> has all its digits) unless the result would need more than a million bits, which is an error. A negative or fractional exponent gives a float, and an error where the result does not fit a float. <code>!</code> is an error for an operand that does not fit 64 bits. Floats are doubles.</p>
+<p><code>^</code> of two integer scalars with a non-negative exponent is exact (<code>10^400</code> has all its digits) unless the result would need more than a million bits, which is an error. A scalar power evaluated in real arithmetic returns a machine integer when the result is finite, whole and fits the integer width. A wider finite result stays real. A real overflow raises a range error. Integer bases 1 and −1 preserve exact parity even with a promoted exponent. For two integers, <code>:%</code> computes the quotient truncated toward zero and <code>!</code> computes the signed remainder, including with promoted integers. Floats are doubles.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a>?&gt; 2^64
 <a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>18446744073709551616
 <a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a>?&gt; 10^100000000
 <a id="__codelineno-24-4" name="__codelineno-24-4" href="#__codelineno-24-4"></a>error: cannot apply ^ (Power) to integer and integer
 <a id="__codelineno-24-5" name="__codelineno-24-5" href="#__codelineno-24-5"></a>?&gt; 9223372036854775808!2
-<a id="__codelineno-24-6" name="__codelineno-24-6" href="#__codelineno-24-6"></a>error: cannot apply ! (Remainder) to integer and integer
+<a id="__codelineno-24-6" name="__codelineno-24-6" href="#__codelineno-24-6"></a>0
+<a id="__codelineno-24-7" name="__codelineno-24-7" href="#__codelineno-24-7"></a>?&gt; ((2^64)+3):%1
+<a id="__codelineno-24-8" name="__codelineno-24-8" href="#__codelineno-24-8"></a>18446744073709551619
 </code></pre></div>
 <h3 id="take-of-an-atom">Take of an atom<a class="headerlink" href="#take-of-an-atom" title="Permanent link">&para;</a></h3>
 <p><code>n#x</code> with a number or a symbol <code>x</code> repeats it. The result is a list of <code>n</code> copies, and <code>0#7</code> is empty.</p>
@@ -3791,7 +3849,7 @@ and <a href="https://github.com/briangu/klongpy/discussions/82">discussion #82</
 <a id="__codelineno-31-11" name="__codelineno-31-11" href="#__codelineno-31-11"></a>?&gt; p(10)
 <a id="__codelineno-31-12" name="__codelineno-31-12" href="#__codelineno-31-12"></a>15
 </code></pre></div>
-<p>Three cases are not projections. A function whose whole body is a projection, <code>g::{add(1;)}</code>, passes its call on, so <code>g(5)</code> is <code>add(1;5)</code>. A call through <code>.f</code> is never short: <code>.f(1)</code> in a function of two arguments runs it with <code>y</code> as the caller left it. A function with named parameters applied to too few values by <code>@</code> or an adverb is an arity error, as is a call from Python with too few arguments.</p>
+<p>A function whose whole body is a projection, <code>g::{add(1;)}</code>, passes its call on, so <code>g(5)</code> is <code>add(1;5)</code>. A short call through <code>.f</code> runs with the existing arguments for omitted positions. For example, <code>.f(1)</code> in a two-argument function uses the current <code>y</code>. Applying a named function with <code>@</code> can produce a projection, while an adverb or a Python call with too few arguments raises an arity error.</p>
 <h3 id="classic-modules">Classic modules<a class="headerlink" href="#classic-modules" title="Permanent link">&para;</a></h3>
 <p><code>.module(:name)</code> opens a classic module and <code>.module(0)</code> closes it. A name assigned between the two belongs to the module, and every use of that name inside the module refers to the module's own variable. This matches Klong, whose test suite KlongPy runs. New programs use <a href="../language-additions/#modules">modules</a> (<code>export</code>, <code>.l</code> and <code>a.b</code>) instead, which hide the names a file does not offer.</p>
 <p>The names are not hidden. After the module is closed, a module name is still reachable by its plain name, as long as the program has no variable of its own with that name:</p>
@@ -3802,7 +3860,7 @@ and <a href="https://github.com/briangu/klongpy/discussions/82">discussion #82</
 <a id="__codelineno-32-5" name="__codelineno-32-5" href="#__codelineno-32-5"></a>?&gt; unit
 <a id="__codelineno-32-6" name="__codelineno-32-6" href="#__codelineno-32-6"></a>10
 </code></pre></div>
-<p>Assigning the name outside the module makes a separate global variable. The module's functions keep using the module's own, so they cannot be broken by a program that happens to use the same name:</p>
+<p>A top-level assignment outside the module makes a separate global variable. Assignment inside a function updates the same binding that a read would use. Functions defined in the module keep using the module's own binding.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a>?&gt; .module(:geo);unit::10;scale(n)::{n*unit};.module(0)
 <a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a>None
 <a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a>?&gt; unit::2

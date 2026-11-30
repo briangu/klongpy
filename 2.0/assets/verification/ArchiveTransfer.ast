@@ -1,0 +1,3 @@
+(def (sym requireArchiveStorage) (fn 0 (params) (cond (d "=" (num 6) (call (sym history) (str "SELECT count(*) FROM pragma_table_info('trades') WHERE lower(name) IN ('dayno','seq','ts','sym','px','qty') AND type='BIGINT'"))) (num 1) (call (sym .err) (str "type") (str "archive requires BIGINT destination columns")))))
+(str "INSERT INTO trades (dayno,seq,ts,sym,px,qty) SELECT ")
+(str ",archive_integer(seq),archive_integer(ts),archive_integer(sym),archive_integer(px),archive_integer(qty) FROM ")

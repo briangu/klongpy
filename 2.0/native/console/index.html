@@ -1054,6 +1054,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../../correctness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../correctness-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../system-functions/" class="md-nav__link">
         
   
@@ -2417,6 +2473,7 @@
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span>-p<span class="w"> </span>klong-sim<span class="w"> </span>--features<span class="w"> </span>klong-console/diag,klong-core/wide-args
 </code></pre></div>
 <p>The transcripts normalize the installed version to <code>VERSION</code>. <a href="../building/">Building and Running</a></p>
+<p>On builds without <code>wide-args</code>, variable-arity system functions have a three-argument call limit. The runtime reports an arity error when a call supplies more. Pass multiple formatting values in a single list to <code>.fmt</code> or <code>.pf</code>, as in <code>.fmt("{} {} {}";[1 2 3])</code>.</p>
 <h2 id="the-console">The console<a class="headerlink" href="#the-console" title="Permanent link">&para;</a></h2>
 <p>A board with the console prints a banner when it starts and then a prompt:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>Klong 0.0.1 (esp32p4, int64 float64)
@@ -2849,9 +2906,9 @@
 <p>Without <code>--port</code> it starts simulated boards, one per job, and talks to each through its pseudo-terminal with <code>kgupload.py</code>, exactly as it talks to a serial port. With <code>--port</code> it uses that one board. Options after <code>--</code> go to <code>klong-sim</code>.</p>
 <!-- check-docs: requires-file native/target/release/klong-sim; path native/target/release; link native conformance -->
 <div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="gp">$ </span>python<span class="w"> </span>native/scripts/console_conformance.py<span class="w"> </span><span class="p">|</span><span class="w"> </span>tail<span class="w"> </span>-1<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-c1-40
-<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="go">total                         1720  1720</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="go">total                         1766  1766</span>
 </code></pre></div>
-<p>That passed 1720 of 1720 on 2026-11-27 in 3.3 seconds with 8 simulated boards. To make the simulation as small as a board, add <code>-- --stack-budget 64K --heap-limit 1M --crlf</code>; the simulated runs of the project gave 1265 of 1266 (the suite of 2026-11-16; see <a href="../../conformance/#why-the-counts-differ">why the counts differ</a>) with a 64 KiB stack and 1264 with 32 KiB, because the missing cases recurse deeply and end with a <code>range</code> error. The same script ran against a real board, an ESP32-P4: 1266 of 1266 over the serial port in 1877 seconds, see the <a href="../esp32-p4/">ESP32-P4</a> page.</p>
+<p>The simulated console passed all 1,736 selected cases on 2026-11-29. The int32/float32 simulator passed all 1,540 selected cases. To make the simulation as small as a board, add <code>-- --stack-budget 64K --heap-limit 1M --crlf</code>; the simulated runs of the project gave 1265 of 1266 (the suite of 2026-11-16; see <a href="../../conformance/#why-the-counts-differ">why the counts differ</a>) with a 64 KiB stack and 1264 with 32 KiB, because the missing cases recurse deeply and end with a <code>range</code> error. The same script ran against a real board, an ESP32-P4: 1266 of 1266 over the serial port in 1877 seconds, see the <a href="../esp32-p4/">ESP32-P4</a> page.</p>
 <p>The runner needs a <code>System::reset</code> that really resets, because without it all cases share one interpreter and some fail. It needs a banner within <code>--timeout</code>, and a <code>max_run</code> of at least the largest case (under 4 KiB). The <code>sysio</code> cases write files, and on a board without storage you leave them out with <code>--tags</code>. <code>--narrow</code> selects the cases of a build with <code>int32,float32</code>.</p>
 
 

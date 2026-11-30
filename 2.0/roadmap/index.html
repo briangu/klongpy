@@ -1054,6 +1054,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../correctness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../correctness-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../system-functions/" class="md-nav__link">
         
   
@@ -1975,6 +2031,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#implementing-the-correctness-specification" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Implementing the correctness specification
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Implementing the correctness specification">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#implemented-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Implemented checks
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#subsequent-milestones" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Subsequent milestones
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#planned" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2167,6 +2262,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#implementing-the-correctness-specification" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Implementing the correctness specification
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Implementing the correctness specification">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#implemented-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Implemented checks
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#subsequent-milestones" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Subsequent milestones
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#planned" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2241,12 +2375,78 @@
 <ul>
 <li>IPC has been tested against PeachQ, not against kdb+. The tests that use PeachQ are opt-in (see <a href="../contributing/#tests-that-skip-without-a-tool">Contributing</a>).</li>
 </ul>
+<h2 id="implementing-the-correctness-specification">Implementing the correctness specification<a class="headerlink" href="#implementing-the-correctness-specification" title="Permanent link">&para;</a></h2>
+<p>The first implementation pass follows a calculation someone could book. Multiply integer prices by signed quantities and add the products without losing a unit. The Lean model specifies success and errors. The Rust verifier and the executable comparisons cover different parts of that calculation. <a href="../correctness-coverage/#proof-coverage">Correctness coverage</a></p>
+<p>The completion goal is an implementation proof for each behavior claimed on each named profile. Start with a strict native program that totals signed price and quantity pairs, including its first failing row. Extend the proof to the language and numeric primitives, optimized execution paths, host effects and journal recovery. For each claim record the admitted inputs, build, observable outcome, checked implementation and external assumptions. A proposed payment ledger needs an application contract before it can acquire an implementation claim. <a href="../correctness/#remaining-proof-obligations">Open obligations and financial boundary</a></p>
+<h3 id="implemented-checks">Implemented checks<a class="headerlink" href="#implemented-checks" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Reproducible CI</td>
+<td>The correctness workflow builds the checkout CLI, runs native conformance, exercises both desktop hosts and both integer widths, and checks the Lean sources and their axioms. <a href="https://github.com/briangu/klongpy/blob/main/.github/workflows/correctness.yml">Workflow</a></td>
+</tr>
+<tr>
+<td>Exact arithmetic</td>
+<td>Lean proves the scalar contract and that the widened reference fits. Kani checks machine addition, subtraction and multiplication against that reference and verifies the machine division branch against signed quotient and remainder. Runtime tests check both outcomes of overflow and the bigint result after cancellation. <a href="../correctness-coverage/#exact-arithmetic-in-rust">Arithmetic proof boundary</a></td>
+</tr>
+<tr>
+<td>Ordered notional</td>
+<td>The strict parser and Lean check one syntax snapshot. Lean proves success or first overflow for all finite modeled inputs. Kani checks traversal in the real seeded loop with a symbolic callback. Native evaluator refinement remains open. <a href="../correctness/#proving-the-fixed-width-notional-fold-end-to-end">Ordered fold obligation</a></td>
+</tr>
+<tr>
+<td>Conformance</td>
+<td>Both desktop commands satisfy the seven formerly pending primitive and library cases, including character identity and half-toward-zero rounding. <a href="../correctness-coverage/#reconciled-language-and-library-cases">Reconciled cases</a></td>
+</tr>
+<tr>
+<td>Journal</td>
+<td>Lean checks ordered-prefix preservation across lost replies, crash and rollover. Kani checks journal field encoding and decoding at bounded lengths. Lean proves the stored sequence interval is complete under the archive’s distinct-count and bounds checks. On the native journal, process-exit tests compare the sequence and payload after restart at the sync, historical commit and checkpoint boundaries. A premature acknowledgment fails the same recovery check. <a href="../correctness/#durable-tickerplant-contract">Durable tickerplant contract</a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="subsequent-milestones">Subsequent milestones<a class="headerlink" href="#subsequent-milestones" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Milestone</th>
+<th>Work and acceptance criterion</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Language evaluation and collections</td>
+<td>Map each rule to a capability-tagged conformance case or a named open discrepancy. Add strict-level, projection and effect-order cases, including a skipped branch that would raise. Compare packed and general representations for shape, value, group order, repeated indices and errors. A deliberately reordered effect or a dropped duplicate index must fail the relevant test.</td>
+</tr>
+<tr>
+<td>Optimized reductions</td>
+<td>Use materialized products followed by the native packed sum as the float-dot reference. Exercise serial and threaded paths on both sides of each dispatch boundary, with cancellation and signed zero. Compare result bits for the stated finite-input domain, including the sign of zero. Specify behavior for nonfinite inputs separately. Qualify each CPU, board or FPGA path for its declared widths before extending the equivalence claim to it. <a href="../correctness/#arrays-collections-and-reductions">Reduction contract</a></td>
+</tr>
+<tr>
+<td>Runtime and host boundaries</td>
+<td>Inject allocation failure during construction, then evaluate another expression in the same interpreter. Exercise timer and IPC callback ordering, SQL NULL and decimal conversion, and Parquet column alignment through aliases. Compare the resulting state, type and effects as well as the value or error kind. Track native allocation and foreign-interface safety obligations by the code paths exercised. <a href="../correctness/#runtime-boundaries">Runtime boundaries</a></td>
+</tr>
+<tr>
+<td>Journal implementation refinement</td>
+<td>Relate the parser for physical WAL frames, filesystem sync and historical database commit to their abstract transitions, including the recovery decision for a malformed closing journal. <a href="../assets/verification/Recovery.lean">Recovery model</a></td>
+</tr>
+<tr>
+<td>Monetary postings</td>
+<td>This is a separate application decision. Before implementation, agree on transaction identity, authorization, currency units and rounding with the intended ledger owner. Acceptance requires balanced postings per currency, unchanged balances after rejection, one posting for a retried identity, and independent reconciliation after restart. <a href="../correctness/#financial-postings-as-a-proposed-application-contract">Proposed posting contract</a></td>
+</tr>
+</tbody>
+</table>
+<p>For each milestone, keep the contract, target profile, assumptions, reproducible check and remaining gaps together. When a counterexample appears, reduce it to a Klong regression program, reproduce it on the current binary, then fix the runtime and rerun the same program. A release claim should state whether its evidence is a regression test, a bounded model check, a theorem about a model, or a proof about the implementation.</p>
 <h2 id="planned">Planned<a class="headerlink" href="#planned" title="Permanent link">&para;</a></h2>
 <p>None of the following exists.</p>
 <ul>
 <li><strong>A WebAssembly build of the emitted C.</strong> The C emitter produces freestanding C99; compiling that to WebAssembly is not built. The WebAssembly import module name of an extern is reserved for it (see <a href="../embedded/">Compiling Klong to C</a>).</li>
 <li><strong>Testing against real kdb+.</strong> The IPC code would be run against a kdb+ server and client, which has not been done.</li>
-<li><strong>CI for the Rust tiers.</strong> The GitHub workflows run the Python tests, a linter and the docs build. They do not run the Rust workspace tests or <code>conformance/run.py</code> against the <code>kg</code> binary. See <a href="../contributing/#what-ci-runs">Contributing</a>.</li>
+<li><strong>Broader native CI.</strong> The correctness workflow exercises the desktop CLI and the runtime arithmetic crate. The full Rust workspace, firmware builds and physical boards have separate qualification procedures. <a href="../contributing/#what-ci-runs">Contributing</a></li>
 </ul>
 
 

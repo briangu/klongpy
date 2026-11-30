@@ -1054,6 +1054,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../correctness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../correctness-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../system-functions/" class="md-nav__link">
         
   
@@ -2778,7 +2834,7 @@
 <tr>
 <td>Float width</td>
 <td>doubles</td>
-<td><code>kg_float</code>: <code>float</code> by default. The tests compare a float32 result bit for bit when every operation is exact, and to 1e-5 otherwise. <code>--float64</code> is bit for bit except <code>^</code> (1e-15)</td>
+<td><code>kg_float</code> is <code>float</code> by default. The tests compare a float32 result bit for bit when every operation is exact and to 1e-5 otherwise. At <code>--float64</code>, operations with the same order and IEEE rules can be compared bit for bit, with a tolerance of 1e-15 for <code>^</code>.</td>
 </tr>
 <tr>
 <td><code>x%0</code></td>
@@ -2796,19 +2852,19 @@
 <td><code>kg_trap(KG_TRAP_BOUNDS, line)</code>; negative indices count from the end as in KlongPy; undefined behaviour with <code>KG_BOUNDS=0</code>; a constant index out of range is a compile error</td>
 </tr>
 <tr>
-<td><code>_x</code> beyond the range of <code>kg_int</code>, or of nan</td>
-<td>saturates to the int64 range</td>
-<td>saturates to the range of <code>kg_int</code>; nan gives 0</td>
+<td>Floor of an out-of-range real</td>
+<td>the bigint desktop returns the exact floor of a finite real and raises a range error for a nonfinite real</td>
+<td>clamps to the bounds of <code>kg_int</code>, with zero for NaN</td>
 </tr>
 <tr>
-<td><code>x~y</code> of one nan with itself</td>
-<td>1</td>
-<td>0</td>
+<td>Float <code>&amp;</code> or <code>\|</code> with NaN or tied signed zeros</td>
+<td>keeps the left operand for an unordered or tied comparison</td>
+<td>propagates either NaN and orders negative zero below positive zero</td>
 </tr>
 <tr>
 <td><code>+/</code> of floats</td>
-<td>numpy adds pairwise from eight items and answers <code>+0.0</code> for a sum of negative zeros</td>
-<td>adds left to right from the first item. <code>{x+y}/a</code> and <code>+\a</code> agree in both</td>
+<td>adds the first item to a separate reduction of the packed tail</td>
+<td>adds left to right from the first item by default. <code>{x+y}/a</code> and <code>+\a</code> agree in both at matching widths.</td>
 </tr>
 <tr>
 <td><code>n{f}:*x</code> with a negative <code>n</code></td>
@@ -2821,9 +2877,9 @@
 <td>about 1e-6 relative (float), 1e-13 (double)</td>
 </tr>
 <tr>
-<td>Comparison <code>~</code> of two scalars</td>
-<td>tolerant (relative 1e-5, absolute 1e-8); exact for two arrays</td>
-<td>the same</td>
+<td>Comparison <code>~</code></td>
+<td>exact for two integer scalars or equal-shaped arrays, tolerant for real scalars (relative 1e-5, absolute 1e-8). NaN never matches.</td>
+<td>the same rules at the configured widths</td>
 </tr>
 <tr>
 <td><code>^</code> result type</td>
@@ -2874,7 +2930,7 @@
 <a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>?&gt; 1.0%0.0
 <a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>:undefined
 <a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>?&gt; _1e30
-<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>9223372036854775807
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>1000000000000000019884624838656
 <a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>?&gt; n::-3
 <a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a>-3
 <a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a>?&gt; n{x+1}:*0

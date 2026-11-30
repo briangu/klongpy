@@ -1,0 +1,3255 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://www.klongpy.org/2.0/correctness-coverage/">
+      
+      
+        <link rel="prev" href="../correctness/">
+      
+      
+        <link rel="next" href="../system-functions/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Correctness coverage and test oracles - KlongPy</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#correctness-coverage-and-test-oracles" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="KlongPy" class="md-header__button md-logo" aria-label="KlongPy" data-md-component="logo">
+      
+  <img src="../assets/images/klongpy_logo.jpg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            KlongPy
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Correctness coverage and test oracles
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/briangu/klongpy" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    briangu/klongpy
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="KlongPy" class="md-nav__button md-logo" aria-label="KlongPy" data-md-component="logo">
+      
+  <img src="../assets/images/klongpy_logo.jpg" alt="logo">
+
+    </a>
+    KlongPy
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/briangu/klongpy" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    briangu/klongpy
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Learn
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Learn
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Start Here
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../what-runs-where/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What Runs Where
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../repl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The kgpy command and the REPL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tutorial/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tutorial
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../examples/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What's New
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    What's New
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../whats-new-v2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What's New in v2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../migrating-to-v2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migrating to v2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../release-notes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release Notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../from-numpy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Klong for NumPy users
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../from-kdb/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Klong for q users
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../python_integration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python Integration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../torch_backend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    PyTorch Backend and Autograd
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Language
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operator Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../language-additions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Language Additions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../strict/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Strict mode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lint/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Lint: kgpy lint
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../errors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Errors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../differences/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Differences from Klong
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../correctness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#observing-a-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Observing a result
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#primitive-inventory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Primitive inventory
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#adverbs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Adverbs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#language-forms-and-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Language forms and values
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#system-interfaces-and-effects" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        System interfaces and effects
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#bundled-mathematical-library" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Bundled mathematical library
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cross-cutting-proof-obligations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cross-cutting proof obligations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#proof-coverage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Proof coverage
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Proof coverage">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#deferred-evaluator-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deferred evaluator failures
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#exact-arithmetic-in-rust" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exact arithmetic in Rust
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#native-indexing-and-reductions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native indexing and reductions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ipc-integer-encoding-and-decoding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        IPC integer encoding and decoding
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ipc-response-matching" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        IPC response matching
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#crash-histories-and-live-restart-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Crash histories and live restart tests
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reconciled-language-and-library-cases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reconciled language and library cases
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../system-functions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    System Functions and Variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../conformance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Conformance suite
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data & Systems
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Data & Systems
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fast_columnar_database/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parquet, columnar tables and SQL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ipc_capabilities/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inter-Process Communication (IPC) Capabilities
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../timer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Timer
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../web_server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Web Server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../websockets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    WebSockets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../table_and_key_value_stores/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Table and Key-Value Stores
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Native Runtime
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Native Runtime
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../native/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Native Runtime
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../native/building/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Building and Running
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../native/console/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Serial Console and Upload
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../native/porting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Porting to a Board
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../native/esp32-p4/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ESP32-P4
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../native/pico-bench/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Two Raspberry Pi Picos calling each other
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../native/ipc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    IPC and Timers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../native/management-node/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Management Node
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9" >
+        
+          
+          <label class="md-nav__link" for="__nav_9" id="__nav_9_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Static Klong: C and FPGA
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Static Klong: C and FPGA
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../embedded/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compiling Klong to C
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../static-profile/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The static profile
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../hardware/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Klong functions as FPGA hardware
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_10" >
+        
+          
+          <label class="md-nav__link" for="__nav_10" id="__nav_10_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design-principles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design Principles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Roadmap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../compiler-roadmap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compiler Notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#observing-a-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Observing a result
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#primitive-inventory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Primitive inventory
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#adverbs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Adverbs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#language-forms-and-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Language forms and values
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#system-interfaces-and-effects" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        System interfaces and effects
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#bundled-mathematical-library" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Bundled mathematical library
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cross-cutting-proof-obligations" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cross-cutting proof obligations
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#proof-coverage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Proof coverage
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Proof coverage">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#deferred-evaluator-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Deferred evaluator failures
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#exact-arithmetic-in-rust" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exact arithmetic in Rust
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#native-indexing-and-reductions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Native indexing and reductions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ipc-integer-encoding-and-decoding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        IPC integer encoding and decoding
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#ipc-response-matching" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        IPC response matching
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#crash-histories-and-live-restart-tests" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Crash histories and live restart tests
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reconciled-language-and-library-cases" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reconciled language and library cases
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="correctness-coverage-and-test-oracles">Correctness coverage and test oracles<a class="headerlink" href="#correctness-coverage-and-test-oracles" title="Permanent link">&para;</a></h1>
+<p>This inventory defines a result or observation against which to judge each part of the v2 language and its runtime. Use it with the <a href="../correctness/">correctness specification</a> for numeric widths, failure assumptions and financial obligations. Every row is a specification obligation. The names in the evidence column identify executable examples of a rule. Only the theorems listed under <a href="#proof-coverage">proof coverage</a> have been checked in Lean.</p>
+<h2 id="observing-a-result">Observing a result<a class="headerlink" href="#observing-a-result" title="Permanent link">&para;</a></h2>
+<p>Write an evaluation as <code>(profile, source, initial state, external events) → (value or error, final state, effects)</code>. The profile includes strict level, integer and real widths, bigint, backend, enabled host features and compilation target. State includes bindings, shared objects, channel positions, random generator and database state where relevant. An effect trace records ordered output, calls, replies and durable writes. For nonterminating programs compare finite prefixes and the response to an enabled interrupt or limit. For events with multiple legal schedules specify which histories are admissible.</p>
+<p>Use the narrowest independent oracle that can distinguish a wrong answer. Compare integer amounts with exact integer equality or exact decimal text, bytes with bytes, shapes with dimensions, and errors with their stable kind. Compare stored state through a fresh reader. A client receipt and a row count omit payload identity. For native floating-point equivalence state the rounding policy and inspect the bits when signed zero or a one-ULP change matters. Finite-difference derivatives need a tolerance tied to dtype and step size.</p>
+<p>On the bigint desktop, Match (<code>~</code>) and equality (<code>=</code>) both distinguish the adjacent integers 18446744073709551616 and 18446744073709551617. For binary64 reals, <code>1.0~1.0000000000000002</code> yields 1 and <code>1.0=1.0000000000000002</code> yields 0. Check the integer type as well as the exact value for a monetary amount. This catches an unintended conversion to a real with approximate Match semantics. <a href="https://github.com/briangu/klongpy/blob/main/conformance/cases/32-bigint.cases">Bigint conformance cases</a></p>
+<h2 id="primitive-inventory">Primitive inventory<a class="headerlink" href="#primitive-inventory" title="Permanent link">&para;</a></h2>
+<p>The two operation columns give separate obligations for a glyph's monadic and dyadic uses. An empty valence is shown as “—”. The common rules for atomic pairing, widening, overflow, zero divisors and error kinds apply to each relevant row. A case name is searchable in the <a href="https://github.com/briangu/klongpy/tree/main/conformance/cases">conformance corpus</a>. Provider-only operations use either an analytic function or a capability-error case as their oracle.</p>
+<table>
+<thead>
+<tr>
+<th>Glyph</th>
+<th>Monad</th>
+<th>Dyad</th>
+<th>Example or oracle</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>+</code></td>
+<td>Transpose rectangular rows into columns, keeping coordinates.</td>
+<td>Add corresponding numbers. Character shifts also obey the text domain.</td>
+<td><code>monads.transpose-matrix</code>, <code>arith.plus-vector-matrix-rows</code>, <code>strings.char-plus-int</code></td>
+</tr>
+<tr>
+<td><code>-</code></td>
+<td>Negate with machine-width wrap or the applicable real/bigint semantics.</td>
+<td>Subtract right from left, preserving operand order.</td>
+<td><code>monads.neg-int</code>, <code>arith.minus-scalar-list</code></td>
+</tr>
+<tr>
+<td><code>*</code></td>
+<td>First element, including its type. An atom yields itself and an empty list yields itself.</td>
+<td>Multiply corresponding numbers.</td>
+<td><code>monads.first-empty-list</code>, <code>bigint.two-small-mul-wrap</code>, <code>strings.first-of-string-is-a-char</code></td>
+</tr>
+<tr>
+<td><code>%</code></td>
+<td>Reciprocal with zero yielding undefined in the native numeric profile.</td>
+<td>Real division, including an integral quotient.</td>
+<td><code>monads.recip-int</code>, <code>arith.divide-exact-is-real</code></td>
+</tr>
+<tr>
+<td><code>!</code></td>
+<td>Enumerate positions from zero up to the nonnegative count, exclusive.</td>
+<td>Remainder takes the sign of the dividend when nonzero.</td>
+<td><code>monads.enum-0</code>, <code>arith.rem-sign-of-dividend</code></td>
+</tr>
+<tr>
+<td><code>:%</code></td>
+<td>—</td>
+<td>Truncate the machine-integer quotient toward zero, including negative operands. Check zero, signed minimum and exact truncation when an operand exceeds the machine width.</td>
+<td><code>arith.idiv-neg-truncates</code>, <code>bigint.int-divide</code></td>
+</tr>
+<tr>
+<td><code>^</code></td>
+<td>Return dimensions down the common rectangular prefix.</td>
+<td>Raise base to exponent. Distinguish scalar integer powers, packed integer powers and real-domain inputs.</td>
+<td><code>lists.shape-ragged-depth</code>, <code>bigint.power-list-wraps</code></td>
+</tr>
+<tr>
+<td><code>&amp;</code></td>
+<td>Repeat each source position according to its count.</td>
+<td>Elementwise minimum, equivalent to conjunction on bits.</td>
+<td><code>monads.where-counts</code>, <code>arith.and-bits</code></td>
+</tr>
+<tr>
+<td><code>|</code></td>
+<td>Reverse order along the outer dimension.</td>
+<td>Elementwise maximum, equivalent to disjunction on bits.</td>
+<td><code>monads.reverse-list</code>, <code>arith.or-bits</code></td>
+</tr>
+<tr>
+<td><code>&lt;</code></td>
+<td>Return the permutation that grades upwards. Check original positions for ties.</td>
+<td>Less-than compares operands in their selected domain and returns a bit.</td>
+<td><code>monads.gradeup-ties-stable</code>, <code>arith.less</code></td>
+</tr>
+<tr>
+<td><code>&gt;</code></td>
+<td>Grade down. On the packed integer tie example the result is reversed ascending grade, including tied positions.</td>
+<td>Greater-than returns a bit.</td>
+<td><code>monads.gradedown-ties-stable</code>, <code>arith.more</code></td>
+</tr>
+<tr>
+<td><code>=</code></td>
+<td>Partition positions by first-seen group key, ordered within each group.</td>
+<td>Atomic equality pairs operands, yielding bits.</td>
+<td><code>monads.group-order</code>, <code>bigint.equal-not</code></td>
+</tr>
+<tr>
+<td><code>@</code></td>
+<td>Test atom, including empty list and empty string.</td>
+<td>Index, dictionary lookup or function application according to the left operand. Preserve order and duplicates in gathers.</td>
+<td><code>monads.atom-empty-list</code>, <code>lists.index-first</code>, <code>functions.dictionary-lookup-is-at</code></td>
+</tr>
+<tr>
+<td><code>,</code></td>
+<td>Enlist one value. Enlisting a character forms a string.</td>
+<td>Join in order. Dictionary entry and merge forms have distinct key and alias rules.</td>
+<td><code>monads.enlist-int</code>, <code>lists.join-atoms</code></td>
+</tr>
+<tr>
+<td><code>:#</code></td>
+<td>Convert a supported integer code point to a character.</td>
+<td>Split into segments of the specified positive size or sizes, preserving a short last segment.</td>
+<td><code>monads.char-from-int-list</code>, <code>lists.split-uneven</code></td>
+</tr>
+<tr>
+<td><code>_</code></td>
+<td>Floor a finite real toward negative infinity. The bigint profile can return the exact integer outside machine range. On an already-promoted integer operand the legacy floor contract saturates to the signed machine bound (<code>bigint.floor-saturates</code>).</td>
+<td>Drop from the front or back according to sign. Dropping a dictionary key mutates that dictionary.</td>
+<td><code>monads.floor-neg</code>, <code>lists.drop-some</code></td>
+</tr>
+<tr>
+<td><code>$</code></td>
+<td>Format leaves as text.</td>
+<td>Format to a field, respecting width, direction and real precision. Check literal spaces.</td>
+<td><code>monads.fmt-int</code>, <code>strings.pad-right</code></td>
+</tr>
+<tr>
+<td><code>~</code></td>
+<td>Logical negation under Klong truth rules.</td>
+<td>Whole-value match, including structural shape and the applicable numeric comparison.</td>
+<td><code>monads.not-zero</code>, <code>arith.match-lists</code>, <code>bigint.match-distinguishes-neighbours</code></td>
+</tr>
+<tr>
+<td><code>?</code></td>
+<td>Emit distinct values in encounter order.</td>
+<td>Find all matching positions. Include misses, repeated matches, dictionary lookup and empty substring boundaries.</td>
+<td><code>monads.range-order</code>, <code>lists.find-many</code>, <code>lists.find-empty-in-string</code></td>
+</tr>
+<tr>
+<td><code>#</code></td>
+<td>Outer length for lists and strings, magnitude for numbers, code point for a character, key count for a dictionary and row count for a table.</td>
+<td>Take from the selected end, cycling a nonempty source when necessary.</td>
+<td><code>monads.size-list</code>, <code>lists.take-fewer</code></td>
+</tr>
+<tr>
+<td><code>:_</code></td>
+<td>Test for the undefined value.</td>
+<td>Cut at positions, retaining segment order.</td>
+<td><code>monads.undef-yes</code>, <code>lists.cut-three</code></td>
+</tr>
+<tr>
+<td><code>:=</code></td>
+<td>—</td>
+<td>Amend the specified positions. Check negative indices, numeric promotion, string append and invalid interior positions.</td>
+<td><code>lists.amend-first</code></td>
+</tr>
+<tr>
+<td><code>:-</code></td>
+<td>—</td>
+<td>Replace at a nested path, preserving unaffected siblings.</td>
+<td><code>lists.amend-deep</code>, <code>lists.amend-deep-out-of-range</code></td>
+</tr>
+<tr>
+<td><code>:@</code></td>
+<td>—</td>
+<td>Follow each position in a nested path. Check bounds at each level.</td>
+<td><code>lists.indexdepth-one</code></td>
+</tr>
+<tr>
+<td><code>:$</code></td>
+<td>—</td>
+<td>Convert text according to the left prototype. A failed conversion yields undefined.</td>
+<td><code>strings.form-int</code></td>
+</tr>
+<tr>
+<td><code>:^</code></td>
+<td>—</td>
+<td>Reshape in row-major order. Check cycling, zero extent, inferred extent and an empty source for a nonempty result.</td>
+<td><code>lists.reshape-2x3</code></td>
+</tr>
+<tr>
+<td><code>:+</code></td>
+<td>—</td>
+<td>Rotate by the signed count modulo nonempty length. Positive counts rotate right.</td>
+<td><code>lists.rotate-right</code></td>
+</tr>
+<tr>
+<td><code>::</code></td>
+<td>—</td>
+<td>Bind the evaluated right side under the active scope rules. Check failed destructuring through existing aliases.</td>
+<td><code>functions.assign-arg-x</code>, language forms below</td>
+</tr>
+<tr>
+<td><code>∇</code></td>
+<td>Produce a gradient function on a supporting host.</td>
+<td>Numerically differentiate the right function at the left point.</td>
+<td>Gradient of a sum of squares at a nonsymmetric point</td>
+</tr>
+<tr>
+<td><code>∂</code></td>
+<td>—</td>
+<td>Return the Jacobian with documented output and parameter dimensions, including zero columns for unused parameters.</td>
+<td>Jacobian of a nonsymmetric linear map</td>
+</tr>
+<tr>
+<td><code>:&gt;</code></td>
+<td>—</td>
+<td>Evaluate the provider's gradient at the point for the selected function.</td>
+<td>Analytic polynomial gradient for the selected dtype</td>
+</tr>
+<tr>
+<td><code>˙</code></td>
+<td>Track marker is the identity on its argument.</td>
+<td>—</td>
+<td>Compare value, shape and dtype to the unmarked input</td>
+</tr>
+</tbody>
+</table>
+<p>For gradients run both an available provider and a profile where the operation is unavailable. Check result shape before numeric tolerance, since transposing a square Jacobian can leave its shape unchanged. The nonsymmetric example distinguishes the orientation. <a href="../operators/#gradient-operators">Gradient and Jacobian contracts</a></p>
+<h2 id="adverbs">Adverbs<a class="headerlink" href="#adverbs" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Glyph</th>
+<th>Reference computation and discriminating inputs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>'</code></td>
+<td>Each applies the verb to elements in order. Each-2 zips two sequences to the shorter length. Exercise an empty side, two atoms and unequal lengths. Atomic list dyads require equal lengths.</td>
+</tr>
+<tr>
+<td><code>@'</code></td>
+<td>Feed the monad a pair containing the zero-based index and its element. Repeated values must still receive different indices.</td>
+</tr>
+<tr>
+<td><code>:'</code></td>
+<td>Apply the dyad to adjacent elements, left neighbour first. Exercise empty and singleton input separately. Subtraction exposes reversed arguments.</td>
+</tr>
+<tr>
+<td><code>:\</code></td>
+<td>Each-left holds the left argument fixed and visits the right sequence. Joining distinguishes the positions.</td>
+</tr>
+<tr>
+<td><code>:/</code></td>
+<td>Each-right visits the right sequence and puts its element before the held argument when calling the dyad.</td>
+</tr>
+<tr>
+<td><code>/</code></td>
+<td>Over starts unseeded from the first element or explicitly from a seed. Empty unseeded over gives the empty input for numeric lists. Empty seeded over gives the seed. Compare noncommutative verbs with an explicit sequential fold.</td>
+</tr>
+<tr>
+<td><code>\</code></td>
+<td>Scan retains intermediate accumulators. Seeded scan includes the seed for nonempty input and returns the seed itself for empty input. Check result rank as well as values.</td>
+</tr>
+<tr>
+<td><code>:*</code></td>
+<td>Iterate the step exactly the specified number of times. Zero preserves the input. Reject negative or fractional counts.</td>
+</tr>
+<tr>
+<td><code>\*</code></td>
+<td>Scan-iterate includes the initial state and each step for positive counts. Zero returns the initial state directly.</td>
+</tr>
+<tr>
+<td><code>:~</code></td>
+<td>Converge follows successive states until the convergence predicate holds. In the condition-and-step form, while tests the condition before each step. Check an initially false condition, a fixed point and a nonterminating step under an interruptible profile.</td>
+</tr>
+<tr>
+<td><code>\~</code></td>
+<td>Scan-converge retains visited states excluding the repeated terminal state. Scan-while retains the states satisfying its condition. Exercise an initially false condition and distinguish a singleton list from its atom.</td>
+</tr>
+</tbody>
+</table>
+<p>Use explicit lists of visited states for scan or effectful verbs. Numeric convergence and whole-value match have separate predicates. Include near-equal floats and nonfinite values when defining a provider's convergence domain. <a href="https://github.com/briangu/klongpy/blob/main/conformance/cases/50-adverbs.cases">Adverb cases</a></p>
+<h2 id="language-forms-and-values">Language forms and values<a class="headerlink" href="#language-forms-and-values" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Construct</th>
+<th>Reference observation and boundary</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Lexing, comments, literals and printing</td>
+<td>Compare token boundaries, escapes, Unicode code points, symbol vs string vs character, signed integer width, numeric exponents and diagnostic position. Round-trip only values in the writer/reader's documented common domain. An identical printed glyph can represent a different type.</td>
+</tr>
+<tr>
+<td>Parse tree and evaluation</td>
+<td>Compare the canonical AST for grouping, omitted operands, chained adverbs, projections and infix calls. In an ordinary dyad, record the right operand's effect before the left. In a statement sequence preserve source order. If either evaluation raises, record the effects already observed.</td>
+</tr>
+<tr>
+<td>Names, locals, functions and projections</td>
+<td>Model a binding by its scope and invocation. A callback can read its author’s locals while that invocation is active. A later call that reuses the frame position must not recover those locals. Frame-stamp lifetime, including the exhaustion of the interpreter tick counter, remains an implementation proof obligation. A projection fills holes in order and retains already supplied values and module state. Cover recursion through <code>.f</code>, shadowing, implicit vs named arity, misplaced holes and too many arguments at each strict level.</td>
+</tr>
+<tr>
+<td>Constructors, aliases and destructuring</td>
+<td>A data list holds literal names. An evaluated list or dictionary evaluates its expressions. Change one value through a dictionary alias and inspect the other. For a failed multi-name write or selective import observe every earlier binding and aliased field.</td>
+</tr>
+<tr>
+<td>Conditional and truth</td>
+<td>Compare <code>:[c;a;b]</code> and the expanded form of an else-if chain. Use an error or counter in the unchosen branch. Check zero, empty text, empty list, symbol, dictionary and undefined individually.</td>
+</tr>
+<tr>
+<td>Modules and loading</td>
+<td>Check relative path resolution, public exports, private names, aliases, cycles, repeated loads and projections that outlive a module binding. Observe the caller's scope after partial import failure.</td>
+</tr>
+<tr>
+<td>Strict profiles and errors</td>
+<td>Run the same program at levels 0, 1 and 2. Compare parse-time rejection, evaluation-time name lookup, warnings, and error kinds. In <code>.try</code> distinguish success carrying undefined from an error carrying a kind. Compare diagnostics separately from the language value.</td>
+</tr>
+<tr>
+<td>Value representation</td>
+<td>Cover machine and big integers, reals, symbols, characters, UTF-8 text, packed and mixed lists, ragged arrays, dictionaries, functions, primitive values, undefined and external handles. Vary empty, singleton, shared, cyclic where permitted, and last-owner release. For a view, check shape, accessible values and lifetime after the parent binding is dropped.</td>
+</tr>
+</tbody>
+</table>
+<p>The golden parse trees and conformance files cover concrete syntax and values. The v2 regressions also inspect caller state after failures and lifetime of projections. <a href="../conformance/">Conformance and golden trees</a> · <a href="https://github.com/briangu/klongpy/blob/main/tests/v2/test_language_regressions.py">Scope and module regressions</a></p>
+<h2 id="system-interfaces-and-effects">System interfaces and effects<a class="headerlink" href="#system-interfaces-and-effects" title="Permanent link">&para;</a></h2>
+<p>Each row applies to every named entry on the profiles that expose it. The per-entry domain, arity and return type come from the <a href="../system-functions/">system function and variable reference</a>. The final column describes an independent observation to check alongside the returned value. Fixture the external input or peer. For features supplied by an extension, exercise both its installed and absent profiles.</p>
+<table>
+<thead>
+<tr>
+<th>Interface</th>
+<th>Entries</th>
+<th>Contract and oracle</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dynamic evaluation and modules</td>
+<td><code>.E</code> <code>.l</code> <code>.module</code> <code>.strict</code> <code>.unsafe</code></td>
+<td>Inspect scope after evaluation, import failure and return from a function. Observe the strict level of the next parsed form separately from checks in the current form.</td>
+</tr>
+<tr>
+<td>Output and process</td>
+<td><code>.d</code> <code>.p</code> <code>.pf</code> <code>.fmt</code> <code>.w</code> <code>.bkd</code> <code>.bkp</code> <code>.x</code> <code>.sys</code></td>
+<td>Capture channel bytes, newline, returned value and process exit status. Check escaping and padding with multibyte text. For an external command, use a process with a known exit code.</td>
+</tr>
+<tr>
+<td>Error and diagnostics</td>
+<td><code>.try</code> <code>.err</code> <code>.mem</code> <code>.ver</code></td>
+<td>Inspect the result tag and stable error kind, and verify pre-error effects. Check version, widths and advertised capabilities against the built profile. With a heap limit, fail an allocation during construction, then evaluate a small expression in the same interpreter.</td>
+</tr>
+<tr>
+<td>Clock and randomness</td>
+<td><code>.now</code> <code>.pc</code> <code>.seed</code> <code>.rn</code></td>
+<td>Use a controlled clock where available. Distinguish elapsed time from wall time. Equal seeds and draw counts must yield the specified stream at that width. Check re-seeding and the half-open output interval.</td>
+</tr>
+<tr>
+<td>Exact and bitwise integers</td>
+<td><code>.exactadd</code> <code>.exactsub</code> <code>.exactmul</code> <code>.exactdiv</code> <code>.bitxor</code></td>
+<td>Use mathematical integers for exact success, and domain, divisibility and width for rejection. For XOR use signed bit patterns at the target width. Include broadcasting, negatives, twice applying the same mask, a noninteger and a shape mismatch.</td>
+</tr>
+<tr>
+<td>Reading, channels and files</td>
+<td><code>.r</code> <code>.rl</code> <code>.rls</code> <code>.rs</code> <code>.mi</code> <code>.ic</code> <code>.oc</code> <code>.ac</code> <code>.cc</code> <code>.fc</code> <code>.tc</code> <code>.fl</code> <code>.df</code></td>
+<td>Check cursor before and after a read, including EOF and a final line without newline. Exercise read/write/append, restore the original channel, reopen the file and compare bytes. Check closed handles and OS errors.</td>
+</tr>
+<tr>
+<td>Text and JSON</td>
+<td><code>.split</code> <code>.join</code> <code>.words</code> <code>.trim</code> <code>.num</code> <code>.json</code> <code>.unjson</code></td>
+<td>Round-trip split and join on their shared domain, including adjacent separators and Unicode. Numeric input must consume the full token. Compare JSON with a separate decoder using exact integers. Include null, booleans, invalid text, escaping, and the documented losses of type on conversion.</td>
+</tr>
+<tr>
+<td>Environment and session</td>
+<td><code>.a</code> <code>.cin</code> <code>.cout</code> <code>.cerr</code> <code>.cols</code> <code>.e</code> <code>.edit</code> <code>.fastpow</code> <code>.h</code> <code>.helpdb</code> <code>.os.argv</code> <code>.os.env</code> <code>.sysconfig</code></td>
+<td>Start fresh sessions with controlled arguments, streams and environment. Observe each variable in its documented host and lifecycle. An invalid startup model must prevent the application from running. Cache facts may change worker count, while numeric results stay within the same contract.</td>
+</tr>
+<tr>
+<td>Python, providers and gradients</td>
+<td><code>.py</code> <code>.pyf</code> <code>.pya</code> <code>.pyc</code> <code>.bkf</code> <code>.grad</code> <code>.jacobian</code> <code>.gradcheck</code> <code>.export</code></td>
+<td>Exercise conversion in both directions, retained objects, exception propagation and callback counts. Compare dtype, dimensions and values. Test derivatives on functions with known gradients and Jacobians. Reload an exported function and compare on its supported input domain.</td>
+</tr>
+<tr>
+<td>Scheduler and IPC</td>
+<td><code>.timer</code> <code>.timerc</code> <code>.srv</code> <code>.cli</code> <code>.clid</code> <code>.clic</code> <code>.clit</code> <code>.async</code> <code>.cli.h</code> <code>.srv.o</code> <code>.srv.c</code> <code>.srv.e</code> <code>.srv.auth</code></td>
+<td>Compare ordered requests, replies, callbacks and handle lifetimes. A cancel cannot undo an already delivered callback. Distinguish a remote failure, timeout, disconnect and a lost reply. Use golden wire bytes as well as a second endpoint because two matching codecs can share a bug.</td>
+</tr>
+<tr>
+<td>Tables, SQL and storage</td>
+<td><code>.db</code> <code>.table</code> <code>.insert</code> <code>.index</code> <code>.rindex</code> <code>.schema</code> <code>.sqlite</code> <code>.kvs</code> <code>.tables</code></td>
+<td>Check column lengths, row order where promised, duplicate-key policy, null and decimal scale. Query an alias after an update. For a committed transaction read from a fresh connection after restart. For read-only Parquet compare selected columns to an independent reader, including metadata-only count and an unsupported column.</td>
+</tr>
+<tr>
+<td>Binary files and directory</td>
+<td><code>.bfile</code> <code>.bpack</code> <code>.bunpack</code> <code>.crc32</code> <code>.mkdir</code> <code>.files</code></td>
+<td>For widths 1, 4 and 8 compare encoded bytes to the little-endian specification and reject partial elements. Width 1 uses unsigned bytes. Validate CRC32 with a known byte vector. Distinguish write, flush and durable sync. Observe truncation, position and directory contents following failure.</td>
+</tr>
+<tr>
+<td>Web and WebSockets</td>
+<td><code>.web</code> <code>.webc</code> <code>.ws</code> <code>.wsc</code></td>
+<td>Use loopback peers. Record callback arguments, response bodies, disconnects and resource release. A timed-out client may have caused a server effect. Exercise close followed by another service using the released resource.</td>
+</tr>
+<tr>
+<td>Static declarations and FPGA</td>
+<td><code>.extern</code> <code>.entry</code> <code>.param</code> <code>.fixed</code> <code>.float</code> <code>.fpga</code> <code>.fpga.lanes</code> <code>.fpga.set</code> <code>.fpga.put</code> <code>.fpga.get</code> <code>.fpga.free</code> <code>.fpga.reset</code> <code>.fpga.info</code></td>
+<td>Compare the declared static ABI, widths, shapes, fixed-point scale and reset state with the interpreter on the common domain. Exercise lanes with different inputs, transfer lengths and handle lifetimes. Compare simulation and physical output separately. An unavailable board has its own failure outcome.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="bundled-mathematical-library">Bundled mathematical library<a class="headerlink" href="#bundled-mathematical-library" title="Permanent link">&para;</a></h2>
+<p>These are independent acceptance criteria for the common numerical library families. State the admitted input interval, precision and error metric for an approximate routine before running its fixtures. An identity is a useful second check when two inaccurate implementations could produce the same answer.</p>
+<table>
+<thead>
+<tr>
+<th>Family</th>
+<th>Reference value and boundaries</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Constants, rounding and random sampling</td>
+<td>Check <code>pi</code> and <code>e</code> to target precision. For <code>sgn</code>, <code>rnd</code> and <code>rndn</code>, use integer or rational references, both signs, exact ties, neighbouring representable inputs and positive or negative decimal places. For <code>ri(n)</code> require an integer in the specified interval for positive <code>n</code>. Check <code>th</code> on thousands boundaries and signs.</td>
+</tr>
+<tr>
+<td>Integer math and sets</td>
+<td>Compare <code>gcd</code> and <code>lcm</code> with an exact Euclidean reference on nonnegative inputs, including zeros where defined. Check the multiplication intermediate separately. Compare <code>prime</code> and <code>primes</code> to a small exhaustive sieve. For the set library compare actual tuples, multiplicities, and ordering where specified. Cover empty sets and zero-size combinations.</td>
+</tr>
+<tr>
+<td>Elementary functions</td>
+<td>Compare <code>pow exp ln log sqr nrt</code> and trigonometric functions to a high-precision reference in their real domains. Use all quadrants for <code>atan2(x;y)</code> with the library’s x-first convention. Check near poles, roots, branch boundaries and loss of significance; specify a domain outcome for each unsupported point.</td>
+</tr>
+<tr>
+<td>Complex arithmetic and Fourier transforms</td>
+<td>Compute complex add, subtract, multiply and divide from integer or rational component formulas for small cases. Check the real and imaginary components separately. For <code>cexp</code>, <code>cabs</code> and <code>fft</code>, use known signals and a direct DFT in the documented padding convention, including a shifted impulse that exposes phase and sign.</td>
+</tr>
+<tr>
+<td>Gamma, beta and distributions</td>
+<td>Check gamma at positive integers against factorial; test upper/lower and regularized complements against an independent special-functions implementation across small, central and tail probabilities. Report absolute error near zero, relative error elsewhere and behavior at poles and invalid parameters.</td>
+</tr>
+<tr>
+<td>Statistics and inference</td>
+<td>For <code>nstat</code>, compare sums, means, quantiles, covariance, variance and regression on exactly enumerable small samples. Fix the denominator, interpolation and missing-value convention for each statistic. Verify CDF endpoints, monotonicity, inverse round-trips on supported domains and nonnegative probability mass with independently calculated values.</td>
+</tr>
+<tr>
+<td>Linear algebra, interpolation and root finding</td>
+<td>For <code>matp</code>, use explicit indexed sums. For <code>elim/subst/gauss</code> compare the residual of the original linear system. For <code>eigenv</code>, compare residuals and eigenspaces where eigenvalues repeat. For <code>spline</code>, require equality at knots and distinguish <code>sp</code> from clamped <code>sp2</code> outside their interval. For <code>bisect/regf</code>, use a bracket or starting points in the documented domain and check the function residual and termination separately.</td>
+</tr>
+</tbody>
+</table>
+<p>For the remaining shipped modules, check the CSV dialect on quoted separators, empty fields and missing final newline; Huffman decoding against original bytes and bit length; utility traversals and filters against ordered leaf sequences; printing, editing and help against controlled streams; time measurement against a counted callback; assertions against value or error kind; and management operations against observed peer and registry state. <a href="https://github.com/briangu/klongpy/tree/main/klongpy/lib">Library sources and interfaces</a></p>
+<h2 id="cross-cutting-proof-obligations">Cross-cutting proof obligations<a class="headerlink" href="#cross-cutting-proof-obligations" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Property</th>
+<th>Domain, oracle and failure witness</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Native arithmetic</td>
+<td>For signed width 32 or 64, interpret the bit pattern after machine addition, subtraction or multiplication modulo the width. Exercise each signed limit and its two neighbours. For exact scalar operations use mathematical integers across promotion, normalization and cancellation. Compare intermediate products even when the final result fits.</td>
+</tr>
+<tr>
+<td>Floating arithmetic</td>
+<td>Specify binary32 or binary64, intermediate rounding and the operation tree. Include cancellation, underflow, subnormal values, overflow, signed zero, infinities and NaNs when representable. Check exceptional values by classification, or bits if the property requires them. For packed native dot multiply and round before summation, retain the first product, and compare the remaining reduction tree across serial and threaded schedules. A model of NaN payload propagation and cross-device subnormal handling remains open.</td>
+</tr>
+<tr>
+<td>Collections and optimized layout</td>
+<td>Generate empty, singleton, unequal leading lengths, rectangular and ragged shapes, repeated keys, strided gathers, aliased views, non-ASCII text and mixed types. Compare with recursive scalar extension or an explicit ordered list of positions. Change size just below, at and above every fast-path boundary; vary worker cap independently. Preserve values, shape, error kind and evaluation order for that profile.</td>
+</tr>
+<tr>
+<td>Machine resources and native interfaces</td>
+<td>Reject invalid dimensions and checked-size overflow before allocation. For each supported failure-injection point, observe error, cleanup and ability to evaluate again. For FFI and native slices, account for lifetimes, bounds, aliasing and who frees each buffer. Explicitly record foreign components, allocator, compiler and hardware assumed by a proof.</td>
+</tr>
+<tr>
+<td>Persistent history</td>
+<td>Acknowledge only a synced contiguous prefix on the durable path. Preserve the fields at each acknowledged sequence across replay. Exercise a failure between every pair of append, sync, commit, subscriber delivery, publisher reply, close intent, historical receipt and day advance. Include malformed complete records, torn final writes, competing writers and repeated close. The open-day tail and a corrupt closing log have distinct recovery rules.</td>
+</tr>
+<tr>
+<td>Concurrency and progress</td>
+<td>Specify the linearization point for each claimed atomic operation. A concurrent caller sees an admissible serial history where serialization is promised. A timeout alone leaves remote completion unknown. Progress requires a returning storage or peer operation, scheduling opportunities and stated resource limits. An entire network or disk failure lies outside an intact-storage process-restart claim.</td>
+</tr>
+<tr>
+<td>Monetary postings (proposed)</td>
+<td>Use durable transaction identity and immutable payload, authorize once, and post all legs atomically with a zero signed sum per currency. Check rounding ties and residual allocation explicitly. On duplicate, rejection, lost reply and restart, reconcile every posting from an independent input history. Preserve identity and scale across all conversions.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="proof-coverage">Proof coverage<a class="headerlink" href="#proof-coverage" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Checked Lean model</th>
+<th>Proven statement</th>
+<th>Remaining implementation obligation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../assets/verification/Exact.lean">Exact scalar operations</a></td>
+<td>For any bounds and bigint setting, an integer result is returned exactly when it satisfies the mathematical operation and fits the profile. Division requires a nonzero divisor and an integral solution to <code>z × divisor = dividend</code>. Integer operands with no representable solution give a range error. Either noninteger operand gives a type error.</td>
+<td>Kani checks all four machine arithmetic branches and how the dispatcher routes each outcome. Runtime tests exercise bigint arithmetic, normalization and Klong error mapping. The arbitrary-precision library, allocation failure and general runtime refinement remain outside the proof.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/BigintAdd.lean">Bigint addition</a></td>
+<td>Carry propagation preserves the exact sum over any number of valid limbs. The owned magnitude wrapper keeps the final carry and returns a canonical sum. Signed dispatch selects the correct sign, including cancellation.</td>
+<td>The source-linked checks cover the portable limb routines. Intrinsics, allocation failure, and a machine-checked composition with the concrete signed representation remain open.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/BigintOrder.lean">Bigint magnitude order</a></td>
+<td>Length and most-significant-first comparison agree with mathematical order for canonical limbs. Removing high zeros preserves every significant limb and restores canonicality.</td>
+<td>Slice iteration, comparison and allocation semantics are trusted. The compiled checks exercise bounded storage.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/BigintMul.lean">Scalar bigint multiplication</a></td>
+<td>For a positive radix, each widened multiply-with-carry step splits its total into a low digit and a carry. When the total fits two digits, the carry fits one.</td>
+<td>The source check extracts the portable scalar kernel from the locked dependency. General multi-limb multiplication remains open.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/BigintSub.lean">Bigint subtraction</a></td>
+<td>The portable borrow recurrence computes the exact nonnegative difference and detects underflow. For arbitrary canonical signed limb lists, the modeled signed dispatcher selects addition or ordered subtraction and returns canonical limbs representing the exact integer sum.</td>
+<td>The reviewed control flow calls the checked portable limb step. Intrinsics and mixed-ownership subtraction have separate obligations.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/SlotFold.lean">Notional argument slots</a></td>
+<td>Evaluating any expression in the notional fragment returns its specified value or range failure and restores the caller’s slots. The same holds for any finite batch, including its first failure.</td>
+<td>Compose the native binder, collector, frame cleanup and callback proofs over one concrete interpreter state.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/Arrays.lean">Arrays and groups</a></td>
+<td>At every finite nesting bound, mixed-list pairing and scalar extension preserve operand order and visit children in index order. Each paired axis checks its lengths before evaluating any children. A failure identifies the first failed subtree after a successful prefix. A position belongs to key <code>k</code> exactly when looking up that position yields <code>k</code>.</td>
+<td>Connect the mixed-list model to native value traversal and error propagation. Packed array dispatch, packing, Klong key comparison and native group order have separate obligations.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/Reduction.lean">Reduction scheduling and dot fusion</a></td>
+<td>For any pure binary operation and any cut of a fixed reduction tree into worker subtrees, combining their results in their original positions gives the same value. For any two finite, nonempty, equally long lists, the Lean model also proves that materializing the rounded products and summing them gives the same value as reading products directly from the two inputs. Both routes preserve the first product, the eight-lane leaf and its tail order, and the split that rounds the midpoint down to a multiple of eight for lengths above 128. The proof relates the zero-based fused tail to the materialized tail starting at index one and works for arbitrary deterministic multiply, add and seed without associativity. Swapping two lanes or adding the seed to a singleton made the corresponding concrete check fail.</td>
+<td>The model treats arithmetic as pure functions and represents the runtime's negative-zero leaf seed as a parameter. The bounded Rust bit checks below are separate evidence. Proving that compiled serial, SIMD and worker kernels implement the model for all supported bit patterns and targets remains open.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/Notional.lean">Exact notional</a></td>
+<td>Concatenating any two batches of signed integer price/quantity pairs adds their exact notionals. At every word width the wrapping sum of products equals the residue of the exact total. This explains how a final total can agree despite overflowing intermediate products.</td>
+<td>Relate the runtime's fold, intermediate products and returned value or error to exact arithmetic on the selected build.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/OrderedFold.lean">Fixed-width notional fold</a></td>
+<td>For every finite batch, the evaluator of the two modeled definitions returns the exact total or stops at the first out-of-range product or sum. The theorem identifies the failing row and operation even when later rows would cancel the overflow.</td>
+<td>The strict native parser checks the shared syntax snapshot. A typed-tree test checks named parameter slots, operand order, field indices and the arity of the fold verb. A mutation that changed the arity left the snapshot intact and failed the typed-tree test. Kani checks the production traversal with abstract row access and callback. A proof connecting native bindings, indexing, primitive dispatch and error propagation remains open.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/JournalWords.lean">Journal word encoding</a></td>
+<td>At any byte width, a fitting unsigned magnitude round-trips through low-byte-first encoding. Signed values round-trip throughout the declared two’s-complement interval. Any finite sequence of fitting words decodes back to its original order. Every successful decode with an expected field count consumes exactly that many complete words.</td>
+<td>The native codec has implementation proofs for two arbitrary fields at widths one, four and eight. Allocation, CRC, file I/O and complete KGT2 frame parsing have separate obligations.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/JournalCrc.lean">Journal CRC</a></td>
+<td>The bitwise reference yields the same checksum for any finite chunking of a byte stream.</td>
+<td>Kani checks the portable dependency on empty and arbitrary one-, two- and three-octet updates. An executable check covers all 4,096 pinned table entries and the portable slicing path on the zero vector and each basis vector at lengths 0–127. Hardware dispatch, an implementation proof for arbitrary update lengths, and arbitrary-size payload encoding remain open.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/JournalFrames.lean">KGT2 frame lengths</a></td>
+<td>Every cut in a finite history of valid frames retains the complete prefix. Cuts between records scan cleanly and nonempty partial records scan as torn. The positive sequence-end guard recognizes signed 64-bit overflow for every admitted start and row count.</td>
+<td>The production native scanner checks every cut of an independently encoded two-record history. The model assumes a stationary file, successful reads, and valid header fields and CRCs whenever their data are complete.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/Kgt2Header.lean">KGT2 wire header</a></td>
+<td>Metadata fields cover bytes 0–27 exactly once. Signed metadata round-trips in its declared width. The separate header CRC covers only the metadata, the two CRCs preserve their wire bits under signed comparison, and payload begins at byte 32.</td>
+<td>A native strict parser test checks the field offsets, read widths, typed unpacking, CRC checks and guarded payload reads against Lean-rendered snapshots. The file model assumes ordered reads and correct primitive semantics.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/Recovery.lean">Durable prefix</a></td>
+<td>Across finite modeled histories, durable replay only extends and every previously acknowledged row retains its position and payload. The model includes lost replies, crash, persistent close intent, historical commit and checkpoint advance. When durable rows represent posting requests, an identity stored by the acknowledged prefix survives every modeled recovery. An authorized retry with the same legs returns its receipt, and different legs produce a conflict. Both replies preserve the recovered book. The premature-ack variant has a reachable counterexample.</td>
+<td>Native restart tests compare every field after the sync, commit and advance cut points. The model assumes ordered single-writer access, atomic successful sync, intact storage and matching archived rows. Frame parsing, real storage behavior and subscriber delivery remain outside the proof.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/Archive.lean">Archived sequences</a></td>
+<td>If the archived sequence numbers are distinct, all belong to the expected interval and their count equals its length, then the stored sequences are a permutation of the entire interval.</td>
+<td>The historical service checks row count, distinct sequence count, bounds and nonnull trade fields inside the same database transaction that records closure. DuckDB’s SQL aggregates, transaction semantics and the content of the source file are trusted.</td>
+</tr>
+<tr>
+<td><a href="../assets/verification/Postings.lean">Financial postings (proposed)</a></td>
+<td>In the abstract book, an authorized fresh balanced batch stores its legs under one identity and preserves other identities. An authorized exact retry returns the original receipt with the same book. Across any finite ordered history, the final payload under each identity equals its original payload if present, or the first authorized balanced request for that identity. Every entry reconciled from an empty book therefore has an authorized source with the same legs. Replaying an entire history twice leaves the same book as replaying it once.</td>
+<td>Identity is the model receipt, and authorization is an input. A real ledger must implement concurrent serialization, scale and rounding before posting, durable authorization, database commit and external reconciliation.</td>
+</tr>
+</tbody>
+</table>
+<p>The posting model has an executable per-currency balance check. For any finite set of distinct posting identities, Lean also proves the exact change in one account’s balance in one currency after a submission. A newly admitted identity contributes its signed legs once. A retry with the same identity contributes zero to the change. Dropping the fresh-identity requirement from the modeled balance change fails the proof. Lean proves that checking the currencies appearing in a finite posting is equivalent to checking every currency. Opposite amounts in different currencies are rejected. For a fee-free transfer between distinct accounts in one currency, Lean proves that submitting a fresh authorized instruction debits the named source and credits the named destination by its exact amount. Every other account and currency has zero change from that posting. Those effects persist across any subsequent request history. Exchanging the debit and credit accounts in the model breaks the account-effect proof while preserving currency balance. For any history from an empty book, every recovered posting has zero net units in each currency. Any two interleavings that preserve the complete request sequence within each identity yield the same final book. The reply to an individual invocation depends only on the earlier requests for its identity and its initial entry. Swapping two conflicting authorized payloads for one identity can turn a later retry receipt into a conflict. Concurrent durable execution still needs an implementation with a serial explanation for each observed history. <a href="../assets/verification/Postings.lean">Posting judgments and proofs</a></p>
+<p>A separate reconciliation theorem sums the balances projected for individual accounts. For any replay from an empty book and any currency, that sum is zero when the account list contains every account touched by the selected postings exactly once. A posting can have multiple legs on one account. Requests that never entered the book need no account coverage. Leaving the credited account out of a $12.50 transfer produces a visible debit of 1,250 minor units in the model. The result concerns the proposed booking model and assumes each leg already uses its currency’s posting unit. <a href="../assets/verification/Postings.lean">Reconciliation proof</a></p>
+<p>Check all files from the repository root with Lean 4.19.0 and Rust 1.95. The models use Lean’s base library and import one another. Model theorems quantify over inputs to their definitions. Runtime equivalence requires checking the mapping from native representations, effects and failures to those definitions.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>bash<span class="w"> </span>.github/verification/check-lean.sh
+</code></pre></div>
+<h3 id="deferred-evaluator-failures">Deferred evaluator failures<a class="headerlink" href="#deferred-evaluator-failures" title="Permanent link">&para;</a></h3>
+<p>A native regression holds one interpreter inside a callback with a pending memory error, then runs a separate interpreter on another thread with a larger nesting limit. The first interpreter still reports its own error and limit. In core <code>std</code> builds each interpreter owns its deferred state, and each thread selects its active interpreter or idle state separately. The desktop platform crate enables <code>std</code> independently of external-value hooks. <code>kg</code> and <code>kgpy</code> also select it through <code>host</code>. A Rust handoff test yields the evaluation-state handle to another thread and waits for it to return. The borrower reads and updates the same pending state and regains its own idle state on return. Python tests exercise same-thread A→B→A reentry and a joined-worker handoff through the shipped bridge. These tests cover independent interpreters and serialized lending. Non-<code>std</code> builds keep the single-threaded state. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/tests/deferred_eval.rs">Native regression</a> · <a href="https://github.com/briangu/klongpy/blob/main/tests/test_reentrant_interpreters.py">Python reentry regressions</a></p>
+<p>Kani checks the production scope and its drops on one thread with two interpreter-state handles. Both owners' nesting limits and pending flags are symbolic. It checks fresh entry, same-owner reentry, A→B→A, and restoration after success or an error returned from either nested scope. It also checks idle publication and that a fresh root clears stale failures. A mutation that discards the previous owner on exit fails the check. The model relies on standard thread-local isolation and abstracts the TLS slots as sequential storage. The native tests exercise real TLS across threads. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/value/evaluation_scope_proofs.rs">Scope harness</a></p>
+<h3 id="exact-arithmetic-in-rust">Exact arithmetic in Rust<a class="headerlink" href="#exact-arithmetic-in-rust" title="Permanent link">&para;</a></h3>
+<p>The fixed-width CLI fixture derives the signed minimum from the build width and checks its decimal spelling as a list literal, scalar datum and dictionary value at both widths. It reads the rendered integer list back and rejects the adjacent out-of-range decimal values on either side of the machine interval. An isolated <code>Interp::read_datum</code> test checks the raw writer's output, the consumed byte count, and the packed integer cells. This is the data reader's adjacent-sign rule. Expression unary minus still takes the expression to its right. <a href="https://github.com/briangu/klongpy/blob/main/tests/v2/programs/exact_width.kg">Width fixture</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/tests/full.rs">Raw reader regression</a></p>
+<p>Kani 0.68.0 takes arbitrary signed operands of the configured width and calls the same <code>Operation::machine</code> used by the registered <code>.exactadd</code> and <code>.exactmul</code>. The reference computes in <code>i128</code> and tries narrowing the result to <code>i32</code> or <code>i64</code>. Lean's <code>wide_oracle_fits</code> proves that either operation on any pair of signed 64-bit operands fits that reference. Its <code>checked_dispatch_eq_finish</code> theorem relates a fitting result, a promoted result and a range error to the scalar specification. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-rt/src/exact.rs">Rust proof harnesses</a> · <a href="../assets/verification/Exact.lean">Scalar model</a></p>
+<p>Kani also checks machine subtraction against widened subtraction and narrowing. For integral division it checks a range error on zero or a nonzero remainder, the widening signal on signed minimum divided by −1, and the signed quotient on every other divisible input. The division oracle uses Rust’s primitive truncating division and remainder on their defined domain. Lean proves that zero truncating remainder and the resulting quotient satisfy the multiplication equation for either sign. The division check uses Z3 as the CBMC solver.</p>
+<p>A second Rust harness calls <code>Operation::apply</code> with two machine integers. For a fitting result it checks the returned tag and value. For fixed-width overflow the harness reads <code>Kind::Range</code> from the boxed error that the production dispatcher returns, including on i32/f64. A separate harness checks the error constructor itself. In bigint builds the verifier observes the promotion call when a pair of machine integers overflows. <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/check-exact-rust.sh">Run the four proof profiles</a></p>
+<p>A separate dispatcher harness supplies an arbitrary machine result, widening signal or range failure. It observes the operation and both operands sent to the machine branch, verifies it is called once, and checks the resulting value, returned range-error kind or promotion call for all four operations. This dispatcher check observes the promotion arguments and substitutes a result at that boundary. The real machine harnesses above establish which result that helper’s caller receives. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-rt/src/exact.rs">Dispatcher harness</a></p>
+<p>For a pair of machine integers, each overflowing exact operation computes the promoted value in signed 128-bit arithmetic. The only overflowing exact machine quotient is the signed minimum divided by −1. Kani checks the value passed to the integer constructor for arbitrary addends, factors and subtraction operands and for that division boundary. The separate normalization proof executes the same constructor on every signed 128-bit input. In combination, these checks establish the promoted integer value and canonical result tag for two machine operands, assuming allocation succeeds. Inputs already represented as bigints still use the arbitrary-precision operations. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-rt/src/exact.rs">Promotion and dispatch</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/big.rs">Integer constructor</a></p>
+<p>Unit tests exercise the real bigint helper at both widths, inspect the <code>Big</code> tag after overflow and check normalization to <code>Int(0)</code> after cancellation. The same Klong notional fold runs on all four profiles. Its final mathematical total is 21. Fixed-width builds reject the first overflowing product, and bigint builds reach the exact total. Changing <code>a.checked_mul(b)</code> to <code>Some(a.wrapping_mul(b))</code> in a temporary source copy failed the runtime overflow test at both widths and the 64-bit Kani multiplication assertion. The proofs assume successful allocation and the verifier's model of Rust. Arithmetic on already-promoted operands, destruction and general evaluator behavior remain open. <a href="https://github.com/briangu/klongpy/blob/main/tests/v2/programs/exact_notional.kg">Klong fold</a></p>
+<p>Lean also proves that splitting a finite batch at any row preserves the final result when the suffix starts from the successful prefix total and its original row offset. A failing prefix preserves its first error stage and row for every suffix. This theorem covers the modeled ordered fold.</p>
+<p>The ordinary dyad and direct positional-call evaluator expand the same sequencing code used by two Kani observers. For <code>row@0</code> and <code>row@1</code>, the index child is read first, the row child second, and the operation receives the row and index in their original operand slots. The observer supplies arbitrary i32 fields and verifies that the selected integer comes out unchanged. It injects each child failure and an operator failure separately and checks that its arbitrary error token propagates without evaluating any later stage. For the two exact calls, the observer checks that each expression in the parsed argument order is evaluated once and bound to its corresponding slot, and repeats the error check for each evaluation and binding. A composition harness runs those production sequencing macros and the production local-frame search in one state for arbitrary i64 <code>total</code> and two-field <code>row</code>: the multiply arguments are selected and bound only while the outer call evaluates its second argument, and failure at any of twelve evaluation or binding boundaries preserves exactly the preceding destination-slot prefix. Its compact value representation, two-cell index operation, destination-slot writes and wrapping product are models, so this does not yet connect production <code>Value::item</code> or <code>Interp::arg</code>. A separate in-crate check uses the same positional sequencing and real <code>Value::Int</code> arguments through <code>Operation::Multiply.apply</code> and then <code>Operation::Add.apply</code> on both fixed-width profiles; three concrete boundary cases check product overflow stops before addition, sum overflow occurs after a successful product, and the successful result is returned. The typed parser test checks that both accesses select the registered non-atomic <code>@</code> dyad and both arithmetic callees are function symbols. The observers supply child and operator outcomes. Actual indexing and arbitrary-input composition through exact dispatch remain separate. Evaluating the left child after a right-child failure and dropping an argument-binding error each made the corresponding Kani check fail. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/expression.rs">Shared evaluator sequencing</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/expression_eval.rs">Kani observers</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/exact_row_binding.rs">Nested row-binding composition</a></p>
+<p>Kani checks the production written-call selector before argument evaluation. In the hosted speed configuration, the actual named-call shortcut looks up the original exact symbol, sees the installed native function and declines without reading or binding an argument. The production caller then hands the original tree and call ID to the general dispatcher. Portable and hosted checks start from a cold pool or one empty reusable buffer and check that the dispatcher receives the empty buffer, preserving its allocation when recycled. The caller returns the dispatcher’s original value or error and clears the buffer before pooling it again. The observer supplies the native lookup result and the general dispatcher outcome. It assumes successful allocation and bounds the pool to the cold or single-buffer case. Accepting the native function in the named shortcut, forwarding a different node and retaining the used argument layer each fail the check. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/written_call.rs">Written-call selector</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/written_native_call.rs">Kani observer</a></p>
+<p>The production written-call dispatcher has a separate Kani check for the installed exact calls’ strict, complete two-argument shape. Starting with an empty layer stack, it passes the original callee symbol and argument range to resolution before reading either operand. Portable builds make three resolution passes. Speed builds stop after the native target resolves. The dispatcher evaluates and binds the original argument nodes in order, calls the resulting native token with arity two, and preserves the invocation result. Resolution failure prevents both operand reads and either operand failure prevents invocation. The observer supplies the resolved native identity, arbitrary integer payloads and success or error results at the evaluator and invocation boundaries. It assumes successful layer allocation and models the known native target’s type and arity metadata. Reducing the forwarded arity to one fails the invocation check. Direct checks retaining the real interpreter’s name resolver and native-value dispatch were still generating CBMC’s symbolic equation after four minutes with unwinding checks enabled. They leave that end-to-end link open. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/written_call.rs">Written-call dispatcher</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/written_native_call.rs">Kani observer</a></p>
+<p>The resolver check starts with either written exact name, its existing two-argument layer and a successful lookup from the preinstalled native table. It compiles the unchanged production resolver and checks that the lookup sees the original name exactly once. The portable path makes all three passes, and the speed path stops after the first. Both preserve the argument tree allocation and range, arity and cleared node flag. The final value owns the same function and callback allocations that were preinstalled. A bounded observer supplies the lookup result, native metadata and argument layer. The production name lookup has a separate check with the installed table and live step frame. Combining the two checks assumes those bindings are unshadowed and the callee and layer match the certified call shape. Direct attempts with the full interpreter value representation remained in CBMC equation generation, including with the lookup replaced by its preinstalled-slot contract. Redirecting lookup to another name or appending an argument layer in the native branch fails verification. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/resolver.rs">Production resolver</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/exact_resolver.rs">Resolver observer</a></p>
+<p>At the return boundary, Kani runs the production <code>eval_with</code> around a callback that returns an arbitrary machine integer or a boxed range error. The check covers every initial depth below the default limit in a fresh strict interpreter. The callback runs at depth one greater and the caller regains its original depth. A successful integer retains its tag and value. On failure the caller receives the same boxed error and kind. An existing source and span survive, and an unlocated error receives the current node's source and span. Changing the return branch to report a type error fails verification. The callback supplies the outcome, with sufficient stack and no deferred failure. The check runs on four integer/float width pairs and on a build with host, speed and diagnostics enabled. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/eval_result_proofs.rs">Evaluator proof</a></p>
+<p>The evaluator regression loads the same <code>exact_notional.kg</code> checked against the Lean snapshot. It calls the parsed <code>step</code> through <code>Interp::apply</code> and the runtime's registered exact functions. All four integer/float width combinations each check 2,197 triples of accumulator, price and quantity drawn from 13 signed boundary values. The independent <code>i128</code> oracle narrows the product before adding it and checks the returned integer tag and value or the range error. A universal Kani attempt on i32/f32 reached CBMC and timed out after 60 seconds with unwind bound 48. Giving the evaluator the typed step tree directly and registering only the production exact functions timed out after 300 seconds with unwind bound 12. The process group peaked at 3.43 GiB under a 24 GiB cap. A CPU sample showed CBMC still generating its symbolic equation. The attempts leave evaluator equivalence for arbitrary operands open. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-rt/tests/exact_notional_eval.rs">Evaluator regression</a></p>
+<p>The same fixture runs through the public <code>foldNotional(batch)</code> expression for all 585 batches of zero to three rows drawn from eight signed trade rows. These include positive and negative overflow, cancellation, and competing failures at different rows. Each batch runs once as a packed two-column matrix and once as a list of row vectors. The oracle narrows each mathematical product and then each sum. It checks the exact integer on success. On failure it checks the range error and the source location of the first failing primitive, so a later addition cannot stand in for an earlier overflowing multiplication. This exercises bounded batches through the complete runtime on all four fixed-width numeric profiles. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-rt/tests/exact_notional_eval.rs">Batch and source-location regression</a></p>
+<p>The argument-slot model checks what a caller sees after a nested dyadic expression returns. It binds the left operand before evaluating the right, collects the two positional arguments for a native dyad, and releases the slots on success or failure. Lean proves that every expression in the modeled language preserves an arbitrary caller prefix, including named slots, absent values and opaque payloads. For any finite batch, the notional fold returns the specified integer or first range failure and restores the entire original prefix. Omitting the release of an already-bound left operand when the right operand fails breaks the proof. The native binder, collector and error-path checks provide local implementation evidence. Relating all of these transitions to one execution of the compiled evaluator remains open. <a href="../assets/verification/SlotFold.lean">Argument slots and the notional fold</a></p>
+<p>The typed parser test checks that <code>0 step/rows</code> has one <code>/</code>, a symbol verb, dyadic arities, a literal integer-zero seed and the <code>rows</code> symbol. A Kani check compiles the production routing and operand preprocessing with the typed shape supplied directly. It checks that the dyadic route evaluates the seed then the rows once each, propagates either operand error without entering the fold and otherwise selects the generic seeded loop. The loop receives the unchanged seed, rows token, verb symbol and adverb level and returns its success or error through the dispatcher. The routing model passes with host support enabled and disabled. A separate check runs <code>node_value</code> and <code>fast_body</code> on the real interpreter with speed and host enabled and verifies that every symbol ID keeps its identity and is ineligible for the literal-body fast path. The corresponding portable i32/f32 interpreter check did not finish within 95 seconds. Swapping the loop arguments and forcing monadic routing each failed the dispatch check. The routing harness starts with a valid chain below stack and depth limits. It models expression evaluations and the loop's result with tokens, represents native rows by an identity and length, and omits external provider operands and source-span decoration. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/adverbs/dispatch.rs">Production dispatcher</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/seeded_dispatch.rs">Routing harness</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/tests/exact_notional_ast.rs">Typed parser test</a></p>
+<p>Lean computes a typed certificate from the same <code>source</code> used in <code>program_correct</code>. The strict Rust batch and statement-streaming parsers independently match that certificate for the exact fixture. The Rust projection follows actual arena references and argument ranges, validates symbol IDs against both directions of the interner, and checks that <code>@</code> and <code>::</code> are non-atomic dyads. It records the integer tag, ordered parameter and argument slots, call and literal flags, adverb arities, and the initial strict and module context. Changing the first adverb arity to one preserves the surface dump but changes the certificate. The check covers these two definitions in the initial module at strict level 2. It leaves evaluation, resource limits and other source programs as separate obligations. <a href="../assets/verification/OrderedFold.typed">Typed certificate</a> · <a href="../assets/verification/OrderedFold.lean">Lean source and equality</a></p>
+<p>The proof command also runs the source through the native interpreter and gives Lean a fresh certificate from the installed <code>step</code> and <code>foldNotional</code> globals. Batch and streamed execution must install the same typed bodies as uncaptured code in module zero. Each stored node must be the right-hand side of its own definition in an arena carrying the fixture source. Lean checks equality with the installed program computed from the same <code>source</code> used by <code>program_correct</code>. Swapping the field accesses in a temporary fixture changes the installed certificate and fails that equality, even though multiplication of the two fields is commutative. The check covers the fixed source and successful definition installation. The bodies' evaluation has separate checks. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/tests/exact_notional_ast.rs">Runtime certificate test</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/check-lean.sh">Lean verification command</a></p>
+<p>A native hosted speed regression parses the exact fixture and calls production <code>eval_op</code> on the separate seed and field-index literals, the bound total, and both row operands. A deferred-error marker stays pending across the eligible fast reads, confirming that they bypass the slow wrapper. A forced depth fallback returns the original integers and records an evaluation. Host processing invokes the adoption callback exactly once with the original packed row allocation. An uninitialized row reaches normal evaluation and returns a name error at the operand's original span. Redirecting the fast lookup to another symbol and changing the fallback's node each failed the regression. This check uses specific bindings and a sufficient stack. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/leaf_operand_proofs.rs">Native operand regression</a></p>
+<p>The fast guard and dispatch now expand from the same macro in production and a Kani harness. With symbolic depth limits, stack positions and budgets, and selections from the fixture's six leaves, the check verifies when fast reads are permitted and when normal evaluation runs. It also checks fallback for omitted operands, an incomplete dyad and the unbound row. The bound total, packed fields and row identity are symbolic. Host processing disables the shortcut. Fallback receives the original tree, operand ID and call flag and returns the observed value or error. The harness models arena storage, frame lookup and the slow evaluator. It passes with host support enabled and disabled. A strict stack-edge comparison and a substituted fallback operand each fail verification. Attempts with native values and the real named frame were still generating symbolic equations after three minutes. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/operand_leaf.rs">Production guard and dispatch</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/operand_leaf.rs">Symbolic observer</a></p>
+<p>A Kani check connects the <code>@</code> table entry to the real Rust dyad <code>d_at</code>. For a packed two-cell integer row and a scalar field of zero or one, the production dispatcher calls <code>index</code> exactly once with the same row allocation and field. The observer returns an arbitrary machine integer or an allocated range error and checks that the caller gets that value or the same error allocation. Interner initialization is replaced with an empty table, and unexpected function and nested-string branches fail the check. It passes on all four native integer/float width combinations and the hosted speed profile. Rerouting packed rows to the nested-string branch makes the proof fail. The separate <code>integer_pair_field_lookup</code> proof calls the actual indexing implementation to establish which field value is returned. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/ops/at_dispatch_proof.rs">Dispatch harness</a></p>
+<p>A separate Kani check runs row selection and scalar <code>@</code> together. It starts from four arbitrary signed cells, either a packed 2 × 2 array or a two-row list of packed integer pairs. For either row ordinal it reads the production <code>Value::item</code>, checks that the result is a packed two-cell integer vector and passes the same row allocation to <code>d_at</code>. The operator table identifies that function as its non-atomic <code>@</code> dyad. For either field literal, the real downstream <code>index</code> returns the corresponding original cell with its integer tag. Flipping the field passed by <code>d_at</code> failed the packed-array check. The check uses portable i64 and i32 builds with successful allocations and limits deallocation observations to the call's temporary values. It omits diagnostic text and rules out unrelated function and nested-string paths. The evaluator's call wrapper, host hooks and larger parent arrays have separate checks. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/ops/at_dispatch_proof.rs">Row-to-field harnesses</a></p>
+<p>The traversal check compiles the same Rust method used for seeded <code>/</code> with a list represented by its length and an observable callback in place of Klong function evaluation. Its loop invariant ties the iterator position to the call count and the accumulator received from the preceding row. The callback checks it received the original function chain and level. A failure carries an arbitrary error token back to the caller. It checks returning the seed on empty input, stopping on a callback error and passing the last result back after success. A separate check on the standard Rust range iterator proves that every successful advance decreases the number of remaining rows by one. The traversal check assumes that row access and the callback return and models their values with ordinal tokens. It does not check the bodies of those operations. The parser regression uses the same two-definition Klong file as the four build-profile tests and compares its strict AST dump byte for byte with the Lean snapshot. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/adverbs/seeded.rs">Production loop</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/seeded_fold.rs">Traversal harness</a> · <a href="../assets/verification/OrderedFold.lean">Ordered fold model</a></p>
+<p>The seeded routing harness continues from a single selected row by compiling the production <code>f2</code> and <code>chain_call</code> methods. The input is one dyadic adverb at level one with a named symbol verb and no literal-body shortcut. The cancellation tick runs first. If it succeeds, the stack check runs and the level-zero depth guard must admit the call. The original callee, accumulator, and packed-row identity and cells reach <code>apply_fast</code> in order. Tick, stack, and callback outcomes are symbolic. The first error or the successful callback result is returned unchanged. Removing the decrement, skipping the tick and swapping the arguments each fail the check. The harness passes on portable and hosted speed builds. It models checkpoint outcomes and values at the call boundary. The actual checkpoint internals, row extraction, named apply and function execution have separate checks. Direct native-value attempts reached the memory cutoff or Kani allocator checks before completing this query. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/adverbs/callback.rs">Dyadic callback</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/chain_call.rs">Chain level dispatch</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/seeded_dispatch.rs">Shared verifier</a></p>
+<p>The Lean theorem <code>seeded_notional_refines_contract</code> composes three local premises. A related cursor yields exactly its current ordinal, advances to the next related state and completes at the batch length. Reading an in-range ordinal produces that mathematical price–quantity pair after decoding. The callback on an encoded accumulator and row produces the correctly decoded integer or a range observation with the same failing exact operation as the expression model. Starting at zero with an encoded zero, these premises imply the mathematical result and the exact prefix of requested rows for every finite batch. The empty batch returns the seed with no reads. On failure the prefix ends at the failing row and the observer retains its stage. Changing the reader in the model to request the next ordinal failed the proof and its concrete example. <a href="../assets/verification/OrderedFold.lean">Refinement theorem and example</a></p>
+<p>The theorem <code>step_from_registered_primitives</code> reduces the callback premise to the decoded price and quantity and the individual outcomes of multiplication and addition. It records which call returned an error. Erasing that stage gives back the original error object or successful value for any implementations of the two operations. This lets the proof distinguish an overflowing product from an overflowing sum even when the public error kind is identical. Relabeling a product failure as a sum failure breaks the refinement theorem. The theorem <code>packed_notional_from_calls</code> composes those local call observations with the packed-row copy and cursor rules for the entire batch. The evaluator must still dispatch the operations with the specified arguments in that order. <a href="../assets/verification/OrderedFold.lean">Step and trace-erasure theorems</a></p>
+<p>The seeded Rust routing and traversal checks support the starting state, callback order and stop behavior. The Lean theorem <code>packed_reader_refines</code> supplies the abstract reader premise for any finite history. It composes row-major storage, projection of the two cells at offsets <code>2i</code> and <code>2i + 1</code>, and local preservation of those cells by copying and lookup. Kani executes the production borrowed slice for every valid width-two shape and ordinal on the checked 64-bit host, with zero-sized elements supplying the symbolic length. A separate Kani check runs the actual post-slice constructor on two arbitrary machine integers and row dimensions <code>[2]</code>. It checks the packed integer tag, rank one, length two and both cells in order on all four integer/float width combinations. The existing real-data check composes projection and copying for a two-row matrix. The all-row-count composition assumes valid row-major metadata, successful allocation, and that Rust's range slice of the integer buffer supplies the same ordered values as the logical list slice. The symbolic-length harness cannot observe integer values in a large parent buffer. <a href="../assets/verification/OrderedFold.lean">Packed reader theorem</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/value.rs">Rust row slice and copy</a></p>
+<p>For generic outer lists, <code>list_reader_refines</code> supplies the same reader premise from ordered list storage, ordinal projection and retention of the selected row. Kani runs production <code>Value::item</code> for either ordinal of a two-row <code>Value::List</code> whose rows are separately allocated packed integer pairs with arbitrary fields. The returned value owns the same row allocation as the corresponding original slot. Its strong count goes from two to one when the original list is dropped, and production scalar indexing on the retained row returns the requested original field as an integer. The harness assumes successful initial allocation, no other owners, and omits diagnostic text formatting. Applying the theorem to any finite list assumes the backing Rust slice contains the encoded rows in order and a valid in-range access and retain operation preserve the requested entry. Other row representations and shared-owner counts have separate obligations. <a href="../assets/verification/OrderedFold.lean">Generic list reader theorem</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/ops.rs">Rust list row harness</a></p>
+<p>The scalar exact checks and parsed-step regressions support the callback premise. Applying the theorem to the whole runtime still requires connecting named function and native primitive calls, returned integer and error representations, and the loop observations. The step premise assumes pure evaluation on valid machine-integer rows with sufficient resources. The operation stage is an internal observation, and the public Klong error promise is the <code>range</code> kind. Checking each primitive call within a row is a separate obligation. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-rt/tests/exact_notional_eval.rs">Parsed step regression</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-rt/src/exact.rs">Fold trace regression</a></p>
+<p>For a named two-argument step on the host speed path, Kani checks that the production <code>apply_fast</code> fallback passes the symbol, accumulator and original packed row to <code>apply</code> in order. For a body with two named parameters, the production <code>params_of</code> returns their IDs in declaration order. A separate check exercises the ready-argument dispatch shared with the evaluator. It binds both arguments before entering the body and propagates binding and invocation failures. Swapping the parameter IDs and swallowing a binding failure each fail verification. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/ready_apply.rs">Ready-call dispatch</a></p>
+<p>Kani calls the production <code>Interp::lookup</code> for the fixed unqualified <code>step</code> symbol in a single plain scope. It varies global presence and the presence, initialization and lexical visibility of one local binding. Success returns the exact function allocation from the selected scope. A visible uninitialized local reports a name error even when a global exists, while an absent binding returns no value. Bypassing local selection fails the identity and uninitialized-local assertions. The check constructs distinct resident code functions and uses the actual local search, global slots and value duplication. Interner startup and the symbol's spelling are modeled. Module and qualified lookups are outside the checked scope. A separate check runs the real <code>resolve</code> on a missing <code>step</code> in the same plain scope. It returns the name error and leaves the symbol, arity, node flag and the two ready values untouched. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/named_resolution_proofs.rs">Named lookup harness</a></p>
+<p>The resolver's resident-code transition is checked with an already selected, noncapturing named literal of arity two and one ready argument layer. Under strict level 2 it makes a single body-value request for the node recorded in the literal, on the original tree. It selects the dyadic body and leaves the ready accumulator and row untouched without adding a projection layer. When the next two passes see the body node, they make no further request. The proof uses the actual branch expanded by <code>resolve</code>, with modeled tree contents, ready values and body-value construction. Returning a unary arity or requesting the literal header in place of the body fails verification. Separate host-speed checks call the real <code>node_value</code> on a matching resident body already in the first cache slot and on a cold cache followed by a hit. The cold path creates a code value pointing at the same tree and body node, and both hit paths return the same function allocation. The cold harness asserts the previous slot was empty and substitutes only replacement without destroying the old empty slot. Cache eviction of populated slots, Rust destruction, and the entire successful symbol-to-body path in one verifier run remain open. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/resident_resolve.rs">Shared resident-code transition and harness</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/named_resolution_proofs.rs">Cache harness</a></p>
+<p>Once a call has resolved its callee and validated its arity, the production binder places the ready arguments under the parameter IDs in call order. Kani checks this path with two distinct named parameters, an arbitrary signed accumulator and a packed row of two arbitrary signed integers. It verifies both slot tags, the accumulator and both row elements, and preservation of an older slot with the same accumulator name. The harness supplies the IDs and values directly and assumes room for the two slots.</p>
+<p>The production <code>run_fn</code> body branch is checked for a resolved named dyad with zero to three symbolic local names and an arbitrary stored statement range. With arbitrary caller and callee module IDs and a valid caller lexical boundary and frame count, the branch installs the callee's module before opening the frame and gives the body the newly opened frame as its lexical base. It calls <code>eval_seq</code> once with the original tree and stored statement range, restores the caller's lexical base before popping the frame under the callee's module, and then restores the caller's module. It returns the evaluator's integer or error token unchanged. A failed frame open returns its error and restores the caller's module, with no evaluation or extra pop. The observers model a successful open as adding one frame and a failed open as leaving no frame behind. Evaluation supplies an arbitrary outcome with the callee frame and module still active. Removing lexical restoration on return or module restoration after a failed open fails verification. Frame allocation and teardown internals, statement execution and Rust destruction are separate boundaries. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/body_call.rs">Body-context control and harness</a></p>
+<p>The real <code>eval_seq</code> is checked at the next boundary with one named frame installed above an enclosing frame in the plain module. The harness prepares real frame metadata, a shadowed accumulator, a two-cell packed integer row and <code>.f</code> pointing at the same tree. It varies all integer payloads and places the singleton statement range at any of four arena offsets. The selected written call reaches the statement evaluator exactly once with call evaluation enabled, the intended lexical scope, and the original <code>.f</code> and tree. The sequence returns the observed machine integer or the original range error allocation and preserves the frame metadata, shadow counts and slots. The check runs with host and speed enabled at i64/f64 and with speed enabled at i32/f32. An observer supplies the statement outcome. Ignoring the range's starting offset fails the statement identity check. Real frame creation, evaluation inside the selected statement, nonsingleton ranges and resource exhaustion remain separate obligations. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/step_sequence_proofs.rs">Installed-frame statement sequence harness</a></p>
+<p>The frame bookkeeping check uses the production methods that create the frame metadata, count its arguments and <code>.f</code> slot, and release the frame. With one older slot, two argument slots and a <code>.f</code> slot, it checks the slot ranges and stamp, accounts for repeated symbol IDs, restores all prior shadow counts and returns the truncate boundary before the two arguments. The bookkeeping proof represents payloads with unit values. A native regression opens a real caller frame followed by a named dyadic frame. It checks the <code>.f</code> and packed row allocation identities, then checks that popping the frame releases both references and restores the caller’s original slot and shadow count. This lifetime check exercises a specific frame. The frame proof assumes valid symbol indices and counters with room for all three increments. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp.rs">Named argument and frame harnesses</a></p>
+<p>The local lookup check executes the production slot search with two contiguous frames of zero to three slots each, followed by pending slots. The live slot names come from four symbolic IDs, and the payload tokens, requested name, lexical boundary and module tags are symbolic. The check starts with accurate shadow counts for the live slots. It verifies that lookup chooses the first matching slot in the innermost visible frame, preserves the selected payload token, and misses when all matching slots are hidden or pending. This includes choosing an uninitialized local ahead of an outer binding. Temporary changes that searched the outer frame first, ignored the lexical boundary, or chose the last duplicate in a frame each failed the selected-slot assertion. A separate check verifies the production frame range and its slot offsets for all start and length pairs whose sum fits in <code>u32</code>. These named-call checks pass on all four integer/float width combinations. Search over larger frames, evaluator control flow, value cloning, actual slot truncation, destruction and allocation failure remain open. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/local_scope.rs">Production local scope and harnesses</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/check-named-frame-rust.sh">Verification command</a></p>
+<p>For ordinary machine scalars, Kani checks addition, subtraction and multiplication against exact <code>i128</code> results narrowed to the signed build width. It checks minimum, maximum and the integer results of less-than, greater-than and equality against the widened operands. The checks exercise both the general numeric dispatch and the applicable scalar fast paths on i32 and i64. For ordinary integer division and remainder, both widths are checked against widened truncating arithmetic for every numerator with divisor −2, −1, 0, 1 or 2. Zero produces undefined and the signed minimum divided by −1 wraps. For arbitrary divisors, a separate compositional check verifies that numeric dispatch short-circuits zero and otherwise calls the corresponding Rust operation exactly once with the original signed operands and returns its result. A Z3 check verifies both called Rust operations against signed division and remainder, including the overflow pair. Packed arrays and bigint operands have separate semantics.</p>
+<p>For static C, the check compiles twelve Klong scalar entries with <code>kg compile c</code> and passes the emitted C, runtime header and a separate harness to CBMC with Z3. For every pair of machine integers, it verifies wrapping sum, subtraction, multiplication and negation, signed minimum and maximum, ordering, equality and match. For nonzero divisors it also verifies truncating signed integer division and remainder, including the wrapped minimum divided by −1. For zero divisors an instrumented trap handler records the code, source line and number of calls. A change that reported a bounds error for remainder by zero failed the check. It checks the C types' bit widths for all four requested integer/float width combinations. Restoring the former floating-tolerance implementation of integer match failed for 100000 and 100001. This verifies the generated translation units under CBMC's C semantics. Target C compiler code generation and FPGA synthesis require further evidence. <a href="https://github.com/briangu/klongpy/tree/main/.github/verification/static">Static source and C assertions</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/check-static-integers.sh">Verification command</a></p>
+<p>Kani also exercises the actual <code>num-bigint</code> construction and native <code>big::norm</code> on every signed <code>i128</code> value. On all four integer/float width combinations, the returned value is a machine integer exactly when it fits, and either representation preserves the input. This covers the normalization range needed for any product of two machine integers. The i32/f64 regression also replays the seven inputs previously reported by Kani. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/big.rs">Bigint implementation and harness</a></p>
+<p>For portable unsigned magnitude addition, the dependency checker extracts only <code>adc</code> and <code>__add2</code> from the <code>num-bigint</code> 0.5.1 source that Cargo resolves for <code>klong-core</code>. It checks the lockfile identity and the fingerprints of both functions. Kani compiles the extracted portable <code>adc</code> at both 32-bit and 64-bit limb widths. For every limb pair and carry input of zero or one, the output limb is the low part of the widened sum and the returned carry is its high bit. Lean interprets the checked <code>__add2</code> control flow as paired low limbs followed by carry propagation through the left suffix. Induction over any finite left slice proves the resulting little-endian magnitude plus its outgoing carry equals the sum, assuming the right slice fits within the left slice and both have valid limbs. Native regressions exercise 26 carry-chain cases across both widths, including propagation over 257 limbs and preservation of the left suffix after the carry clears. A mutation drops the incoming carry from the second high-loop iteration onward and fails both the source certificate and the size-2 replay. The connection from Rust control flow to the Lean model uses the reviewed extracted source. Architecture intrinsics, signed dispatch, allocation and the resizing wrapper have separate obligations. <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/check-bigint-add.py">Addition checker</a> · <a href="../assets/verification/BigintAdd.lean">Lean addition theorem</a></p>
+<p>The owned magnitude addition wrapper used by the signed same-sign branch selects the operand with greater capacity, choosing the left buffer on a tie. When that buffer is shorter, it copies the higher limbs of the borrowed operand into the buffer and passes only the borrowed low slice to <code>__add2</code>. It appends the final carry when nonzero. The source checker compiles the locked owned forwarding macro, the borrowed-operand addition and assignment implementations, and their inline and heap storage helpers together with the checked <code>__add2</code>. Lean proves exactness and canonicality for any finite pair of canonical magnitudes. Preparation preserves their sum and gives the buffer the greater input length. With no final carry, that width and sum exclude a redundant high zero. With a final carry, the appended one is the nonzero highest limb. The proof assumes successful storage operations with their slice semantics. Eighteen native cases across both widths check the result, including pointer reuse when the shorter operand has higher capacity. Removing the final carry push fails the source certificate and the actual wrapper replay. <a href="../assets/verification/BigintAdd.lean">Owned wrapper theorem</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/bigint-add.rs">Wrapper input cases</a></p>
+<p>For portable unsigned magnitude subtraction, the same locked dependency supplies <code>sbb</code> and <code>sub2</code>. Kani checks the compiled portable <code>sbb</code> for every limb pair and incoming borrow bit at both 32-bit and 64-bit widths against a widened difference. Lean models the fingerprinted <code>sub2</code> control flow as paired low limbs, borrow propagation and a final assertion. For any finite input slices with valid limbs, the assertion succeeds exactly when the right magnitude is at most the left, including when the right has extra zero limbs. On success the result represents their exact difference. The model also proves that a borrow propagates across a zero suffix of any length. Native runs call the extracted <code>sub2</code> at both widths to exercise borrow across up to 257 zeros, preservation past the limb that clears the borrow, and both forms of underflow. A mutation that loses the borrow on a zero limb fails the source certificate and the two-zero replay. The connection to the unbounded Lean theorem relies on review of the fingerprinted Rust control flow. The reverse in-place variant <code>sub2rev</code>, architecture-specific intrinsics, and the signed wrappers have separate obligations. <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/check-bigint-sub.py">Subtraction checker</a> · <a href="../assets/verification/BigintSub.lean">Lean subtraction theorem</a></p>
+<p>Owned opposite-sign addition subtracts the smaller magnitude from the larger with two owned <code>BigUint</code> operands. The subtraction checker fingerprints and compiles the actual noncommutative forwarding macro, its <code>Sub</code> invocation, the owned-left <code>Sub</code> implementation and the borrowed <code>SubAssign</code> implementation. They pass the right magnitude by reference and use the left as the destination for <code>sub2</code> before normalizing the result once. The native replay gives the right operand more capacity and checks the left buffer remains the destination in the vector-backed harness. It also checks a difference of one that needs a high zero removed and a zero difference that needs an empty representation. Removing normalization fails the fingerprint check and the difference-of-one replay. Lean composes the arbitrary-length <code>sub2</code> and normalization models to prove valid canonical digits and the exact magnitude after any successful owned subtraction. The wrapper replay models <code>BigDigits</code> storage with a vector. The separate <code>BigDigits</code> normalization check covers representation changes. The borrowed-left, owned-right subtraction route can use <code>__sub2rev</code> and <code>sub2rev</code> and is outside the owned <code>.exactadd</code> path. <a href="../assets/verification/BigintSub.lean">Owned subtraction proof</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/check-bigint-sub.py">Subtraction checker</a></p>
+<p>For magnitude comparison, the dependency uses limb count first. For equal counts it compares limbs from most to least significant. Lean proves that this order agrees with mathematical integer order for any finite canonical operands with limbs below their radix. Zero has no limbs, and every nonempty operand must end in a nonzero limb. For example, an extra high zero would make <code>[]</code> and <code>[0]</code> compare differently by length despite both denoting zero. The source certificate covers the locked <code>BigUint::cmp</code> delegation, <code>cmp_slice</code>, and the representation’s normalization check. Kani compares the compiled slice comparator with widened integer order for every pair of canonical values of up to two 32-bit or 64-bit limbs. The general theorem assumes the Rust slice iterators and lexicographic comparison implement their documented order. <a href="../assets/verification/BigintOrder.lean">Magnitude order proof</a></p>
+<p>For normalization, Lean proves that the retained low-order prefix has the same magnitude and valid digits, has no redundant high zero, and differs from the input only by a suffix of zeros. The Cargo-resolved source check covers the inline and heap representations, the last-nonzero search, truncation, and the <code>BigUint</code> delegation. Kani checks an arbitrary inline limb and three arbitrary heap limbs at each word width using the actual Rust normalization and normalized-state predicate. Native cases also exercise spare capacity that can move a singleton inline or shrink a multiword allocation. Selecting the first nonzero limb instead of the last lost the high digit of <code>[43, 0, 7, 0, 0]</code>. The unbounded argument assumes Rust iterator, vector truncation and capacity changes preserve the specified prefix. <a href="../assets/verification/BigintOrder.lean">Normalization theorem</a></p>
+<p>For signed addition, <code>Operation::wide</code> obtains two owned values from <code>big::int_of</code>, so its addition uses the locked dependency's <code>Add&lt;BigInt&gt; for BigInt</code>. The checker verifies that route and compiles that implementation, its sign-dispatch macro, and the original <code>from_biguint</code> and <code>ZERO</code> definitions in a harness with modeled magnitude operations. Kani checks every pair of eight-bit input magnitudes and both sign choices against a widened signed sum, including canonical cancellation. Lean proves that the same control flow preserves canonical sign and magnitude and gives the integer sum for arbitrary magnitudes when comparison, magnitude addition and ordered magnitude subtraction satisfy their arithmetic contracts. For unequal opposite signs, the larger magnitude determines the sign and the operands are subtracted in descending order. A mutation uses the losing sign and fails both the source certificate and the signed replay. The native exact-integer program also checks zero, same-sign addition, both operand orders for a negative result and equal cancellation at <code>10^80</code>. The proof abstracts magnitude allocation and the resizing wrappers. Klong’s result normalization has a separate check. <a href="../assets/verification/BigintAdd.lean">Signed addition theorem</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/check-bigint-add.py">Dependency checker</a></p>
+<p>Kani checks the production native argument collector with one outer positional slot followed by two machine-integer arguments. With arbitrary values in all three slots, the native argument vector contains exactly the two inner arguments in their original order on all four integer/float width combinations. A separate harness checks all four public registration names, arity, closure selection, operands, successful integer results and the returned error allocation on all four profiles. It observes insertion into the global registry and substitutes an arbitrary machine result or a range error at scalar dispatch. It checks the range error kind at construction and return on all four profiles, together with the identity of the error allocation. The written-call proof connects a resolved native value to ordered argument placement. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp.rs">Native argument collector</a></p>
+<p>A Kani observer runs the unchanged production <code>run_fn</code> in portable and hosted configurations with a resolved native dyad and two bound integer arguments. It checks one checkpoint before invocation, no invocation on checkpoint failure, and forwarding of the original argument count, arity, symbolic name and <code>Rc&lt;dyn Fn&gt;</code> allocation. The callback receives both integers in order. Success preserves the integer tag and value, and both failures preserve the error allocation. Both paths leave the enclosing slot and release the two call arguments. The observer models the checkpoint outcome, the three-slot state and the native runner boundary. It uses real reference counts and composes with the separate production argument-collector and cleanup checks. Decrementing the forwarded arity and skipping cleanup after checkpoint failure each failed verification. The full interpreter attempt with unrelated function branches stubbed remained in symbolic equation generation. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/function_runner.rs">Function runner</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/run_native_arm.rs">Kani observer</a></p>
+<p>The standalone native-call harness compiles the production argument collector, strict arity check, callback invocation and slot cleanup against modeled integer values and a fallible push. For all i64 argument values and callback outcomes above one enclosing slot, it checks that a collection or arity error skips the callback, that success or callback error propagates unchanged, and that only the enclosing slot remains. A real interpreter regression also interrupts a four-argument native call immediately before entry. Before the cleanup fix its fourth argument appeared in the next call. With wide arguments enabled, a separate four-argument proof checks argument order and cleanup on success and on failure at each of the three positional pushes. The original code failed the extra-slot assertion. The model abstracts heap ownership and callback side effects and assumes enough memory for the final append. <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/native_call.rs">Native dispatch harness</a> The wide-call proof checks the real three-slot collector separately from appending and invoking the fourth argument. It verifies the prefix values, order and vector capacity and each injected prefix-collection failure. The invocation check starts at that verified boundary and uses the production append, callback dispatch and cleanup. This decomposition keeps both checks within 5 GB peak resident memory on the verification host.</p>
+<p>A bounded startup check calls production <code>Interp::register</code> and <code>Interp::global</code> in a plain scope. It replaces interner initialization and name mapping with a consistent fixed mapping to slots 0 and 2 for the two registrations and slot 1 for an unbound name. Registration, storage and retrieval use their production implementations. The check verifies both stored symbol IDs, arities and callback identities and confirms the unbound lookup returns no value. It calls the retrieved dyad directly with arbitrary machine integers in order and checks its arbitrary captured result. The check passes on all four integer/float width combinations. Redirecting the second lookup to the empty slot made the check fail at retrieval. Interner behavior, other scope configurations and invocation through evaluator frames have separate obligations. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp.rs">Native registry check</a></p>
+<p>Kani also checks production <code>Interp::lookup</code> while the named step frame is active in the plain module. Its three slots hold an arbitrary machine total, a packed row of two arbitrary machine integers and the step function bound to <code>.f</code>. In the modeled registry the two exact primitive symbols occupy separate slots. Both lookups must recover the original callback allocation, symbol and dyadic arity. Giving the multiply slot the add callback fails even when its name and arity are correct. This check assumes the global entries have already been installed and uses a fixed mapping of distinct symbols to slots. It covers the portable and hosted speed configurations. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/interp/named_resolution_proofs.rs">Framed native lookup</a></p>
+<p>The fixed-width runtime startup check uses the real primitive registry and parser together. It traverses the installed step’s expression, reads each written callee’s symbol ID from that tree, and looks it up in that runtime. The registered name and arity must agree with the written call. Neither symbol is shadowed by a declared parameter, and the two callbacks must be distinct allocations. Lean computes the expected multiply-then-add binding sequence from its program and compares it with certificates emitted by fresh 32-bit and 64-bit integer runtimes. This checks startup in the plain module before any user redefinition. The framed lookup proof above starts with entries of this form. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-rt/tests/exact_notional_eval.rs">Runtime binding check</a> · <a href="../assets/verification/OrderedFold.lean">Lean program</a></p>
+<p>An interner regression starts from the production table of reserved names and operator glyphs. It seeds <code>.exactsub</code> as a shared-prefix name outside the fold, then inserts <code>.exactadd</code> and <code>.exactmul</code> in both orders. All three receive distinct positions, repeated interning and lookup preserve the positions and text, and a prefix that was never inserted stays absent. The check repeats the lookups and intern calls with independently allocated text, as the parser can supply. It also checks the existing <code>x</code> and <code>@</code> bindings. Storing <code>.exactmul</code> under the <code>.exactadd</code> key fails the regression. This covers those two insertion histories with successful allocation. The actual map's general behavior remains open in Kani, where even the one-entry attempt timed out. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/sym.rs">Interner regression</a></p>
+<p>The fixed, injective registry model uses three small slots. The native interner assigns successive 32-bit IDs and rejects new positions at or above <code>u32::MAX</code>, which the module link cache reserves for a missing symbol. Allocation limits can stop growth earlier. The parser's name-length limit bounds each qualified path to 127 keys. The qualified-name table stores the full IDs independently of the key count. Kani checks the production ID conversion at arbitrary native <code>usize</code> positions and the actual qualified metadata API from an empty table for one successful insertion with arbitrary 32-bit IDs and an arbitrary byte count. A multientry Rust test inserts out of order and checks the highest 24-bit base, the first base above it, and the highest admitted ID. Restoring the mask on metadata lookup or the unchecked cast on ID assignment makes the corresponding Kani check fail. The checks exercise finite metadata and integer conversion without allocating millions of symbols. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/sym.rs">Native ID and metadata checks</a></p>
+<p>Dictionary numeric equality and hashing share a conversion from a binary64 real key to an optional signed 64-bit integer. A Kani check compares the actual conversion with an independent decoder of the IEEE sign, exponent and fraction for every binary64 bit pattern. It verifies both the classification and the returned integer, including either sign of zero and the inclusive signed minimum. It checks rejection of fractions, positive 2⁶³, other out-of-range values, infinities and NaNs. Binary32 inputs widen exactly to binary64 before this conversion. A separate compositional check replaces the conversion with a consistent classification and proves that equal mixed machine-integer and real keys share a hash for all four 32- and 64-bit width combinations. These checks cover machine-integer keys and leave the promoted-integer hash path separate. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/value.rs">Dictionary key implementation and proofs</a></p>
+<p>For any finite sequence of keyed trades and any requested key, Lean proves that gathering price and quantity separately at the group's original positions gives precisely the two lists obtained by filtering the rows first. Thus any deterministic bucket function receives the same paired data in the same order, including when the key is absent. Reversing only the quantity indices in the native VWAP fixture changed two group values from 5.2 and 8.25 to 5.4 and 4.75 and failed the regression. The theorem assumes the position specification and the modeled column reads. For contiguous indices, Lean also proves that copying the slice produces the same ordered values once every index equals the starting position plus its offset. On a four-element packed floating column, Kani checks the production fast gather for every three-index request and every input bit pattern. It verifies result shape and selected bits for valid positions, including duplicates and negative indices, and fallback for any invalid position. Removing the interior check from the contiguous-copy shortcut failed both the bit and invalid-index assertions. Larger shapes and the reduction itself have separate obligations. <a href="../assets/verification/Notional.lean">Grouped gather proof</a> · <a href="https://github.com/briangu/klongpy/blob/main/tests/v2/programs/group_vwap.kg">Klong regression</a></p>
+<p>Dense-key selection also has a Rust proof on a 24-row input containing three arbitrary signed key values. It checks the exact span against widened arithmetic and verifies the index bounds on both integer widths.</p>
+<p>For ordinary promoted division and remainder, Lean proves that the quotient times the divisor plus the remainder reconstructs the dividend, that the remainder magnitude is smaller than the nonzero divisor, and that its sign follows the dividend. A desktop regression checks 64 quotient or remainder values per host against Python arithmetic, including negative divisors and dividends beyond binary64.</p>
+<p>Promoted integer true division rounds the exact ratio once, to the nearest target-format value with ties going to even. Bit-length checks resolve obvious overflow and underflow before shifting either operand. Remaining shifts are bounded by 1,075 bits for binary64 or 150 bits for binary32, including the exponent comparison. The subnormal range uses one fixed spacing, and a quotient that rounds to zero retains its sign. Rust tests compare raw bits at normal, subnormal and overflow midpoints on both float widths. The desktop regression compares binary64 result bits or the range error against Python integer true division. This covers those input families. Arbitrary-operand equivalence and memory use for very large integers have separate obligations. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/big.rs">Rust implementation</a> · <a href="https://github.com/briangu/klongpy/blob/main/tests/v2/test_exact_contract.py">Desktop oracle</a></p>
+<p>For the final encoding step, Kani runs the production integer-to-float conversion and <code>libm</code> power-of-two scaling against an independent formula for the IEEE bits. The input ranges over every admitted rounded significand and spacing, including zero, subnormals, carries and overflow to infinity. It checks both signs and the exact widening of the binary32 result to the function's binary64 return type. Increasing the binary32 scale by one failed the bit comparison. The proof starts after integer division and rounding. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/big.rs">Encoding and proof</a></p>
+<p>The executable bigint check compares all four exact operations across 17 signed operands, including neighbours of the binary64 exact-integer boundary and signed 64-bit limit. It checks the 1,156 expected values or error kinds against independent Python integer arithmetic on each desktop command. Run <code>python -m pytest -q tests/v2/test_exact_contract.py</code> for that check and <code>python -m pytest -q tests/test_correctness_inventory.py</code> to detect omissions when operator valences, adverb dispatch or the public system reference changes.</p>
+<h3 id="native-indexing-and-reductions">Native indexing and reductions<a class="headerlink" href="#native-indexing-and-reductions" title="Permanent link">&para;</a></h3>
+<p>For grade on a machine integer and a real, Kani checks both operand orders through the production comparator. An independent oracle decodes the IEEE sign, exponent and significand and compares integer magnitudes at a common binary scale. All four integer/float width pairs pass for arbitrary integer values and real bit patterns, including signed zero, subnormals, infinities and NaNs. Numeric NaNs sort after integers. Changing the comparator to convert the integer to float first failed on the i32/f32 build. This covers the comparator used for numeric row maxima and grade keys. Selection of those keys and sorting the whole sequence remain separate obligations. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/ops.rs">Comparator and proof</a></p>
+<p>For a finite sequence of composite keys, Lean proves that comparing keys only within runs of equal fingerprints detects duplicates exactly, provided the rows were sorted by fingerprint without losing or duplicating any. Distinct keys can have the same fingerprint. Kani separately checks the native duplicate scan, including its sort, on three rows with two arbitrary machine-integer key columns, with and without a replacement column. The proof supplies rank-one integer cell reads and a deliberately coarse parity hash. At both integer widths the scan rejects exactly the inputs with a repeated pair. Comparing only the first key field failed the check. The Klong regression uses the production hash. The pairs (1, 12) and (12, 431) share fingerprint 555894956 and update their own rows. General composite key types, allocation failures and larger native sorts remain separate obligations. <a href="../assets/verification/Arrays.lean">Sorted-run theorem</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/table.rs">Native scan</a> · <a href="https://github.com/briangu/klongpy/blob/main/tests/v2/programs/table_cases.kg">Index regression</a></p>
+<p>The mixed-list model allows atoms, empty lists and nonempty lists at different depths along the same axis. Its independent relation checks matching input and output positions recursively. An error witnesses all successful earlier siblings at every level of its path and either unequal lengths at the failed axis or the original scalar error. Scalar extension keeps the repeated operand on its original side. The concrete checks reject swapped subtraction operands and a later scalar failure, and require an unequal-length axis to fail before a child can report its scalar error. The theorem models the generic recursion in <code>atomic_in</code> with a pure scalar callback. Native <code>Value</code> traversal, result normalization, diagnostic representation, resource limits and dispatch to packed <code>array_op</code> still require implementation evidence. <a href="../assets/verification/Arrays.lean">Mixed-list model</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/ops.rs">Native atomic evaluation</a></p>
+<p>Lean proves that group membership partitions the input positions. Every row belongs to its own key, distinct keys have disjoint positions, and each group's positions increase strictly. The optimized Rust grouping test enumerates all 1,092 nonempty histories of one through six choices from three keys. It repeats each choice 32 times to exercise the packed and symbol paths, using both adjacent and widely spaced key IDs. For every output it checks first-seen group order, lengths and each original row position on both integer widths. These finite tests cover dense and sparse inputs, rectangular results and ragged results. <a href="../assets/verification/Arrays.lean">Array model</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/fast.rs">Native grouping test</a></p>
+<p>The dense grouping step uses the count for an integer key's offset from the minimum. Kani proves the production offset matches widened subtraction for arbitrary machine keys in a span that fits a slice index. The production run update adds an arbitrary fitting positive run length to the count and appends its slot exactly when the old count is zero. The check observes two arbitrary earlier order entries. A separate harness observes every location in a three-element output buffer and proves the production rectangular write changes only the reserved slot to the requested position and advances its cursor once. Both-width checks use the same helpers as the optimized loop. Redirecting a write to its neighboring slot made that check fail. Lean connects an empty count to a never-seen key and proves that for any finite run history, accumulated counts match the partition and the slot order matches scanning the expanded rows. The order contains distinct keys and extends its existing prefix. Successive writes within a rectangular group stay in its disjoint interval. The general model assumes valid counts and available space. Allocation, machine representation of very large positions, and end-to-end refinement of the native loops have separate obligations. <a href="../assets/verification/Arrays.lean">Grouping invariants</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/fast.rs">Native step checks</a></p>
+<table>
+<thead>
+<tr>
+<th>Implementation and domain</th>
+<th>Checked observation</th>
+<th>Boundary</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Native index normalization, arbitrary signed index and <code>usize</code> length on a 64-bit host, at both integer widths</td>
+<td>Every accepted offset is in bounds. Nonnegative indices select that position and a negative index counts back from the end. Exactly the out-of-bounds indices return a range error.</td>
+<td>Diagnostic text formatting is stubbed. Allocation is assumed to succeed.</td>
+</tr>
+<tr>
+<td>Packed two-column matrix, every representable row count and valid ordinal on the checked 64-bit host</td>
+<td>The production shape exposes rank two and row width two. Its row range starts at twice the ordinal, lies within the flat storage, and the borrowed row slice has exactly two cells.</td>
+<td>Zero-sized cells represent all positions without allocation. The copied integer values and their lookups have separate checks.</td>
+</tr>
+<tr>
+<td>Post-slice copy of two arbitrary machine integers with row dimensions <code>[2]</code></td>
+<td>The constructor used by <code>Value::item</code> returns a rank-one packed integer row of length two and preserves both values in order on all four integer/float width combinations. Swapping the copied cells failed the first field assertion.</td>
+<td>The input is a valid two-cell slice and allocation succeeds. The result is independent of the parent's row count and ordinal because the constructor receives only the slice and dimensions.</td>
+</tr>
+<tr>
+<td>Copying a trade row from a packed 2 × 2 integer matrix</td>
+<td>For all four integer cell values and either ordinal, the native row copy has rank one and contains the original price and quantity in order on all four integer/float width combinations.</td>
+<td>The row-copy check assumes allocation succeeds and covers this matrix shape.</td>
+</tr>
+<tr>
+<td>Selecting a trade from a list of two separately allocated packed integer rows</td>
+<td>For arbitrary fields and either ordinal, <code>Value::item</code> retains the original row allocation. Scalar indexing after dropping the parent returns the requested field and integer tag. Selecting the neighboring row failed the allocation identity assertion.</td>
+<td>The bounded harness starts with one owner per row and assumes successful initial allocation. The general theorem assumes Rust slice indexing and <code>Rc</code> retention preserve the ordered entry.</td>
+</tr>
+<tr>
+<td>Native scalar <code>@</code> on a packed two-integer row, arbitrary field values and either index</td>
+<td>Both fields retain their value and integer tag on all four integer/float width combinations with <code>speed</code> both enabled and disabled.</td>
+<td>This domain covers the price and quantity field accesses in the notional step. Other ranks, types and indices have separate obligations.</td>
+</tr>
+<tr>
+<td>Pairwise reduction split, every representable interval</td>
+<td>Intervals up to 128 elements are leaves. Every larger interval splits strictly inside its bounds at the largest multiple of eight at or below half its length.</td>
+<td>This verifies the index arithmetic used to recurse.</td>
+</tr>
+<tr>
+<td>Native eight-lane update on arbitrary lane and result bits, at both float widths</td>
+<td>The update calls its addition operation for lanes 0 through 7 in order. Every call receives the previous and incoming value at that lane, and its result is written to that lane. Reading a neighboring incoming lane fails the assertion.</td>
+<td>The observer supplies addition results. The numeric addition and the horizontal reduction have separate checks.</td>
+</tr>
+<tr>
+<td>Native packed dot and sum, first product plus one eight-lane block</td>
+<td>For nine input pairs, Kani compares result bits with separately materialized products and the native sum. Each operand independently ranges over both signs of zero, one and two raised to the number of significand bits. This covers cancellation and signed zero at both float widths.</td>
+<td>Other lengths, other bit patterns, compiler-generated instructions and parallel dispatch require separate evidence.</td>
+</tr>
+<tr>
+<td>Native packed sum, second eight-lane block and one tail value</td>
+<td>At each float width Kani checks the production leaf against an independently written rounding tree for every combination of 16 lane choices and both signs of tail zero. The first block chooses one or a power of two at the precision boundary for each lane. The second chooses one or the negative of that power. Pairing a lane with its neighbor in the second block fails the bit comparison.</td>
+<td>The numeric result check covers these 131,072 combinations at each width. Native numeric equivalence for arbitrary floating operands and block counts remains open.</td>
+</tr>
+</tbody>
+</table>
+<p>For any finite sequence of full blocks, the Lean theorem <code>indexed_blocks_refine_lane_schedule</code> composes the checked update into eight ordered lane folds. The first block seeds the lanes, and each subsequent block contributes its corresponding field once. Kani checks that Rust's <code>as_chunks::&lt;8&gt;()</code> yields the expected number of blocks and remaining cells for every logical slice length, and that each successful advance of the slice iterator consumes one block. That length proof uses zero-sized elements. The composition assumes that the Rust slice iterator yields the input blocks in order and uses the production floating addition as the scalar operation. The lane proof leaves floating rounding and NaN payload semantics to that operation. <a href="../assets/verification/Reduction.lean">Lane recurrence</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/reduce.rs">Native block update</a></p>
+<p>For the desktop dot scheduler, Lean proves by induction on the interval length that every finite <code>partial</code> schedule gives the same result as the serial <code>reduceRange</code> under an ordered join. A task budget of zero or one or a leaf interval delegates to serial reduction. At a split both children have positive smaller budgets whose sum is the original budget, and the same aligned midpoint partitions both operands. The verification script compiles the production <code>partial</code> body and the actual <code>reduce::split</code>. Its one-step observer checks the serial call or both child lengths and budgets for arbitrary machine lengths and tasks with zero-sized slices. A second check uses separate tagged buffers up to 260 elements to observe both operand identities and offsets and distinguish the left and right results. Either closure may finish first. Swapping the combined results or shifting the second input's split fails its corresponding check. The model assumes equally long inputs, successful pure worker reductions, Rust slice semantics, and the locked Rayon's guarantee that the closures' results return in argument order. Actual concurrent execution has a separate odd-sized dot bit regression. Pool creation, workload policy, and floating-point arithmetic have separate obligations. <a href="../assets/verification/Reduction.lean">Scheduler theorem</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/dot_scheduling.rs">Native scheduling harness</a> · <a href="https://docs.rs/rayon-core/1.13.0/rayon_core/fn.join.html">Rayon join contract</a></p>
+<p>Run <code>bash .github/verification/check-runtime-rust.sh</code> with Kani 0.68.0, or run the mixed-width field check below from <code>native/</code>. On i32/f64 the runtime declares the scalar float variant after the pointer-backed values. With the former declaration order Kani reported invalid reads on valid inputs. A standalone safe Rust reproducer wraps a reference-counted −1 in an enum and immediately reads it. Native Rust and Miri return −1. Kani rejects that read in the former order and verifies the control using the same pointer directly. The shipped order passes the production row-copy and field-lookup proofs. <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/mixed_layout_repro.rs">Standalone reproducer</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/ops.rs">Index harnesses</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-core/src/reduce.rs">Reduction harnesses</a></p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>cargo<span class="w"> </span>kani<span class="w"> </span>-Z<span class="w"> </span>stubbing<span class="w"> </span>-p<span class="w"> </span>klong-core<span class="w"> </span>--no-default-features<span class="w"> </span>--features<span class="w"> </span>int32<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span>--harness<span class="w"> </span>integer_pair_field_lookup<span class="w"> </span>--default-unwind<span class="w"> </span><span class="m">5</span>
+</code></pre></div>
+<p>The exact rational rounding model first uses the leading powers of two of the numerator and denominator to locate their quotient within two adjacent binary exponent ranges. Lean checks that shifting the operand selected by the exponent difference distinguishes those ranges. Rounding then works in units of the final binary spacing. For every nonnegative numerator and positive denominator, its chosen integer minimizes the absolute error over all integer magnitudes and chooses the even neighbor at a tie. Comparing twice the division remainder with the denominator and inspecting the quotient’s low bit implements this decision. At the bottom of the subnormal range, half a unit rounds to zero and any numerator one unit above that midpoint rounds up when the denominator is unchanged. The rounded significand stays within the target precision, including the one possible carry into the next exponent. Lean also proves that the nearest point at the selected spacing minimizes distance over all finite candidates at finer and coarser binary spacings, assuming the mathematical value lies in the selected binade or uses the minimum spacing. For arbitrary positive integer magnitudes the theorem <code>rounded_ratio_minimizes</code> derives the binade from the leading bits in minimum-subnormal units, applies the minimum-spacing clamp and bounds the rounded significand. It proves that the selected magnitude minimizes distance across binades. At the upper midpoint of the last finite binade the odd lower neighbor rounds up to the carry. The exponent in minimum-subnormal units equals the original bit-length difference adjusted by the runtime’s one-sided comparison, then clamped at zero. This relation holds even when the numerator is shorter than the denominator. Removing the common power of two from numerator and denominator preserves the rounded integer, justifying the single-operand shift used for division. Kani checks the production spacing calculation against the same minimum-unit grid on all four width combinations. The implementation’s arbitrary-length bit-count, comparison, shift and quotient operations still require refinement. <a href="../assets/verification/Exact.lean">Rounding model</a></p>
+<p>Lean also characterizes both endpoints for every positive denominator. In units of the smallest subnormal, a nonnegative ratio rounds to zero precisely when it is at or below half a unit. In units of the spacing between the largest finite values, let <code>L</code> be the largest finite significand, which is odd. Rounding exceeds <code>L</code> precisely when <code>2 × numerator ≥ (2L + 1) × denominator</code>. Equality rounds toward the infinity encoding. Lean also proves that the two early returns based on the difference in operand bit lengths are conservative. The underflow branch is strictly below half the minimum spacing, and the overflow branch is strictly above the next power of two after the last finite binade. This uses the mathematical bit length of each positive magnitude. The native significand check separately covers encoding the carry at the largest scale. <a href="../assets/verification/Exact.lean">Endpoint proofs</a></p>
+<h3 id="ipc-integer-encoding-and-decoding">IPC integer encoding and decoding<a class="headerlink" href="#ipc-integer-encoding-and-decoding" title="Permanent link">&para;</a></h3>
+<p>Kani uses the production object codec after tag selection for a signed long atom and a long vector containing two words. Each octet and the byte order are arbitrary, including the vector attribute. The independent oracle assembles the signed value from byte positions. The i64 build returns the exact integer atom or both ordered packed integer fields. The i32 build returns the same values when they fit and returns a message-level value range error if either input field falls outside the i32 bounds. Narrowing a long before the production range check fails that assertion. On both builds the production atom encoder writes the profile's signed integer tag and all little-endian payload bytes for an arbitrary machine integer. The checks assume complete object payloads, a valid vector count of two and successful allocation. An empty interner is supplied, and unexpected symbol operations fail the checks. Diagnostic formatting is omitted. Public tag dispatch and framing have separate golden-vector tests. Longer vectors, mixed and table objects, promoted integers and transport delivery have separate obligations. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-ipc/src/codec/integer_proofs.rs">IPC integer harnesses</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-ipc/tests/vectors.rs">Golden vectors</a></p>
+<p>An application schema must also say how to interpret a numeric field. For example, q has typed nulls. A q long null can arrive in Klong as an integer, so exact preservation of its wire bits alone cannot tell a financial calculation whether an amount is missing. That distinction belongs in the contract between peers. <a href="../from-kdb/#nulls-undefined">Klong and q null semantics</a></p>
+<h3 id="ipc-response-matching">IPC response matching<a class="headerlink" href="#ipc-response-matching" title="Permanent link">&para;</a></h3>
+<p>Kani calls the production <code>Session::match_response</code> with an outer queue and two nested service queues. From outermost to innermost, the checked starting lengths are <code>[2, 1, 2]</code>, <code>[1, 2, 0]</code>, and <code>[2, 0, 0]</code>. The request IDs are arbitrary nonzero <code>u32</code> values, and each request has an arbitrary blocking flag and optional microsecond deadline. The checks require the oldest ID from the deepest nonempty queue, removal of only that request, and preservation of every other request's fields and position. The outer-only case drains both requests and checks that the next match yields no ID and leaves all queues empty. Searching from the outermost level first or removing from the back of the queue each fails the checks. The harnesses construct the ready queue states directly and assume successful allocation. Queue shapes beyond those listed, request registration and service transitions, message decoding, delivery and retry effects remain separate obligations. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-ipc/src/session/response_proofs.rs">Native response matcher harnesses</a></p>
+<h3 id="crash-histories-and-live-restart-tests">Crash histories and live restart tests<a class="headerlink" href="#crash-histories-and-live-restart-tests" title="Permanent link">&para;</a></h3>
+<p>The native binary-file checks run the production encoder and decoder for the journal’s one-, four- and eight-byte fields on a little-endian i64 host. Kani checks all possible values of two input fields, independently selected byte positions, the signedness of decoded values and range rejection during narrowing. It also checks that an incomplete eight-byte field within a prefix of up to 15 bytes gives a range error. Allocation is assumed to succeed. These claims cover the byte conversion and its borrowed-slice path. Full frame parsing, I/O and the crash boundary have separate obligations. <a href="https://github.com/briangu/klongpy/blob/main/native/klong-host/src/binary_files.rs">Native codec harnesses</a></p>
+<p>The Klong journal calls <code>.crc32</code> over four encoded payload columns and over the first 28 bytes of a KGT2 header. Kani uses the portable fallback constructor of the same locked CRC dependency. It checks an empty update followed by one octet, and a single update of a two- or three-octet buffer. All octets and the initial CRC are symbolic, and the initial byte count may be any value for which the updated total fits. The checks compare the byte count and final checksum with the independent bit-at-a-time reflected IEEE CRC-32 recurrence. A temporary copy of the dependency with its byte loop limited to the first octet passes the original one-octet check and fails the multi-octet checksum assertion. Lean proves that the bit-at-a-time model gives the same checksum over any finite sequence of chunks as over their concatenation. It also proves that complementing the state around each octet gives the same result as complementing only at the beginning and end of the bytewise fold. <a href="../assets/verification/JournalCrc.lean">CRC model</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-host/src/binary_files/crc_proofs.rs">Native CRC harness</a></p>
+<p>A separate CI check compiles the actual portable baseline and table sources resolved for <code>klong-host</code> by Cargo. It checks the locked <code>crc32fast</code> 1.5.5 revision and checksum. It matches each of the 4,096 table entries to the independent polynomial recurrence for one input byte and zero or more following zero bytes. The slicing check runs the zero vector and every single-bit raw-state or input vector at each length from 0 through 127. This gives 69,248 comparisons and reaches every remainder both before and after one 64-byte unroll. For a fixed length the table recurrence, XOR, and byte selection are linear over bits after removing the external complements. The table check detects a flipped bit at slice 15, byte 255. Changing the portable loop to advance 15 bytes after a 16-byte fold fails at length 64. <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/check-crc32fast.py">Portable CRC check</a> · <a href="https://github.com/briangu/klongpy/blob/main/.github/verification/crc32fast.rs">Rust basis runner</a></p>
+<p>The same CI check matches the complete <code>update_fast_16</code> function against a restricted Rust token template and extracts its loop constants. Lean checks the resulting control certificate and proves by induction over the remaining input length that the two loop stages preserve the reference fold for any number of iterations. The model follows each 64-byte group as four consecutive calls and each residual 16-byte block as one call. Each call gets the whole remaining suffix, and the model keeps the resulting state and advances the slice as in the Rust function. The proof assumes that <code>fold_16</code> computes the raw reference fold over the first 16 bytes of any sufficiently long suffix and that <code>update_short</code> computes the complemented reference checksum for a suffix shorter than 16 bytes. The table and basis checks supply evidence for these local premises. A temporary mutation that flips the state only on the second or later 64-byte iteration passes the 0–127 basis checks and fails the control certificate. At length 128 the mutant also fails the checksum comparison. General Rust semantics and architecture-specific dispatch remain separate obligations. <a href="../assets/verification/JournalCrc.lean">Lean loop theorem</a> · <a href="../assets/verification/JournalCrc.plan">Control certificate</a></p>
+<p>Kani checks the production <code>chunks</code> function that supplies bytes to each CRC update and to the writer. For any 28 metadata octets it sends one unchanged buffer. For arbitrary signed integer cells in a two-row, four-column payload, it sends the same 64 little-endian bytes as one packed chunk or four generic column chunks. Reversing the production list traversal fails the byte-order assertion. Lean proves that encoding columns separately and flattening those byte chunks yields the flat word encoding in column order for any finite history, and that the reference checksum agrees for both update layouts. The implementation checks assume successful allocation, a valid input shape and a 64-bit little-endian host. The callback observes the bytes before checksum evaluation or file I/O. The arbitrary-length model assumes the encoder supplies the same wire sequence at larger sizes. <a href="../assets/verification/Kgt2Header.lean">Payload chunk theorem</a> · <a href="https://github.com/briangu/klongpy/blob/main/native/klong-host/src/binary_files.rs">Native encoder harness</a></p>
+<p>The KGT2 length model uses the decoder's 28-byte metadata read, separate four-byte header CRC and four eight-byte words per payload row. It checks that each metadata field fits its read and that the configured row bound reserves at least 96 bytes below 256 MiB. For any finite history of valid frames and any byte cut, the model proves the scanner keeps every complete record before the cut. It reports clean at a record boundary and torn after any positive partial record. The native strict Klong fixture loads the actual journal module and scans all 161 cuts of a 160-byte history encoded independently with Python's little-endian struct format and CRC. It checks the report, exact visitor output in sequence order and the bytes of the unmodified file. Separate fixtures cover the maximum admitted row count, invalid metadata and an exclusive sequence bound beyond the signed limit. These checks model stationary files and verify concrete runs of the production parser. Other byte histories, concurrent mutation, failed reads, and persistent storage behavior have separate implementation obligations. <a href="../assets/verification/JournalFrames.lean">Length model</a> · <a href="https://github.com/briangu/klongpy/blob/main/tests/v2/test_journal_frames.py">Native scanner test</a></p>
+<p>The wire-header proof composes the signed little-endian word model with the CRC and frame-length models. It proves extraction and decoding of day, starting sequence and row count from their exact byte slices. The header CRC input is the first 28 bytes, its wire word is bytes 28–31, and the payload begins at byte 32. Both CRC fields decode to the signed representation of the same 32 bits. The native fixture checks production parser subtrees against these field and range snapshots, including the separate KGT1 branch, the short-read guards and the four-column payload reshape. An independent fixture sets the high bit of both CRC words and exercises damage to each range. It recomputes the header CRC after changing the stored payload CRC so the payload check itself must reject the frame. Moving the production decoder's payload CRC offset from 24 to 23 in a temporary copy rejects the known-good frame. The proof assumes successful sequential file reads, correct byte slicing and primitive evaluation; whole-program refinement and hardware CRC execution remain separate. <a href="../assets/verification/Kgt2Header.lean">Header model</a> · <a href="../assets/verification/Kgt2Fields.ast">Field snapshot</a> · <a href="../assets/verification/Kgt2HeaderRanges.ast">Header reads</a> · <a href="../assets/verification/Kgt2PayloadRanges.ast">Payload reads</a></p>
+<p>The historical service once accepted <code>100, 101, 101, 103</code> for a four-trade session beginning at 100. Its row count and endpoints agreed with the watermark. The Klong regression now requires the transaction to roll back, then seals a corrected batch and replays its receipt. The service inspects the stored rows again on a retry, including sessions created by older versions. A second transfer contained a decimal price of 11.5, which DuckDB originally rounded to 12. The regression now checks rejection before a receipt and preserves an integer price of 9007199254740993 in a corrected batch. All five transfer columns must use integral types and fit signed 64-bit storage. Both writers and the head reject a roll on the final representable day before recording close intent. The regressions append another trade after the rejection. The sequence check admits any physical row order. Comparing every field with an independent source history remains necessary for a payload-integrity claim. <a href="../assets/verification/Archive.lean">Archive theorem</a> · <a href="https://github.com/briangu/klongpy/blob/main/tests/v2/programs/tickerplant_seal.kg">Klong regression</a></p>
+<p>The archive verifier formerly accepted a reversed interval from the signed maximum to the signed minimum when a stored row matched the wrapped extrema. The verifier and seal now share the signed coordinate and nonempty interval guard. Lean checks that their row count and inclusive upper bound are exact under signed 64-bit arithmetic for every admitted interval. It also proves that matching the verifier's five SQL observations implies a complete interval with no null sequences or payload fields. This assumes DuckDB reports the correct row count, distinct nonnull sequence count, extrema and missing-field count for the same selected rows. The native parser checks the guard, aggregate query, comparison tuple and integer conversion macro against a snapshot also checked by Lean. The strict Klong fixture verifies rejection of empty or reversed intervals, a whole-value real column, an unsigned value beyond the signed limit and a null sequence on retry. It seals and retries at the largest signed exclusive end with shuffled rows and both signed payload extrema. Removing <code>DISTINCT</code> in a scratch query makes its duplicate-and-gap check fail. Exact casting within the SQL macro, transaction semantics and transfer payload identity rely on separate evidence. <a href="../assets/verification/Archive.lean">Admission theorem</a> · <a href="../assets/verification/ArchiveAdmission.ast">Parser snapshot</a></p>
+<p>Two pre-existing destination schemas exposed payload changes despite a successful seal. Positional insertion swapped fields in a table with reordered columns, and a floating destination rounded a price above 2⁵³. The production insert now names its destination fields and verifies their <code>BIGINT</code> types before receipt. The native test loads the actual HDB, uses reordered integer source and destination columns, compares every field after sealing, retries without the transfer file and reopens the database. It checks rollback for a floating destination. Scratch SQL variants that swap two projection expressions or pass price through binary64 still seal and fail the per-field oracle. Lean proves that the filtered schema count covers every requested name, that a successful modeled integer cast preserves the exact value, and that projection preserves each named <code>seq</code>, <code>ts</code>, <code>sym</code>, <code>px</code> and <code>qty</code> field under any physical column order. The parser snapshot connects those names to the actual source casts, destination list and schema check. The proof assumes DuckDB reads the intended Parquet values, reports the schema with distinct column names and correct types, implements exact signed integer casting and named insertion, and commits the transaction atomically. Source-file selection, external modification and equivalence to an upstream journal batch require independent evidence. <a href="../assets/verification/Archive.lean">Field theorem</a> · <a href="../assets/verification/ArchiveTransfer.ast">Transfer snapshot</a> · <a href="https://github.com/briangu/klongpy/blob/main/tests/v2/programs/tickerplant_archive_payload.kg">Native transfer fixture</a></p>
+<p>The Lean checker enumerates histories of up to nine transitions with two distinguishable rows. It skips empty syncs, empty closes and duplicate receipts or commits. Of 7,751 nonempty histories, 2,401 ended in a crash. Every one preserved the promised cursor and ordered prefix. Cuts include loss of a publish reply after sync, loss of the historical import reply and crash immediately after the journal advances. The inductive theorem applies to every finite history of the modeled transitions. With premature acknowledgment enabled, the shortest failing history was a write of row 7, an acknowledgment, then a crash. <a href="../assets/verification/Recovery.lean">Recovery theorem and executable search</a></p>
+<p>The native tests make a temporary copy of the Klong head or historical service and exit the process at a specific boundary. After restarting the unmodified services they compare sequence, timestamp, symbol, price and quantity with the original input, including across a day boundary. A faulty head that acknowledges a batch while skipping its WAL append passes the live read and fails the same prefix check after restart. These tests assume an intact local disk and exercise selected implementation histories. <a href="https://github.com/briangu/klongpy/blob/main/tests/v2/test_tickerplant.py">Native recovery tests</a></p>
+<p>The journal sync check uses the production head and replaces only the second batch’s sync call in a temporary journal copy with an injected error. The real writer produces a full, CRC-valid pending record before that call. The head returns the error, rolls back the live insertion and keeps the acknowledged cursor. After stopping the head, the fixture retains zero bytes of the pending record, all but its final byte, or the full record. In all three cases the unmodified head recovers the exact acknowledged rows. It truncates a torn record and accepts the retry at the previous cursor. When the complete record survives, the head recovers both batches, advances its cursor and rejects a retry at the old sequence. A negative control swallows the same error and returns a higher receipt. The restart oracle then rejects the missing promised rows. The recovery theorem checks that receipt growth requires a drained WAL with its rows applied and that an unsynced write followed by crash and restart preserves the durable history and old receipt. For any durable batch history, row values and retained byte count in one following valid frame, Lean proves that the length scanner selects the durable rows in order and selects the entire pending batch exactly when its last byte survives. The theorem connects that scanner result to a crash and restart of the recovery model, with the original receipt and exactly those rows available for replay. Later modeled transitions preserve the acknowledged prefix. This assumes surviving bytes form an intact prefix of the write. The native tests exercise three retained lengths at the production sync boundary. Storage behavior during a failed sync or power loss has a separate obligation. <a href="../assets/verification/Recovery.lean">Recovery model</a> · <a href="https://github.com/briangu/klongpy/blob/main/tests/v2/test_tickerplant.py">Sync failure regression</a></p>
+<h2 id="reconciled-language-and-library-cases">Reconciled language and library cases<a class="headerlink" href="#reconciled-language-and-library-cases" title="Permanent link">&para;</a></h2>
+<p>All seven cases below failed on the original native and Python-hosted builds. Both desktop commands now satisfy the expected column. A printed character and a printed string distinguish two results that can match under <code>~</code>. These expectations run in the ordinary corpus. <a href="https://github.com/briangu/klongpy/blob/main/conformance/cases/20-monads.cases">Monads</a> · <a href="https://github.com/briangu/klongpy/blob/main/conformance/cases/70-strings.cases">Strings</a> · <a href="https://github.com/briangu/klongpy/blob/main/conformance/cases/40-lists.cases">Indexing</a> · <a href="https://github.com/briangu/klongpy/blob/main/conformance/cases/30-arith.cases">Math</a></p>
+<table>
+<thead>
+<tr>
+<th>Program</th>
+<th>Expected</th>
+<th>Before the fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>*"abc"</code></td>
+<td>character <code>0ca</code></td>
+<td>string <code>"a"</code></td>
+</tr>
+<tr>
+<td><code>*|"hello"</code></td>
+<td>character <code>0co</code></td>
+<td>string <code>"o"</code></td>
+</tr>
+<tr>
+<td><code>[1 2 3]@1.0</code></td>
+<td><code>type</code> error</td>
+<td>whole list <code>[1 2 3]</code></td>
+</tr>
+<tr>
+<td><code>%"a"</code></td>
+<td><code>type</code> error</td>
+<td><code>range</code> error</td>
+</tr>
+<tr>
+<td><code>&amp;"a"</code></td>
+<td><code>type</code> error</td>
+<td><code>range</code> error</td>
+</tr>
+<tr>
+<td><code>rnd'[2.5 -2.5]</code></td>
+<td><code>[2 -2]</code> under the documented half-toward-zero rule</td>
+<td><code>[3 -3]</code></td>
+</tr>
+<tr>
+<td><code>rndn(1.25;1)</code></td>
+<td><code>1.2</code> under the same rule at one decimal place</td>
+<td><code>1.3</code></td>
+</tr>
+</tbody>
+</table>
+<p>Load <code>math</code> before the last two expressions. The tie rule applies to the represented real after decimal scaling. Choosing a monetary scale and rounding policy belongs to the application.</p>
+<p>For a new discrepancy, record the smallest program, profile, expected outcome and independent derivation. Run the same program after the change, including nearby inputs and relevant representations. Move a pending case to the ordinary corpus when both desktop paths satisfy its contract. <a href="../roadmap/#implementing-the-correctness-specification">Implementation milestones</a></p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": [], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"alias": true, "default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

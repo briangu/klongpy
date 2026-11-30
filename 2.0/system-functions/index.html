@@ -11,7 +11,7 @@
         <link rel="canonical" href="https://www.klongpy.org/2.0/system-functions/">
       
       
-        <link rel="prev" href="../differences/">
+        <link rel="prev" href="../correctness-coverage/">
       
       
         <link rel="next" href="../conformance/">
@@ -1048,6 +1048,62 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../correctness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../correctness-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -6947,22 +7003,33 @@
 <a id="__codelineno-113-3" name="__codelineno-113-3" href="#__codelineno-113-3"></a>If the table is indexed, then the appropriate columns will be used as keys when
 <a id="__codelineno-113-4" name="__codelineno-113-4" href="#__codelineno-113-4"></a>inserting values.  If the table is unindexed, then the values are appended.
 <a id="__codelineno-113-5" name="__codelineno-113-5" href="#__codelineno-113-5"></a>
-<a id="__codelineno-113-6" name="__codelineno-113-6" href="#__codelineno-113-6"></a>Examples:
-<a id="__codelineno-113-7" name="__codelineno-113-7" href="#__codelineno-113-7"></a>
-<a id="__codelineno-113-8" name="__codelineno-113-8" href="#__codelineno-113-8"></a>    t::.table(d)
-<a id="__codelineno-113-9" name="__codelineno-113-9" href="#__codelineno-113-9"></a>    .insert(t;[1 2 3])
-<a id="__codelineno-113-10" name="__codelineno-113-10" href="#__codelineno-113-10"></a>
-<a id="__codelineno-113-11" name="__codelineno-113-11" href="#__codelineno-113-11"></a>    for batch inserts supply an array of arrays:
-<a id="__codelineno-113-12" name="__codelineno-113-12" href="#__codelineno-113-12"></a>
-<a id="__codelineno-113-13" name="__codelineno-113-13" href="#__codelineno-113-13"></a>    .insert(t;[[1 2 3] [4 5 6]])
+<a id="__codelineno-113-6" name="__codelineno-113-6" href="#__codelineno-113-6"></a>An empty batch [] leaves a writable table unchanged. A mixture of scalars
+<a id="__codelineno-113-7" name="__codelineno-113-7" href="#__codelineno-113-7"></a>and lists at the top level is a single row, as in .insert(t;[[1 2] "value"]).
+<a id="__codelineno-113-8" name="__codelineno-113-8" href="#__codelineno-113-8"></a>When every top-level item is a list, a width-matching input can also be a
+<a id="__codelineno-113-9" name="__codelineno-113-9" href="#__codelineno-113-9"></a>single row if every cell in the first stored row is a list. A correctly
+<a id="__codelineno-113-10" name="__codelineno-113-10" href="#__codelineno-113-10"></a>shaped batch with list-valued cells is read as a batch. Wrap an all-list
+<a id="__codelineno-113-11" name="__codelineno-113-11" href="#__codelineno-113-11"></a>row in a one-row batch to specify it explicitly, as in
+<a id="__codelineno-113-12" name="__codelineno-113-12" href="#__codelineno-113-12"></a>.insert(t;,[[1 2] [3 4]]).
+<a id="__codelineno-113-13" name="__codelineno-113-13" href="#__codelineno-113-13"></a>
+<a id="__codelineno-113-14" name="__codelineno-113-14" href="#__codelineno-113-14"></a>Examples:
+<a id="__codelineno-113-15" name="__codelineno-113-15" href="#__codelineno-113-15"></a>
+<a id="__codelineno-113-16" name="__codelineno-113-16" href="#__codelineno-113-16"></a>    t::.table(d)
+<a id="__codelineno-113-17" name="__codelineno-113-17" href="#__codelineno-113-17"></a>    .insert(t;[1 2 3])
+<a id="__codelineno-113-18" name="__codelineno-113-18" href="#__codelineno-113-18"></a>
+<a id="__codelineno-113-19" name="__codelineno-113-19" href="#__codelineno-113-19"></a>    for batch inserts supply an array of arrays:
+<a id="__codelineno-113-20" name="__codelineno-113-20" href="#__codelineno-113-20"></a>
+<a id="__codelineno-113-21" name="__codelineno-113-21" href="#__codelineno-113-21"></a>    .insert(t;[[1 2 3] [4 5 6]])
 </code></pre></div>
 <h3 id="index"><code>.index</code><a class="headerlink" href="#index" title="Permanent link">&para;</a></h3>
 <p><code>.index(x;y)</code> [Create-Table-Index]</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-114-1" name="__codelineno-114-1" href="#__codelineno-114-1"></a>Creates an index on the table "x" as specified by the columns in array "y".
-<a id="__codelineno-114-2" name="__codelineno-114-2" href="#__codelineno-114-2"></a>An index may be one or more columns.
-<a id="__codelineno-114-3" name="__codelineno-114-3" href="#__codelineno-114-3"></a>
-<a id="__codelineno-114-4" name="__codelineno-114-4" href="#__codelineno-114-4"></a>t::.table(d)
-<a id="__codelineno-114-5" name="__codelineno-114-5" href="#__codelineno-114-5"></a>.index(t;["a"])
+<a id="__codelineno-114-2" name="__codelineno-114-2" href="#__codelineno-114-2"></a>An index may be one or more columns. If two existing rows have the same
+<a id="__codelineno-114-3" name="__codelineno-114-3" href="#__codelineno-114-3"></a>values across all index columns, the index creation fails. Indexed cells
+<a id="__codelineno-114-4" name="__codelineno-114-4" href="#__codelineno-114-4"></a>must be valid dictionary keys. Replacing a key column must preserve
+<a id="__codelineno-114-5" name="__codelineno-114-5" href="#__codelineno-114-5"></a>the uniqueness of the index.
+<a id="__codelineno-114-6" name="__codelineno-114-6" href="#__codelineno-114-6"></a>
+<a id="__codelineno-114-7" name="__codelineno-114-7" href="#__codelineno-114-7"></a>t::.table(d)
+<a id="__codelineno-114-8" name="__codelineno-114-8" href="#__codelineno-114-8"></a>.index(t;["a"])
 </code></pre></div>
 <h3 id="rindex"><code>.rindex</code><a class="headerlink" href="#rindex" title="Permanent link">&para;</a></h3>
 <p><code>.rindex(x)</code> [Reset-Table-Index]</p>

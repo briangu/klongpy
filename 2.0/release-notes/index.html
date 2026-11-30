@@ -1446,6 +1446,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../correctness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../correctness-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../system-functions/" class="md-nav__link">
         
   
@@ -3225,13 +3281,13 @@
 <a id="__codelineno-46-3" name="__codelineno-46-3" href="#__codelineno-46-3"></a>?&gt; [1 1]:$["12" "x"]
 <a id="__codelineno-46-4" name="__codelineno-46-4" href="#__codelineno-46-4"></a>[12 :undefined]
 </code></pre></div>
-<p><strong>Several operators that crashed or looped now return a value or a Klong error.</strong> <code>$[1 2 3]</code> recursed until Python stopped it. <code>|5</code> was a <code>TypeError</code>. <code>&amp;/"abc"</code> and <code>+/"abc"</code> failed on a string; they now give <code>0ca</code> and a type error. <code>[2 2]:^[]</code> and <code>5:^[]</code> raised a <code>ZeroDivisionError</code>. A dictionary joined with something that is not a two-member list was silently ignored.</p>
+<p><strong>Several operators that crashed or looped now return a value or a Klong error.</strong> <code>$[1 2 3]</code> recursed until Python stopped it. <code>|5</code> was a <code>TypeError</code>. <code>&amp;/"abc"</code> and <code>+/"abc"</code> now report a Klong type error for operands their dyads cannot combine. <code>[2 2]:^[]</code> and <code>5:^[]</code> raised a <code>ZeroDivisionError</code>. A dictionary joined with something that is not a two-member list was silently ignored.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-47-1" name="__codelineno-47-1" href="#__codelineno-47-1"></a>?&gt; $[1 2 3]
 <a id="__codelineno-47-2" name="__codelineno-47-2" href="#__codelineno-47-2"></a>["1" "2" "3"]
 <a id="__codelineno-47-3" name="__codelineno-47-3" href="#__codelineno-47-3"></a>?&gt; |5
 <a id="__codelineno-47-4" name="__codelineno-47-4" href="#__codelineno-47-4"></a>5
 <a id="__codelineno-47-5" name="__codelineno-47-5" href="#__codelineno-47-5"></a>?&gt; &amp;/"abc"
-<a id="__codelineno-47-6" name="__codelineno-47-6" href="#__codelineno-47-6"></a>0ca
+<a id="__codelineno-47-6" name="__codelineno-47-6" href="#__codelineno-47-6"></a>error: cannot apply &amp;/ (Min/And-Over) to string
 <a id="__codelineno-47-7" name="__codelineno-47-7" href="#__codelineno-47-7"></a>?&gt; +/"abc"
 <a id="__codelineno-47-8" name="__codelineno-47-8" href="#__codelineno-47-8"></a>error: cannot apply +/ (Plus-Over) to string
 <a id="__codelineno-47-9" name="__codelineno-47-9" href="#__codelineno-47-9"></a>?&gt; [2 2]:^[]
@@ -3250,7 +3306,7 @@
 <a id="__codelineno-48-8" name="__codelineno-48-8" href="#__codelineno-48-8"></a>[:foo :foo]
 </code></pre></div>
 <p><strong><code>^</code> with a list operand follows one rule.</strong> Integers wrap in 64 bits for a non-negative integer exponent, and a negative exponent or any float gives floats. Two integer scalars stay exact, so <code>2^64</code> is exact and <code>[2 3]^64</code> wraps. The rule is the same for <code>list^scalar</code>, <code>scalar^list</code> and <code>list^list</code>; see <a href="../differences/#numbers">Numbers</a>.</p>
-<p><strong>Integers beyond 64 bits are exact.</strong> An operand outside the 64-bit range made <code>+ - * &lt; &gt; | &amp;</code> fail with a Python <code>OverflowError</code>, although the language already made such integers (<code>2^64</code>, a long literal). The operation is now done on exact integers, in a list as well as on a scalar, and a result that fits in 64 bits again is an ordinary integer. Operands that are both inside 64 bits keep their wrap-around, as before: <code>9223372036854775807+1</code> is <code>-9223372036854775808</code>. <code>^</code> of two integer scalars with a non-negative exponent is exact as well (<code>10^400</code>; a result beyond about a million bits is a range error), and <code>!</code> is an error for such an operand.</p>
+<p><strong>Integers beyond 64 bits are exact.</strong> An operand outside the 64-bit range made <code>+ - * &lt; &gt; | &amp;</code> fail with a Python <code>OverflowError</code>, although the language already made such integers (<code>2^64</code>, a long literal). The operation is now done on exact integers, in a list as well as on a scalar, and a result that fits in 64 bits again is an ordinary integer. Operands that are both inside 64 bits keep their wrap-around, as before: <code>9223372036854775807+1</code> is <code>-9223372036854775808</code>. <code>^</code> of two integer scalars with a non-negative exponent is exact as well (<code>10^400</code>; a result beyond about a million bits is a range error), and this release initially rejected <code>!</code> on promoted integers. The current runtime computes their exact signed remainder.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-49-1" name="__codelineno-49-1" href="#__codelineno-49-1"></a>?&gt; 1+9223372036854775808
 <a id="__codelineno-49-2" name="__codelineno-49-2" href="#__codelineno-49-2"></a>9223372036854775809
 <a id="__codelineno-49-3" name="__codelineno-49-3" href="#__codelineno-49-3"></a>?&gt; [1 2]+9223372036854775808

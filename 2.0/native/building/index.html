@@ -1054,6 +1054,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../../correctness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../correctness-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../system-functions/" class="md-nav__link">
         
   
@@ -2514,6 +2570,7 @@
 <p>A desktop install includes <code>duckdb</code>, which enables <code>tables</code>. Build a portable table CLI from the repository root with <code>cargo build --locked --manifest-path native/Cargo.toml --release -p klong-cli --no-default-features --features tables</code>. For a Pico with tables and C driver callbacks, select <code>--no-default-features --features pico,tables,cfun</code> on the <code>klong-ffi</code> build above. The same column lookup, insertion, and key-update operations run on both targets. On macOS, the desktop default also enables <code>metal</code> for native GPU arithmetic. <a href="#feature-flags">Other build flags</a></p>
 <h3 id="running-kg-from-a-coding-agent-or-ci-job">Running kg from a coding agent or CI job<a class="headerlink" href="#running-kg-from-a-coding-agent-or-ci-job" title="Permanent link">&para;</a></h3>
 <p>Run <code>kg --capabilities</code> on the executable your job will invoke. It writes one JSON object with the runtime version, platform, numeric widths, and compiled features. In a Klong program, <code>.ver()</code> returns the same data as a dictionary. A driver can probe attached devices separately.</p>
+<p>The <code>int</code> field gives the machine width. The <code>bigint</code> entry in <code>features</code> tells you whether exact integer arithmetic can promote beyond that width. For example, on an int64 build, <code>.exactmul(9223372036854775807;2)</code> returns <code>18446744073709551614</code> with bigint and raises <code>range</code> on a fixed-width build.</p>
 <p>Pass a file and its arguments as an argument vector. For example, <code>["kg", "report.kg", "--date", "2026-11-19"]</code> makes <code>.a</code> equal to <code>["--date" "2026-11-19"]</code> in the script. Use <code>.p(.json(result))</code> in the file for output a caller can parse. Scripts and <code>-e</code> run without a terminal. The process exits with status 0 on success, 1 for a language error, and 2 for an unknown option. Runtime errors with a source location go to standard error.</p>
 <p>An editor or agent can send an unsaved buffer to <code>kg lint -</code> over standard input. The linter writes findings and a summary to standard output. A warning can accompany exit status 0. Use <code>kg ast -e EXPR</code> to see how the parser groups an expression. For example, a leading minus applies to the sum in <code>-1+2</code>.</p>
 <!-- check-docs: requires-file native/target/release/kg; path native/target/release -->
@@ -2859,7 +2916,7 @@
 <a id="__codelineno-19-6" name="__codelineno-19-6" href="#__codelineno-19-6"></a><span class="go">64</span>
 </code></pre></div>
 <p>The default build is 64 bits wide, as the first two lines show: <code>2147483647+1</code> is an ordinary number and <code>9223372036854775807+1</code> wraps. In the narrow build <code>.ver()</code> reports <code>["int" 32] ["float" 32]</code>, <code>2147483647+1</code> is <code>-2147483648</code>, and <code>1%3</code> prints <code>0.33333334</code>. (This paragraph is not a checked transcript: only the default build is run for the examples.)</p>
-<p>Two integers within the build width wrap at it, with no error. As in KlongPy, an integer beyond 64 bits is exact: a long literal, a scalar <code>^</code> of two integers, and an operand beyond 64 bits in <code>+ - * &lt; &gt; = | &amp;</code>. With a bigint operand, <code>:%</code> truncates a floating-point quotient. Use <code>.exactdiv(a;b)</code> for an exactly divisible integer pair. The native runtime implements big integers with the <code>num-bigint</code> crate behind the cargo feature <code>bigint</code>, which is on for <code>klong-cli</code> (the <code>kg</code> binary) and the Python extension. A result that fits goes back to an ordinary integer; ordinary integers stay machine integers, and the feature costs <code>fib(24)</code> about 2 percent. A board build leaves the feature off (it adds 22 KB of flash on <code>thumbv6m-none-eabi</code> and <code>thumbv7em-none-eabihf</code> and 32 KB on <code>riscv32imac-unknown-none-elf</code>), and there an integer literal that does not fit the build is a <code>syntax</code> error (<code>malformed number</code>); <code>klong-board</code> and <code>klong-ffi</code> have the feature <code>bigint</code> for a build that has the flash. See <a href="../#how-it-relates-to-klongpy">How it relates to KlongPy</a>.</p>
+<p>Two integers within the build width wrap at it, with no error. As in KlongPy, an integer beyond 64 bits is exact: a long literal, a scalar <code>^</code> of two integers, and an operand beyond 64 bits in <code>+ - * &lt; &gt; = | &amp;</code>. For two integers with a bigint operand, <code>:%</code> truncates the exact quotient toward zero and <code>!</code> returns the signed remainder. Use <code>.exactdiv(a;b)</code> for an exactly divisible integer pair. The native runtime implements big integers with the <code>num-bigint</code> crate behind the cargo feature <code>bigint</code>, which is on for <code>klong-cli</code> (the <code>kg</code> binary) and the Python extension. A result that fits goes back to an ordinary integer; ordinary integers stay machine integers, and the feature costs <code>fib(24)</code> about 2 percent. A board build leaves the feature off (it adds 22 KB of flash on <code>thumbv6m-none-eabi</code> and <code>thumbv7em-none-eabihf</code> and 32 KB on <code>riscv32imac-unknown-none-elf</code>), and there an integer literal that does not fit the build is a <code>syntax</code> error (<code>malformed number</code>); <code>klong-board</code> and <code>klong-ffi</code> have the feature <code>bigint</code> for a build that has the flash. See <a href="../#how-it-relates-to-klongpy">How it relates to KlongPy</a>.</p>
 <p><code>strings</code> and <code>dicts</code> exist as features of <code>klong-core</code> but do not remove anything yet.</p>
 <h2 id="memory-and-stack">Memory and stack<a class="headerlink" href="#memory-and-stack" title="Permanent link">&para;</a></h2>
 <p>The runtime recurses on the native stack of the thread that evaluates, and it allocates from one heap. Both are bounded so that running out is an error at the prompt and not a crash.</p>
@@ -2905,12 +2962,12 @@
 <p>In the commands below, <code>python</code> is the interpreter you use for KlongPy, and the scripts are in the repository.</p>
 <!-- check-docs: requires-file native/target/release/kg; link native conformance -->
 <div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a><span class="gp">$ </span>python<span class="w"> </span>native/scripts/conformance.py<span class="w"> </span><span class="p">|</span><span class="w"> </span>tail<span class="w"> </span>-1<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-c1-40
-<a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a><span class="go">total                         2227  2227</span>
+<a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a><span class="go">total                         2295  2295</span>
 </code></pre></div>
-<p>Run it without the <code>tail</code> to see the files. The desktop run passed all 2227 cases in 4.0 seconds on 2026-11-27. <code>--narrow</code> runs the cases that a build with <code>int32,float32</code> declares, and <code>KLONG_NATIVE</code> names the binary to test:</p>
+<p>Run it without <code>tail</code> to see the count for each file. The desktop passed all 2295 cases on 2026-11-29. <code>--narrow</code> runs the cases that a build with <code>int32,float32</code> declares, and <code>KLONG_NATIVE</code> names the binary to test:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a><span class="nv">KLONG_NATIVE</span><span class="o">=</span>native/target/narrow/release/kg<span class="w"> </span>python<span class="w"> </span>native/scripts/conformance.py<span class="w"> </span>--narrow
 </code></pre></div>
-<p>That gave 1408 of 1408 on 2026-11-18 with the narrow build above. The parse trees of the golden files match too: <code>python conformance/run.py --trees --cmd native/target/release/kg</code> reported <code>170 of 170 trees match</code>. The same suite runs through the serial console of a simulated board and of a real one, see <a href="../console/">Serial Console and Upload</a>.</p>
+<p>The narrow build passed all 1561 applicable cases on 2026-11-29. The parse trees of the golden files match too: <code>python conformance/run.py --trees --cmd native/target/release/kg</code> reported <code>170 of 170 trees match</code>. The same suite runs through the serial console of a simulated board and of a real one, see <a href="../console/">Serial Console and Upload</a>.</p>
 <p>Not every case runs on every build. A case carries tags, and a build runs the cases whose tags it declares. The desktop binary declares <code>bigint</code>; a build without the feature leaves it out (it wraps), and so do all builds leave out <code>torch-only</code> and <code>kgpy-only</code> (KlongPy's own), <code>desktop</code> (Python interop, databases, web) and the <code>timers</code> and <code>ipc</code> tiers, which have no cases. The narrow build also leaves out <code>float</code>, <code>string-fmt</code> and <code>width64</code>, the cases that pin 64-bit results.</p>
 <p>The native tests that need KlongPy (<code>tests/test_native_conformance.py</code>, <code>tests/test_native_ipc.py</code>, <code>tests/test_native_mgmt.py</code>) skip themselves when <code>native/target/release/kg</code> does not exist, so building the binary turns them on. On the machine of the conditions above 96 passed and 11 were skipped; the 11 need a PeachQ executable (a kdb+-compatible q implementation), see <a href="../ipc/">IPC and Timers</a>. <code>cargo test --release --workspace</code> in <code>native/</code> runs the Rust tests.</p>
 <h2 id="sizes-and-speed">Sizes and speed<a class="headerlink" href="#sizes-and-speed" title="Permanent link">&para;</a></h2>

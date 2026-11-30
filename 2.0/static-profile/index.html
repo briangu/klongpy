@@ -1054,6 +1054,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../correctness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../correctness-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../system-functions/" class="md-nav__link">
         
   
@@ -4085,6 +4141,9 @@ default. In an FPGA kernel it is a register or, with lanes, a table; see
 <li>Lists need brackets (<code>[1 2 3]</code>, not <code>1 2 3</code>), and a name inside brackets is a symbol, not the variable: write <code>[;a;b]</code>.</li>
 <li><code>a!b</code> and <code>a:%b</code> are C's <code>%</code> and <code>/</code>: <code>(-7):%2</code> is -3, <code>(-7)!2</code> is -1 and <code>7!-2</code> is 1. Float remainder is <code>fmod</code> (<code>7.5!2</code> is 1.5). <code>_</code> rounds toward minus infinity (<code>_(-3.5)</code> is -4).</li>
 <li>Evaluation order: the right operand of a dyad is evaluated before the left; call arguments and the elements of <code>[;a;b]</code> left to right. Compiled code keeps this order.</li>
+<li>Scalar <code>~</code> compares two integers exactly at the static integer width. Real scalar match uses the usual absolute and relative tolerances at the static float width. Equal-shaped arrays match element by element without a tolerance.</li>
+<li>Compiled float <code>&amp;</code> and <code>|</code> propagate a NaN from either operand and order negative zero below positive zero. The native interpreter keeps the left operand when the comparison is unordered or tied.</li>
+<li>The default compiled float <code>+/</code> adds from the first element in input order. The native interpreter adds the first element to a separate reduction of the remaining packed values, so cancellation can give different results even at the same float width. Use <code>{x+y}/a</code> for an explicit left fold. HLS <code>--reassociate</code> can select a different reduction tree.</li>
 <li>Names contain letters, digits and <code>.</code> but no underscore. A Klong name maps to a C identifier by replacing <code>.</code> with <code>_</code>. An extern's C name is not derived from its Klong name: it is the C symbol given to <code>.extern</code>, which may contain underscores.</li>
 <li>A function reads its parameters, its locals and the globals. It does not see the locals of its caller (KlongPy's scoping is dynamic; the profile's is not). A function literal used as a verb may read the locals of the function it is written in, but not assign them.</li>
 </ul>

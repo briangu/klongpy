@@ -1577,6 +1577,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../correctness/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness specification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../correctness-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Correctness coverage and test oracles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../system-functions/" class="md-nav__link">
         
   
@@ -3514,7 +3570,7 @@
 </tr>
 </tbody>
 </table>
-<p>Indexing a string with an integer gives a character, as in classic Klong, where 0.7 gave a one-character string. <code>*"abc"</code> is still the string <code>"a"</code>; see <a href="../differences/#known-bugs">Known bugs</a>. Indexing with a list of integers gives a string, as before: <code>"abc"@[0 1]</code> is <code>"ab"</code>. A program that compares an indexed character with a string needs <code>0cb</code> and not <code>"b"</code>; the two print differently and compare equal under <code>~</code> only in the cases that <a href="../differences/#known-bugs">Differences from Klong</a> lists.</p>
+<p>Indexing a string with an integer gives a character, as in classic Klong. The first element of a nonempty string follows the same rule. Both <code>*"abc"</code> and <code>"abc"@0</code> return <code>0ca</code>. Gathering several characters returns a string, so <code>"abc"@[0 1]</code> gives <code>"ab"</code>. A character and a one-character string can match under <code>~</code>. Compare their printed forms to check the return type.</p>
 <h2 id="strict-mode">Strict mode<a class="headerlink" href="#strict-mode" title="Permanent link">&para;</a></h2>
 <p>The default is still level 0, which behaves as before. What changed under it:</p>
 <ul>
