@@ -116,4 +116,112 @@ theorem public_batch_contract (p : Bounds) (stack : Slots Other) (rows : List Ro
       Contract p 0 source.seed rows out :=
   ⟨_, batch_preserves_prefix _ _ _ _ _ _, sound _ _ _ _⟩
 
+-- Compositional contract over a single concrete interpreter state `State`.
+-- Each obligation corresponds to a checked native boundary (lookup, row read,
+-- field binding, slot collection, checked arithmetic, and frame cleanup).
+structure ConcreteInterp (State Cursor EncodedRow Val Error Other : Type) where
+  inv : State → Prop
+  slots : State → Slots Other
+  integer : Val → Int
+  fields : EncodedRow → Row
+  isRange : Error → Bool
+  advance : Cursor → Option (Nat × Cursor)
+  read : Nat → EncodedRow
+  -- Evaluate one installed `step(total; row)` call in `State`: lookup `.exactmul`
+  -- and `.exactadd`, bind row fields, collect positional arguments, invoke the
+  -- registered primitives, and restore the caller's frame on return or error.
+  stepCall : State → Val → EncodedRow → Except Error Val × State
+
+def runConcrete (ci : ConcreteInterp State Cursor EncodedRow Val Error Other)
+    (fuel : Nat) (cursor : Cursor) (acc : Val) (s : State) :
+    Observation Val Error × State :=
+  match fuel with
+  | 0 =>
+    match ci.advance cursor with
+    | none => (⟨[], .value acc⟩, s)
+    | some _ => (⟨[], .excess⟩, s)
+  | n + 1 =>
+    match ci.advance cursor with
+    | none => (⟨[], .value acc⟩, s)
+    | some (i, next) =>
+      let row := ci.read i
+      match ci.stepCall s acc row with
+      | (.error e, s') => (⟨[i], .failed i e⟩, s')
+      | (.ok acc', s') =>
+        let (rest, s'') := runConcrete ci n next acc' s'
+        (⟨i :: rest.reads, rest.stop⟩, s'')
+
+theorem concrete_step_and_fold_refine_contract
+    (p : Bounds)
+    (ci : ConcreteInterp State Cursor EncodedRow Val Error Other)
+    (f : StepPrimitives Val EncodedRow Error)
+    (rows : List Row)
+    (position : Cursor → Nat → Prop) (cursor : Cursor) (seed : Val) (s : State)
+    (hInv : ci.inv s)
+    (start : position cursor 0) (zero : ci.integer seed = 0)
+    (iterator : CursorRefines ci.advance position rows.length)
+    (readRow : ∀ i row, rows[i]? = some row → ci.fields (ci.read i) = row)
+    (price : ∀ row, ci.integer (f.price row) = (ci.fields row).1)
+    (quantity : ∀ row, ci.integer (f.quantity row) = (ci.fields row).2)
+    (multiply : ∀ a b, scalarObservation ci.integer ci.isRange .product (f.multiply a b) =
+      some (checkedValue p .product (ci.integer a * ci.integer b)))
+    (add : ∀ a b, scalarObservation ci.integer ci.isRange .sum (f.add a b) =
+      some (checkedValue p .sum (ci.integer a + ci.integer b)))
+    -- Shared single-step postcondition on the concrete interpreter state:
+    -- `stepCall` computes the composed primitive result, preserves `inv`, and
+    -- restores the caller's outer slot prefix on both success and range error.
+    (hStep : ∀ st acc row, ci.inv st →
+      let (res, st') := ci.stepCall st acc row
+      res = (f.multiply (f.price row) (f.quantity row) >>= f.add acc) ∧
+        ci.inv st' ∧ ci.slots st' = ci.slots st) :
+    let (actual, sFinal) := runConcrete ci rows.length cursor seed s
+    let specified := run source.step p 0 0 rows
+    agreesWithPublicResult ci.integer ci.isRange actual.stop specified ∧
+      actual.reads = List.range (readCount 0 rows.length specified) ∧
+      ci.inv sFinal ∧ ci.slots sFinal = ci.slots s := by
+  have hObs : ∀ (fuel : Nat) (cur : Cursor) (acc : Val) (st : State),
+      ci.inv st →
+      let ops : SeededOps Cursor EncodedRow Val Error := ⟨ci.advance, ci.read,
+        fun total row => f.multiply (f.price row) (f.quantity row) >>= f.add total⟩
+      let (obs, st') := runConcrete ci fuel cur acc st
+      obs = observe ops fuel cur acc ∧ ci.inv st' ∧ ci.slots st' = ci.slots st := by
+    intro fuel
+    induction fuel with
+    | zero =>
+      intro cur acc st hst
+      simp only [runConcrete, observe]
+      cases ci.advance cur <;> exact ⟨rfl, hst, rfl⟩
+    | succ n ih =>
+      intro cur acc st hst
+      simp only [runConcrete, observe]
+      cases hAdv : ci.advance cur with
+      | none => exact ⟨rfl, hst, rfl⟩
+      | some pair =>
+        rcases pair with ⟨i, next⟩
+        have hs := hStep st acc (ci.read i) hst
+        cases hCall : ci.stepCall st acc (ci.read i) with
+        | mk res st' =>
+          simp only [hCall] at hs
+          rcases hs with ⟨hRes, hInv', hSlots'⟩
+          simp only [hCall, hRes]
+          cases hResVal : (f.multiply (f.price (ci.read i)) (f.quantity (ci.read i)) >>= f.add acc) with
+          | error e =>
+            exact ⟨rfl, hInv', hSlots'⟩
+          | ok acc' =>
+            have hRest := ih next acc' st' hInv'
+            cases hRec : runConcrete ci n next acc' st' with
+            | mk rest st'' =>
+              simp only [hRec] at hRest
+              rcases hRest with ⟨hObsRest, hInv'', hSlots''⟩
+              simp [hRec, hObsRest, hInv'', hSlots''.trans hSlots']
+  have hRun := hObs rows.length cursor seed s hInv
+  have hPlain := plain_fold_refines_contract p f ci.integer ci.fields ci.isRange rows
+    ci.advance ci.read position cursor seed start zero iterator readRow price quantity multiply add
+  cases hC : runConcrete ci rows.length cursor seed s with
+  | mk actual sFinal =>
+    simp only [hC] at hRun
+    rcases hRun with ⟨hEq, hInvF, hSlotsF⟩
+    rw [hEq]
+    exact ⟨hPlain.1, hPlain.2, hInvF, hSlotsF⟩
+
 end KlongSpec.SlotFold
