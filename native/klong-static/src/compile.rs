@@ -158,11 +158,6 @@ fn floats(shape: &[usize], v: Vec<f64>) -> Value {
     }
 }
 
-fn big_i128(b: &impl ToString) -> i128 {
-    let t = b.to_string();
-    t.parse::<i128>().unwrap_or(if t.starts_with('-') { i128::MIN } else { i128::MAX })
-}
-
 fn lit_value(l: &Lit) -> Option<V> {
     match l {
         Lit::Num { float, ints, flts, .. } => Some(if *float { V::AF(flts.clone()) } else { V::AI(ints.iter().map(|x| *x as i64).collect()) }),
@@ -192,12 +187,7 @@ pub fn stage_value(v: Option<Value>, conv: &Conv, param: Option<&Ty>) -> StageVa
         }
     }
     match &v {
-        Value::Int(i) => StageValue { lit: LitVal::Int(*i as i128), value: Some(V::I(*i as i64)) },
         Value::Flt(f) => StageValue { lit: LitVal::Flt(*f as f64), value: Some(V::F(*f as f64)) },
-        Value::Big(b) => {
-            let n = big_i128(b);
-            StageValue { lit: LitVal::Int(n), value: Some(V::I(n.clamp(i64::MIN as i128, i64::MAX as i128) as i64)) }
-        }
         Value::Char(_) => StageValue { lit: LitVal::Char, value: None },
         Value::Sym(s) => StageValue { lit: LitVal::QSym(conv.syms.name(*s).to_string()), value: None },
         Value::Undefined => StageValue { lit: LitVal::Undefined, value: None },
@@ -208,6 +198,10 @@ pub fn stage_value(v: Option<Value>, conv: &Conv, param: Option<&Ty>) -> StageVa
             let l = conv.literal(&v);
             let value = lit_value(&l);
             StageValue { lit: LitVal::Arr(l), value }
+        }
+        integer => {
+            let n = integer.saturating_i128().expect("remaining value is an integer");
+            StageValue { lit: LitVal::Int(n), value: Some(V::I(n.clamp(i64::MIN as i128, i64::MAX as i128) as i64)) }
         }
     }
 }

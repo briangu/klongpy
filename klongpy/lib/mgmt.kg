@@ -239,7 +239,9 @@ load::{call(x;".l(""",y,""")";!0)}
 
 :"----- hooks a board may provide -----"
 
-hook::{[d f];d::.E("node");f:::[@d;:undefined;d?x];:[:_f;fail("name";"this board has no node.",x);f]}
+:"Find on a non-dictionary produces a list of positions, which cannot be a hook."
+hook::{[r f];r::trycall(.E;,"node");f:::[r@0;(r@1)?x:|"name"~r@1;:undefined;.err(r@1;r@2)];
+       :[(:_f)|(~@f)|f~[];fail("name";"this board has no node.",x);f]}
 reset::{[f];nodeof(x);f::hook("reset");f(x)}
 power::{[f];nodeof(x);f::hook("power");f(x;y)}
 

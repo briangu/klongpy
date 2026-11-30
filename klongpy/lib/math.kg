@@ -88,7 +88,8 @@ pi3half::1.5*pi
 sgn::{:[0=x;0:|x<0;-1;1]}
 rn::{x;.rn()}
 ri::{_x*.rn()}
-rnd::{:[x<0;-1;1]*_0.5+#x}
+:"adjust the truncated quotient only when the signed remainder exceeds a half"
+rnd::{[r];r::x!1;(x:%1)+(r>0.5)-r<(-0.5)}
 rndn::{rnd(x*10^y)%10^y}
 th::{{x,",",y}/|'|3:#|$_x}
 gcd::{:[0~y;x:|0~x;y:|x<y;gcd(x;y!x);gcd(y;x!y)]}
@@ -148,7 +149,12 @@ atan2::{[fnl];fnl::{atan21(x;y)},{(((-0.5)*pi),(0.5*pi))@(y>0)};
 cadd::{((*x)+*y),(x@1)+y@1}
 csub::{((*x)-*y),(x@1)-y@1}
 cmul::{(((*x)**y)-(x@1)*y@1),((x@1)**y)+(*x)*y@1}
-cdiv::{[d];d::((*y)^2)+(y@1)^2;((((*x)^2)+(^*y)^2)%d),(((x@1)**y)-(*x)*y@1)%d}
+cdiv::{[a b c d scale norm];
+    [a b]::x;[c d]::y;scale::(#c)|#d;
+    :[0=scale;[;%0;%0];{
+        a::a%scale;b::b%scale;c::c%scale;d::d%scale;
+        norm::(c*c)+d*d;c::c%norm;d::d%norm;
+        [;(a*c)+b*d;(b*c)-a*d]}()]}
 cexp::{(exp(*x)*cos(x@1)),exp(*x)*sin(x@1)}
 cabs::{sqr(((*x)^2)+(x@1)^2)}
 fft::{[ff2 f n k];ff2::{[n e o p t k];n::#x;

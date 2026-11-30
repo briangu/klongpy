@@ -1,0 +1,7 @@
+evalScopeState::11
+read()::{[evalScopeState];evalScopeState::31;.E("evalScopeState")}
+write()::{.E("evalScopeState::29;evalScopeCreated::37");evalScopeState}
+fail()::{[r];r::.try({.E(".err(""name"";""global eval test"")")};[]);[;(r@1)@"kind";evalScopeState]}
+direct()::{evalScopeState}
+readUnbound()::{evalScopeCreated}
+export:::{;"read";read;"write";write;"fail";fail;"direct";direct;"readUnbound";readUnbound}

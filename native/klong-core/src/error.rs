@@ -185,22 +185,25 @@ impl Error {
             (Some(src), Some(span)) => Some((src, span)),
             _ => None,
         };
-        if let Some((src, span)) = located {
-            let (line, col) = src.line_col(span.0);
+        let location = located.map(|(src, span)| {
+            let (line, byte_col) = src.line_col(span.0);
+            let text = src.line_text(line);
+            let start = (byte_col - 1) as usize;
+            let end = start.saturating_add(span.1.saturating_sub(span.0) as usize);
+            let col = text.char_indices().take_while(|&(i, _)| i < start).count();
+            let width = text.char_indices().take(120).filter(|&(i, _)| i >= start && i < end).count();
+            (src, line, col, width, text)
+        });
+        if let Some((src, line, col, _, _)) = location {
             if !src.name.is_empty() && !src.name.starts_with('<') {
                 let _ = write!(s, "{}:", src.name);
             }
-            let _ = write!(s, "{}:{}: ", line, col);
+            let _ = write!(s, "{}:{}: ", line, col + 1);
         }
         let _ = write!(s, "{} error: {}", self.kind.name(), self.message);
-        if let Some((src, span)) = located {
-            let (line, col) = src.line_col(span.0);
-            let text = src.line_text(line);
+        if let Some((_, _, col, width, text)) = location {
             let shown: String = text.chars().take(120).map(|c| if c == '\t' { ' ' } else { c }).collect();
-            let width = (span.1.saturating_sub(span.0)).max(1) as usize;
-            let col0 = (col as usize - 1).min(shown.len());
-            let carets = width.min(shown.len().saturating_sub(col0)).max(1);
-            let _ = write!(s, "\n  {}\n  {}{}", shown, " ".repeat(col0), "^".repeat(carets));
+            let _ = write!(s, "\n  {}\n  {}{}", shown, " ".repeat(col.min(120)), "^".repeat(width.max(1)));
         }
         if let Some(h) = &self.hint {
             let _ = write!(s, "\n  hint: {}", h);

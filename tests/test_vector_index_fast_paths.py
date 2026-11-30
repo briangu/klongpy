@@ -4,6 +4,7 @@ cannot change a value, a type, a shape or an error."""
 import unittest
 
 from klongpy import KlongInterpreter
+from klongpy.errors import KlongTypeError
 from klongpy.types import KlongException
 from tests.backend_compat import is_torch_backend
 
@@ -61,6 +62,14 @@ class TestIndexByVector(_Base):
         self.same('[10 20 30 40]@[]', [])
         self.same('[]@[]', [])
 
+    def test_real_scalar_index_on_backend_values(self):
+        kg = KlongInterpreter()
+        kg["data"] = kg.np.asarray([1.0, 2.0, 3.0])
+        kg["real"] = kg.np.asarray(1.0)
+        for source in ("data@1.0", "data@real", '"abc"@real'):
+            with self.subTest(source=source), self.assertRaises(KlongTypeError):
+                kg(source)
+
     def test_nested_index_follows_the_shape_of_the_index(self):
         self.same('[10 20 30 40]@[[0 1][2 3]]', [[10, 20], [30, 40]])
         self.same('[10 20 30 40]@[[0 1][2]]', [[10, 20], [30]])
@@ -114,8 +123,8 @@ class TestIndexString(_Base):
             self.fails(s)
         self.assertEqual([str(q) for q in self.kg('"abc"@[[0 1][2]]')], ["ab", "c"])    # a list of index lists indexes item by item
 
-    def test_whole_number_float_and_non_integer_index(self):
-        self.assertEqual(self.kg('"hello"@1.0'), "hello")
+    def test_scalar_float_and_non_integer_index(self):
+        self.fails('"hello"@1.0')
         self.assertEqual(self.kg('"abc"@"a"'), "abc")
 
     def test_code_points(self):

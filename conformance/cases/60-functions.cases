@@ -35,6 +35,14 @@
 > {x,y,z}(1;2;3)
 = [1 2 3]
 
+@ functions.empty-call-preserves-a-projection-chain core
+> f::{x,y,z};a::f();b::a(1);c::b(2);d::c();d(3)
+= [1 2 3]
+
+@ functions.deep-projection-checks-remaining-arity core strict2
+> f::{x,y,z};a::f();b::a(1);c::b(2);d::c();d(3;4)
+! arity
+
 @ functions.fn-body-statements core
 > f::{[a];a::x*2;a+1}
 > f(5)
@@ -564,3 +572,7 @@
 > a::3
 > a(1)
 ! type
+
+@ functions.classic-module-global-reassign-in-fn core
+> .module(:m); g::10; .module(0); f::{a::g; g::20; [;a;g]}; [;f();g]
+= [[10 20] 20]

@@ -98,7 +98,7 @@ error: cannot call a: it is an integer, not a function
 
 ### Numbers
 
-Reals are doubles, where Klong's are arbitrary precision. Integers are 64 bits wide and wrap on overflow, as in NumPy. An operand beyond 64 bits (a long literal, or `2^64`) makes `+ - * < > | &` exact. `%` gives a float. `^` of two integers with a non-negative exponent is exact on a scalar (`7^40`, `10^400`) while the operand's bit length times the exponent is at most 2^20 (`2^524288` works, `2^524289` does not); beyond that the answer is a float, which overflows to a range error (`10^100000000`). A negative or fractional exponent gives a float, and a list operand is computed in 64-bit integers like the other operators (`[2 3]^40` wraps), with the exceptions below.
+Reals are doubles, where Klong's are arbitrary precision. Integers are 64 bits wide and wrap on overflow, as in NumPy. An operand beyond 64 bits (a long literal, or `2^64`) makes `+ - * < > | &` exact. `%` gives a float. `^` of two integers with a non-negative exponent is exact on a scalar (`7^40`, `10^400`) while the operand's bit length times the exponent is at most 2^20 (`2^524288` works, `2^524289` does not); beyond that the answer is a float, which overflows to a range error (`10^100000000`). A scalar power evaluated in real arithmetic returns an integer for a whole result within machine width and a real for a wider finite result. A list of machine integers with a nonnegative integer exponent uses 64-bit arithmetic (`[2 3]^40` wraps), with the exceptions below.
 
 Use `.exactadd`, `.exactsub`, `.exactmul` or `.exactdiv` when a scalar integer calculation requires an exact result. With bigint support they also accept and return integers beyond the machine width. Exact division requires zero remainder. For word-level exclusive OR on integers and packed integer arrays, use `.bitxor`. [Integer arithmetic](system-functions.md#integer-arithmetic)
 
@@ -153,22 +153,7 @@ These are not repeated here. Each is a change from classic Klong that is documen
 
 ## Known bugs
 
-These are cases where KlongPy's answer is wrong and the right answer is known. Each is a case in `conformance/pending/known-differences.cases`, under the name given, with the expected result; `python conformance/run.py --pending` runs them and reports any that has started to pass. They are not differences to rely on.
-
-```kgpy
-?> "abc"@0
-0ca
-?> *"abc"
-"a"
-?> [1 2 3]@1.0
-[1 2 3]
-?> %"a"
-error: cannot apply % (Reciprocal) to string
-```
-
-- `pending.first-of-string-is-a-char` and `pending.first-of-reversed-string-is-a-char`: the first element of a string should be a character (`0ca`, as `"abc"@0` gives), not a one-character string. `*"abc"` and `*|"hello"` are strings. The reference suite passes only because `~` treats a character and a one-character string as equal.
-- `pending.index-by-float`: `[1 2 3]@1.0` should be a type error (an index must be an integer). It returns the whole list.
-- `pending.reciprocal-of-string` and `pending.where-of-string`: `%"a"` and `&"a"` should be type errors, as `-"a"` is. They are reported as range errors.
+The conformance backlog is empty. The ordinary suite now checks that the first element of a nonempty string is a character, that scalar real indices and text operands to reciprocal and where give a type error, and that the math library rounds exact halves toward zero. [Reconciled cases and previous results](correctness-coverage.md#reconciled-language-and-library-cases)
 
 ## See also
 

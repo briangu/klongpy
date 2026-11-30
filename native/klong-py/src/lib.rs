@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::rc::Rc;
 
+use klong_core::error::{Kind, Source};
 use klong_core::value::{Arr, Dict, Ext, Func, Int};
 use klong_core::{Config, Error, Interp, Value};
 use klong_host::{Console, HostPlatform};
@@ -301,6 +302,9 @@ fn k2py(mut e: Error) -> PyErr {
 }
 
 fn py2k(e: PyErr) -> Error {
+    if let Some(error) = Python::with_gil(|py| decode_native_error(py, &e)) {
+        return error;
+    }
     let msg = e.to_string();
     let k = Python::with_gil(|py| {
         // a KlongPy error (the host's own: an index out of range in a tensor) says its kind
@@ -323,6 +327,43 @@ fn py2k(e: PyErr) -> Error {
     });
     // If Klong catches this error, it drops the Python exception with the error itself.
     k.with_host_payload(e)
+}
+
+/// Recover a native error that passed through a Python provider. Its serialized
+/// offsets count characters, but the evaluator locates errors in bytes.
+fn decode_native_error(py: Python<'_>, e: &PyErr) -> Option<Error> {
+    if !e.is_instance_of::<NativeError>(py) {
+        return None;
+    }
+    let (kind, message, start, end, name, text, hint): (String, String, i64, i64, String, String, Option<String>) =
+        e.value(py).getattr("args").ok()?.extract().ok()?;
+    let kind = match kind.as_str() {
+        "syntax" => Kind::Syntax,
+        "name" => Kind::Name,
+        "arity" => Kind::Arity,
+        "type" => Kind::Type,
+        "shape" => Kind::Shape,
+        "range" => Kind::Range,
+        "system" => Kind::System,
+        "memory" => Kind::Memory,
+        "interrupt" => Kind::Interrupt,
+        "internal" => Kind::Internal,
+        "remote" => Kind::Remote,
+        _ => return None,
+    };
+    let mut error = Error::new(kind, message);
+    error.hint = hint.map(Into::into);
+    if 0 <= start && start <= end {
+        let byte_offset = |i| {
+            text.char_indices().map(|(offset, _)| offset).chain(core::iter::once(text.len()))
+                .nth(i).and_then(|offset| u32::try_from(offset).ok())
+        };
+        if let (Some(start), Some(end)) = (byte_offset(start as usize), byte_offset(end as usize)) {
+            error.span = Some((start, end));
+            error.source = Some(Rc::new(Source { name, text: text.into() }));
+        }
+    }
+    Some(error)
 }
 
 // ------------------------------------------------------------------------------------------------

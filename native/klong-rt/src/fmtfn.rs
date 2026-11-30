@@ -210,6 +210,14 @@ pub fn render(ip: &mut Interp, a: &[Value], name: &str) -> Result<String> {
                         let u = v.unhost(".fmt")?;
                         let x = match &u {
                             Value::Int(i) => *i as Flt,
+                            #[cfg(feature = "bigint")]
+                            Value::Big(i) => {
+                                let value = klong_core::big::to_f64(i) as Flt;
+                                if !value.is_finite() {
+                                    return Err(Error::range(".fmt: integer exceeds the real format range"));
+                                }
+                                value
+                            }
                             Value::Flt(f) => *f,
                             _ => return Err(Error::typ(klong_core::msg!(".fmt: format '{}' needs a number, got {} in template {}", s, v.py_repr(Some(&ip.syms)), py_repr(template)))),
                         };

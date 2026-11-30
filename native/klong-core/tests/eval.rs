@@ -68,6 +68,13 @@ fn lists() {
     ok("|[1 2 3]", "[3 2 1]");
     ok("#[1 2 3]", "3");
     ok("[1 2 3]@1", "2");
+    ok("[-1 -1]@0", "-1");
+    ok("[-1 -1]@1", "-1");
+    // Concrete i32/f64 witnesses from verification of the packed row copy.
+    ok("[[-1 -1] [3 3]]@0", "[-1 -1]");
+    ok("[[-1 3] [3 -1]]@1", "[3 -1]");
+    ok("[[3 -1] [3 -1]]@0", "[3 -1]");
+    ok("[[3 -1] [3 -1]]@1", "[3 -1]");
     ok("2#[1 2 3]", "[1 2]");
     ok("5#[1 2 3]", "[1 2 3 1 2]");
     ok("(-2)#[1 2 3]", "[2 3]");
@@ -250,8 +257,10 @@ fn hooks_can_interrupt() {
 #[test]
 fn huge_allocations_are_memory_errors() {
     // sized by data: refused by try_reserve, not by an abort
-    #[cfg(target_pointer_width = "64")]
+    #[cfg(all(target_pointer_width = "64", not(feature = "int32")))]
     err("!1000000000000000", Kind::Memory);
+    // Each axis fits i32, but their product exceeds every supported usize.
+    err("[1073741824 1073741824 16]:^0", Kind::Memory);
 }
 
 #[test]
@@ -336,7 +345,7 @@ fn integer_power_is_exact_when_it_fits_and_wraps_when_it_does_not() {
         ok("2*2^62", "-9223372036854775808");
         ok("[2 3]^[63 40]", "[-9223372036854775808 -6289078614652622815]");
     }
-    #[cfg(feature = "int32")]
+    #[cfg(all(feature = "int32", not(feature = "bigint")))]
     {
         ok("2^30", "1073741824");
         ok("2^31", "-2147483648");
@@ -344,6 +353,13 @@ fn integer_power_is_exact_when_it_fits_and_wraps_when_it_does_not() {
         ok("3^21", "1870418611");
         ok("3^22", "1316288537");
         ok("2^31", &run("2*2^30").unwrap());
+    }
+    #[cfg(all(feature = "int32", feature = "bigint"))]
+    {
+        ok("2^31", "2147483648");
+        ok("2^32", "4294967296");
+        ok("2*2^30", "-2147483648");
+        ok("[2 3]^[31 21]", "[-2147483648 1870418611]");
     }
     // a negative exponent or a fraction gives a float; a whole float result is an integer
     ok("2^-1", "0.5");

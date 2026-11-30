@@ -1,10 +1,12 @@
 //! Printing: byte for byte what `klongpy/writer.py` prints.
 use alloc::string::String;
+use alloc::rc::Rc;
+use core::cell::RefCell;
 use core::fmt::Write;
 
 use crate::sym::Interner;
 use crate::tree::Node;
-use crate::value::{Flt, Func, Value, WILDCARD};
+use crate::value::{Dict, Flt, Func, Value, WILDCARD};
 
 /// A float as Python's `repr` prints it: the shortest digits that read back as the same
 /// number, in exponent form when the decimal exponent is below -4 or at least 16.
@@ -13,7 +15,11 @@ use crate::value::{Flt, Func, Value, WILDCARD};
 pub trait Sink: core::fmt::Write {
     fn push(&mut self, c: char);
     fn push_str(&mut self, s: &str);
-    /// The value nests too deeply to print (only dictionaries can: they may hold themselves).
+    /// Whether further writes are impossible (for example, after allocation fails).
+    fn failed(&self) -> bool {
+        false
+    }
+    /// The value nests too deeply to print or contains a dictionary cycle.
     fn too_deep(&mut self) {}
 }
 
@@ -34,6 +40,9 @@ pub struct Checked {
 }
 
 impl Sink for Checked {
+    fn failed(&self) -> bool {
+        self.oom
+    }
     fn push(&mut self, c: char) {
         if !self.oom && self.text.try_reserve(4).is_ok() {
             self.text.push(c);
@@ -194,10 +203,20 @@ pub fn write_arity<S: Sink>(arity: u8, out: &mut S) {
 /// The printed form of a value. `display` is what `.d` and `.p` use for strings and chars
 /// (no quotes).
 pub fn write_value<S: Sink>(syms: &Interner, v: &Value, display: bool, out: &mut S) {
-    write_at(syms, v, display, out, 0)
+    if !write_at(syms, v, display, out, 0, None) && !out.failed() {
+        out.too_deep();
+    }
 }
 
-fn write_at<S: Sink>(syms: &Interner, v: &Value, display: bool, out: &mut S, depth: u32) {
+struct DictAncestor<'a> {
+    dict: &'a Rc<RefCell<Dict>>,
+    parent: Option<&'a DictAncestor<'a>>,
+}
+
+fn write_at<S: Sink>(syms: &Interner, v: &Value, display: bool, out: &mut S, depth: u32, ancestor: Option<&DictAncestor<'_>>) -> bool {
+    if out.failed() {
+        return false;
+    }
     match v {
         Value::Undefined => out.push_str(":undefined"),
         Value::Int(i) => {
@@ -224,10 +243,16 @@ fn write_at<S: Sink>(syms: &Interner, v: &Value, display: bool, out: &mut S, dep
             } else {
                 // a quote inside the string is written twice
                 out.push('"');
+                if out.failed() {
+                    return false;
+                }
                 let mut rest = s.as_str();
                 while let Some(i) = rest.find('"') {
                     out.push_str(&rest[..=i]);
                     out.push('"');
+                    if out.failed() {
+                        return false;
+                    }
                     rest = &rest[i + 1..];
                 }
                 out.push_str(rest);
@@ -236,8 +261,7 @@ fn write_at<S: Sink>(syms: &Interner, v: &Value, display: bool, out: &mut S, dep
         }
         Value::Ints(_) | Value::Flts(_) | Value::List(_) => {
             if depth > crate::value::max_nest() {
-                out.too_deep();
-                return;
+                return false;
             }
             out.push('[');
             let n = v.len().unwrap_or(0);
@@ -245,15 +269,25 @@ fn write_at<S: Sink>(syms: &Interner, v: &Value, display: bool, out: &mut S, dep
                 if i > 0 {
                     out.push(' ');
                 }
-                write_at(syms, &v.item(i), display, out, depth + 1);
+                if out.failed() || !write_at(syms, &v.item(i), display, out, depth + 1, ancestor) {
+                    out.push(']');
+                    return false;
+                }
             }
             out.push(']');
         }
         Value::Dict(d) => {
             if depth > crate::value::max_nest() {
-                out.too_deep();
-                return;
+                return false;
             }
+            let mut current = ancestor;
+            while let Some(entry) = current {
+                if Rc::ptr_eq(entry.dict, d) {
+                    return false;
+                }
+                current = entry.parent;
+            }
+            let entry = DictAncestor { dict: d, parent: ancestor };
             out.push_str(":{");
             if let Ok(d) = d.try_borrow() {
                 for i in 0..d.len() {
@@ -261,10 +295,15 @@ fn write_at<S: Sink>(syms: &Interner, v: &Value, display: bool, out: &mut S, dep
                         out.push(' ');
                     }
                     out.push('[');
-                    write_at(syms, &d.keys()[i], display, out, depth + 1);
-                    out.push(' ');
-                    write_at(syms, &d.vals()[i], display, out, depth + 1);
+                    let pair = write_at(syms, &d.keys()[i], display, out, depth + 1, Some(&entry)) && {
+                        out.push(' ');
+                        write_at(syms, &d.vals()[i], display, out, depth + 1, Some(&entry))
+                    };
                     out.push(']');
+                    if !pair {
+                        out.push('}');
+                        return false;
+                    }
                 }
             }
             out.push('}');
@@ -275,17 +314,18 @@ fn write_at<S: Sink>(syms: &Interner, v: &Value, display: bool, out: &mut S, dep
             #[cfg(feature = "host")]
             if let Some(t) = e.0.host_format(display) {
                 out.push_str(&t);
-                return;
+                return !out.failed();
             }
             out.push(':');
             out.push_str(e.0.type_name());
         }
     }
+    !out.failed()
 }
 
 pub fn func_arity(f: &Func) -> u8 {
     match f {
-        Func::Code { tree, node } => match tree.node(*node) {
+        Func::Code { tree, node, .. } => match tree.node(*node) {
             // a projection displays by the number of arguments it still takes
             Node::Fn { arity, args, has_args, .. } => {
                 let holes = if *has_args { tree.ids(*args).iter().filter(|&&q| q == crate::tree::NONE.0).count() } else { 0 };

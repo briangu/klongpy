@@ -22,3 +22,19 @@ check((-1)~w([;:append;0;2;[[1 2] [3 4]];[[1 2] [3 4]];[[1 2] [3 4]];[[1 2] [3 4
 check(3~w([;:append;0;2;,100;,7;,202;,3]);"append after definite rejection")
 check([0 0 0]~other([;:open;0]);"independent open")
 check(0=#other([;:read;0]);"independent writer still empty")
+
+coords::journal.writer([;"coordinates";2;90];0)
+coords([;:open;0])
+check(0=*.try({coords([;:read;90.000001])};[]);"replay cursor must be an exact integer")
+check(0=#coords([;:read;90]);"rejected cursor must preserve replay phase")
+check(0=*.try({coords([;:append;2.000001;90;,100;,7;,202;,3])};[]);"fractional day must reject before append")
+check(91=coords([;:append;2;90;,100;,7;,202;,3]);"valid append after rejected coordinates")
+check(0=*.try({coords([;:beginClose;2;91.000001])};[]);"fractional close watermark must reject before checkpoint")
+check(92=coords([;:append;2;91;,101;,8;,203;,4]);"rejected close must leave the session open")
+
+lastDay::9223372036854775807
+last::journal.writer([;"last-day";lastDay;0];0)
+last([;:open;0]);last([;:read;0])
+check(1=last([;:append;lastDay;0;,100;,7;,202;,3]);"append on final representable day")
+check(0=*.try({last([;:beginClose;lastDay;1])};[]);"reject unrepresentable day before recording close")
+check(2=last([;:append;lastDay;1;,101;,8;,203;,4]);"impossible close must leave writer ready")

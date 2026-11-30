@@ -5,6 +5,9 @@
 //!  * pinned values and traps (`fixed_point_*`, `traps_*`, `integers_wrap_*`): what klong_rt.h / the Python evaluator specify;
 //!  * `python_corpus`: when `KG_EVAL_CASES` names a file, every call of that file (programs of the
 //!    operator table with the answers of klongpy/static/eval_ir.py, bit for bit) is replayed; skipped otherwise.
+use klong_core::error::Kind;
+use klong_core::interp::{Config, Interp, NoHooks};
+use klong_core::Value;
 use klong_static::compile::compile_program;
 use klong_static::eval_ir::{Arr, Data, IrEvaluator, Trap};
 use klong_static::host::{call_entry, load_program, HostValue};
@@ -116,7 +119,8 @@ fn evaluator_agrees_with_the_interpreter() {
     cases.push(("x<y", "int int -> int", ie.iter().flat_map(|a| ie.iter().map(move |b| vec![i(*a), i(*b)])).collect()));
     cases.push(("x%y", "int int -> float", ie.iter().flat_map(|a| ie.iter().filter(|b| **b != 0).map(move |b| vec![i(*a), i(*b)])).collect()));
     cases.push(("-x", "float[4] -> float[4]", vec![vec![f4.clone()]]));
-    cases.push(("_x", "float[4] -> int[4]", vec![vec![f4.clone()], vec![fv(&[-0.5, 2.5, 1e30, -1e30])]]));
+    let int64_upper = -(i64::MIN as f64);
+    cases.push(("_x", "float[4] -> int[4]", vec![vec![f4.clone()], vec![fv(&[-0.5, 2.5, int64_upper - 1024.0, i64::MIN as f64])]]));
     cases.push(("%x", "float[4] -> float[4]", vec![vec![f4.clone()]]));
     cases.push(("~x", "int[4] -> int[4]", vec![vec![i4.clone()], vec![iv(&[0, 0, 1, 0])]]));
     cases.push(("x+y", "float[4] float -> float[4]", vec![vec![f4.clone(), f(2.0)]]));
@@ -205,11 +209,29 @@ fn integer_division_truncates_and_rem_takes_the_sign_of_the_dividend() {
 }
 
 #[test]
-fn floor_saturates_and_nan_is_zero() {
-    let t = prog("_x", "float[6] -> int[6]");
-    let x = fv(&[2.5, -2.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e30]);
-    assert_eq!(ints(&run(&t, 32, "f", &[x.clone()]).unwrap()), vec![2, -3, 0, 2147483647, -2147483648, 2147483647]);
-    assert_eq!(ints(&run(&t, 64, "f", &[x]).unwrap()), vec![2, -3, 0, i64::MAX, i64::MIN, 1000000000000000019884624838656i128.min(i64::MAX as i128) as i64]);
+fn floor_has_profile_specific_out_of_range_results() {
+    let t = prog("_x", "float[7] -> int[7]");
+    let inputs = fv(&[2.5, -2.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e30, -1e30]);
+    for (bits, min, max) in [(32, i64::from(i32::MIN), i64::from(i32::MAX)), (64, i64::MIN, i64::MAX)] {
+        assert_eq!(ints(&run(&t, bits, "f", &[inputs.clone()]).unwrap()), [2, -3, 0, max, min, max, min]);
+    }
+
+    let mut interp = Interp::new(Config { strict: 2, ..Config::default() }, Box::new(NoHooks));
+    let promoted = interp.run("_[2.5 -2.5 1e30 -1e30]", "floor.kg").unwrap().unwrap();
+    let Value::List(promoted) = promoted else { panic!("expected a list with promoted integer cells") };
+    let [Value::Int(2), Value::Int(-3), Value::Big(upper), Value::Big(lower)] = &promoted[..]
+    else { panic!("expected two machine integers followed by two promoted integers") };
+    assert_eq!(upper.to_string(), "1000000000000000019884624838656");
+    assert_eq!(lower.to_string(), "-1000000000000000019884624838656");
+    for code in ["_((1e308*1e308)*0.0)", "_(1e308*1e308)", "_(-(1e308*1e308))"] {
+        let Err(error) = interp.run(code, "floor.kg") else { panic!("expected a range error for {code}") };
+        assert_eq!(error.kind, Kind::Range, "{code}");
+    }
+
+    let t = prog("_x", "float[2] -> int[2]");
+    let mut typed = load_program("floor.kg", Some(&t), HashMap::new()).unwrap();
+    let overflow = to_host(&fv(&[1e30, -1e30]));
+    assert_eq!(call_entry(&mut typed, "f", &[overflow], None, false).unwrap_err().kind, Kind::Type);
 }
 
 #[test]

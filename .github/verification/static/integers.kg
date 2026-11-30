@@ -1,0 +1,24 @@
+sum::{x+y}
+difference::{x-y}
+product::{x*y}
+negative::{-x}
+minimum::{x&y}
+maximum::{x|y}
+less::{x<y}
+greater::{x>y}
+equal::{x=y}
+same::{x~y}
+quotient::{x:%y}
+remainder::{x!y}
+.entry("sum";"int int -> int")
+.entry("difference";"int int -> int")
+.entry("product";"int int -> int")
+.entry("negative";"int -> int")
+.entry("minimum";"int int -> int")
+.entry("maximum";"int int -> int")
+.entry("less";"int int -> int")
+.entry("greater";"int int -> int")
+.entry("equal";"int int -> int")
+.entry("same";"int int -> int")
+.entry("quotient";"int int -> int")
+.entry("remainder";"int int -> int")

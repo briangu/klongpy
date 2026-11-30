@@ -314,7 +314,7 @@ fn parse_function(ip: &mut Interp, text: &str) -> Option<Value> {
         }
         _ => return None,
     };
-    Some(Value::Fn(Rc::new(Func::Code { tree: p.tree.clone(), node })))
+    Some(Value::Fn(Rc::new(Func::code(p.tree.clone(), node))))
 }
 
 /// The literal `r` of `fn(a;b)::r` (`l` is the placeholder name), when `r` has named parameters.

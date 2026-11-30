@@ -14,7 +14,7 @@ import torch.autograd.functional as torch_autograd_functional
 from .base import BackendProvider, UnsupportedDtypeError, is_jagged_array
 from .numpy_backend import KGChar, NumpyBackendProvider, _beyond_int64, _has_big_int
 from ..autograd import AutogradChainBrokenError, NonScalarLossError, _invoke_fn
-from ..errors import KlongSystemError, KlongTypeError
+from ..errors import KlongRangeError, KlongSystemError, KlongTypeError
 
 # numpy 2.x moved VisibleDeprecationWarning to numpy.exceptions
 from numpy.exceptions import VisibleDeprecationWarning as NumpyVisibleDeprecationWarning
@@ -652,8 +652,26 @@ class TorchBackend:
     @property
     def add(self):
         if self._add is None:
-            self._add = self.TorchUfunc(self, torch.add, torch.sum, torch.cumsum, numpy.add)
+            self._add = self.TorchUfunc(self, torch.add, self._reduce_add, torch.cumsum, numpy.add)
         return self._add
+
+    @staticmethod
+    def _reduce_add(a, dim):
+        if not isinstance(dim, int) or not -a.ndim <= dim < a.ndim or not a.is_floating_point():
+            return torch.sum(a, dim=dim)
+        length = a.shape[dim]
+        if length == 0 or length > 8:
+            return torch.sum(a, dim=dim)
+        # Match the native short tail: a + (b + c + ...). Starting with
+        # an element avoids the positive zero in the provider's sum
+        # identity and keeps the addition differentiable.
+        first = a.select(dim, 0)
+        if length == 1:
+            return first.clone()
+        tail = a.select(dim, 1)
+        for i in range(2, length):
+            tail = tail + a.select(dim, i)
+        return first + tail
 
     @property
     def subtract(self):
@@ -917,7 +935,7 @@ class TorchBackendProvider(BackendProvider):
         index = (index.tolist() if hasattr(index, 'tolist') else list(index)) \
             if getattr(index, 'ndim', 1) > 0 else [index.item() if hasattr(index, 'item') else index]
         for i in index:
-            if i != int(i):
+            if isinstance(i, float) and (not i.is_integer() or not -(1 << 63) <= i < (1 << 63)):
                 # 5.5,[0 1] is one float tensor: whole numbers are indices, anything else is not
                 raise KlongTypeError(f":-: index must be an integer, got {i!r}")
         index = tuple(int(i) for i in index)
@@ -1027,7 +1045,25 @@ class TorchBackendProvider(BackendProvider):
             a = self.kg_asarray(a)
             if not isinstance(a, torch.Tensor):
                 raise TypeError("cannot floor a value that is not a number")    # a dictionary, a table: a type error
-        return torch.floor(a.float()).to(int)
+        if not a.is_floating_point():
+            return a.to(torch.int64)
+        floored = torch.floor(a)
+        if floored.dtype == torch.float16:
+            in_range = torch.isfinite(floored)
+        else:
+            limit = float(1 << 63)
+            in_range = (floored >= -limit) & (floored < limit)
+        if bool(in_range.all()):
+            return floored.to(torch.int64)
+        # A tensor cannot hold integers beyond int64. Use the same host object
+        # representation as other operations that produce exact wide integers.
+        values = floored.detach().cpu().reshape(-1).tolist()
+        if any(not math.isfinite(value) for value in values):
+            raise KlongRangeError("_: cannot convert a non-finite number to an integer")
+        integers = [int(value) for value in values]
+        if floored.ndim == 0:
+            return integers[0]
+        return numpy.asarray(integers, dtype=object).reshape(floored.shape)
 
     @staticmethod
     def _mps_integer_power(a, b):

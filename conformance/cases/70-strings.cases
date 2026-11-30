@@ -19,9 +19,21 @@
 > "hello"@[1 3]
 = "el"
 
-@ strings.str-first-of-reverse strings
+@ strings.first-of-string-is-a-char strings
+> *"abc"
+= 0ca
+
+@ strings.first-of-reversed-string-is-a-char strings
 > *|"hello"
-= "o"
+= 0co
+
+@ strings.first-of-unicode-string-is-a-char strings unicode
+> *"éclair"
+= 0cé
+
+@ strings.first-of-empty-string strings
+> *""
+= ""
 
 @ strings.str-reverse strings
 > |"abc"
@@ -564,6 +576,10 @@
 > .fmt("{} {}";1;2)
 ! type
 
+@ strings.fmt-list-of-three strings
+> .fmt("{} {} {}";[1 2 3])
+= "1 2 3"
+
 @ strings.fmt-template-not-a-string-is-a-type-error strings
 > .fmt(5;1)
 ! type
@@ -588,3 +604,11 @@
 @ strings.rs-stops-after-the-first-object strings
 > .rs("7 8")
 = 7
+
+@ strings.fmt-bigint-decimal strings float bigint
+> .fmt("{:10.2}"; 2^100)
+= "1267650600228229401496703205376.00"
+
+@ strings.fmt-bigint-decimal-overflow-range strings float bigint
+> .fmt("{:5.2}"; 2^2000)
+! range

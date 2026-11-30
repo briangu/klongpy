@@ -673,9 +673,17 @@
 > [[1 2][3 4]]:-5.5,[1 1.5]
 ! type
 
-@ lists.index-by-a-float-leaves-the-list core float
+@ lists.index-by-integral-float core float
+> [1 2 3]@1.0
+! type
+
+@ lists.index-by-fractional-float core float
 > [1 2 3]@1.5
-= [1 2 3]
+! type
+
+@ lists.index-string-by-float strings float
+> "abc"@1.0
+! type
 
 @ lists.index-vector-holds-a-non-integer-is-a-range-error strings
 > [1 2 3]@[1 "a"]
@@ -720,3 +728,15 @@
 @ lists.find-symbol-in-list core
 > [:a :b]?:b
 = [1]
+
+@ lists.reshape-rank2-shape-rejected core
+> [[2 2] [2 2]]:^[1 2 3 4]
+! type
+
+@ lists.amend-depth-inf-index-type-error core float
+> [[1 2]]:-(5.5,(1e308*10.0))
+! type
+
+@ lists.index-depth-on-function core
+> {y+x*x}:@[2 3]
+= 7

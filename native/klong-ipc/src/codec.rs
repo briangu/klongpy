@@ -32,6 +32,8 @@ use klong_core::{Flt, Int, Value, INT_BITS};
 mod table;
 #[cfg(feature = "tables")]
 pub use table::table_column_type;
+#[cfg(kani)]
+mod integer_proofs;
 
 /// Nesting limit for general lists, dictionaries, tables and function objects.
 pub const MAX_DEPTH: usize = 64;
@@ -161,7 +163,7 @@ pub fn function_text<'a>(f: &'a Func, syms: &'a Interner) -> Result<Option<Funct
         let t = l.source.text.get(l.start as usize..l.end as usize);
         return Ok(t.filter(|t| t.starts_with('{') && t.ends_with('}')).map(|literal| FunctionText { literal, params: None }));
     }
-    if let Func::Code { tree, node } = f {
+    if let Func::Code { tree, node, .. } = f {
         if let Node::Fn { a, has_args: false, call: false, .. } = tree.node(*node) {
             let mut params = None;
             if Tree::is_real(*a) {

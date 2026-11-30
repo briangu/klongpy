@@ -219,6 +219,8 @@ class NativeFn(KGFn):
                 slots.extend([None] * (i + 1 - len(slots)))
                 slots[i] = v
             args = tuple(slots)
+        if self.is_projection and len(args) != self.arity:
+            raise _arity_error(len(args), self.arity)
         return self._owner._call_value(self._kfn, args)
 
     def __reduce__(self):

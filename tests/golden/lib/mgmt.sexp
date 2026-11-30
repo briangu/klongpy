@@ -58,7 +58,7 @@
 (def (sym put) (fn 3 (call (sym call) (arg x) (sym wr) (d "," (m "," (arg y)) (m "," (arg z))))))
 (def (sym boot) (fn 2 (call (sym put) (arg x) (str "boot.kg") (arg y))))
 (def (sym load) (fn 2 (call (sym call) (arg x) (d "," (str ".l(\"") (d "," (arg y) (str "\")"))) (m "!" (num 0)))))
-(def (sym hook) (fn 1 (locals d f) (def (sym d) (call (sym .E) (str "node"))) (def (sym f) (cond (m "@" (sym d)) (qsym undefined) (d "?" (sym d) (arg x)))) (cond (m ":_" (sym f)) (call (sym fail) (str "name") (d "," (str "this board has no node.") (arg x))) (sym f))))
+(def (sym hook) (fn 1 (locals r f) (def (sym r) (call (sym trycall) (sym .E) (m "," (str "node")))) (def (sym f) (cond (d "@" (sym r) (num 0)) (d "?" (d "@" (sym r) (num 1)) (arg x)) (cond (d "~" (str "name") (d "@" (sym r) (num 1))) (qsym undefined) (call (sym .err) (d "@" (sym r) (num 1)) (d "@" (sym r) (num 2)))))) (cond (d "|" (m ":_" (sym f)) (d "|" (m "~" (m "@" (sym f))) (d "~" (sym f) (list)))) (call (sym fail) (str "name") (d "," (str "this board has no node.") (arg x))) (sym f))))
 (def (sym reset) (fn 1 (locals f) (call (sym nodeof) (arg x)) (def (sym f) (call (sym hook) (str "reset"))) (call (sym f) (arg x))))
 (def (sym power) (fn 2 (locals f) (call (sym nodeof) (arg x)) (def (sym f) (call (sym hook) (str "power"))) (call (sym f) (arg x) (arg y))))
 (def (sym export) (edict (str "add") (sym add) (str "nodes") (sym nodes) (str "cfg") (sym cfg) (str "names") (sym names) (str "status") (sym status) (str "timeout") (sym timeout) (str "start") (sym start) (str "stop") (sym stop) (str "open") (sym open) (str "call") (sym call) (str "each") (sym each) (str "all") (sym all) (str "put") (sym put) (str "boot") (sym boot) (str "load") (sym load) (str "reset") (sym reset) (str "power") (sym power)))

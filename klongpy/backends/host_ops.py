@@ -99,6 +99,8 @@ def eval_monad_expand_where(a, backend):
                   &[0 1 0 1 0]  -->   [1 3]
 
     """
+    if isinstance(a, str):
+        raise KlongTypeError("&: counts must be integers")
     arr = a if is_list(a) else [a]
     np_backend = backend.np
     if is_list(a) and len(a) == 0:
@@ -123,7 +125,9 @@ def eval_monad_first(a):
                          *1  -->  1
 
     """
-    return a if is_empty(a) or not is_iterable(a) else a[0]
+    if is_empty(a) or not is_iterable(a):
+        return a
+    return KGChar(a[0]) if isinstance(a, str) else a[0]
 
 
 def eval_monad_floor(a, backend):
@@ -415,11 +419,13 @@ def eval_monad_reciprocal(a, backend):
                    %0.1  -->  10.0
 
     """
+    if isinstance(a, str):
+        raise KlongTypeError("cannot apply % (Reciprocal) to text")
     if not is_list(a) and backend.is_number(a):
         a_val = backend.scalar_to_python(a) if backend.is_backend_array(a) else a
         if a_val == 0:
             return KLONG_UNDEFINED
-    # 1%0 inside an array gives inf; numpy would warn, so scope the silence to this call
+    # Provider-owned numeric arrays cannot represent undefined within the array.
     with bknp.errstate(divide='ignore'):
         return backend.vec_fn(a, backend.reciprocal)
 
@@ -846,6 +852,16 @@ def _index_string(a, b, backend):
     return None
 
 
+def _is_apply_target(a):
+    return isinstance(a, (KGFn, KGFnWrapper, KGSym, KGLambda))
+
+
+def _apply_args(b, backend):
+    if backend.is_array(b) and getattr(b, 'ndim', 1) > 0:
+        return list(b)
+    return b if isinstance(b, list) else [b]
+
+
 def eval_dyad_at_index(klong, a, b):
     """
 
@@ -884,11 +900,10 @@ def eval_dyad_at_index(klong, a, b):
                         :{["k" 1]}@"k"   -->  1
 
     """
-    if isinstance(a, (KGFn, KGSym)) or issubclass(type(a), KGLambda):
+    if _is_apply_target(a):
         # b holds values: a list supplies one argument per member, an atom is
         # the single argument. apply() binds them without evaluating them again.
-        b = [x for x in b] if klong._backend.is_array(b) and getattr(b, 'ndim', 1) > 0 else b
-        return klong.apply(a, b if isinstance(b, list) else [b], 1)
+        return klong.apply(a, _apply_args(b, klong._backend), 1)
     backend = klong._backend
     if is_dict(a):
         # A dictionary (or a table): a@b is the lookup a?b for every kind of
@@ -930,6 +945,8 @@ def eval_dyad_at_index(klong, a, b):
     elif backend.is_integer(b):
         r = a[b if n is None else _normalize_index(b, n, 'string' if j else 'list')]
         j = False
+    elif (j or is_list(a)) and backend.is_float(b):
+        raise KlongTypeError("@: index must be an integer")
     else:
         r = a
     if j:
@@ -1247,7 +1264,7 @@ def eval_dyad_format2(a, b, backend):
     return backend.vec_fn2(a, b, lambda x, y: _e_dyad_format2(x, y, backend))
 
 
-def eval_dyad_index_in_depth(a, b, backend):
+def eval_dyad_index_in_depth(a, b, backend, klong=None):
     """
 
         a:@b                                            [Index-in-Depth]
@@ -1264,6 +1281,13 @@ def eval_dyad_index_in_depth(a, b, backend):
                         {y+x*x}:@[2 3]  -->  7
 
     """
+    if isinstance(a, KGFnWrapper):
+        klong = a.klong
+    if _is_apply_target(a):
+        if klong is not None:
+            return eval_dyad_at_index(klong, a, b)
+        if isinstance(a, KGFn) and callable(a):
+            return a(*_apply_args(b, backend))
     return backend.index_at(a, b) if not is_empty(b) else b
 
 
@@ -1772,7 +1796,9 @@ def eval_dyad_reshape(a, b, backend):
     if backend.is_backend_array(b) and b.ndim == 0:
         b = backend.scalar_to_python(b) if not backend.has_gradient(b) else b.reshape(1)
     if np_backend.isarray(a):
-        if np_backend.isarray(a) and a.ndim > 0 and bool((a < -1).any()):
+        if a.ndim != 1 or backend.get_dtype_kind(a) not in ('i', 'u'):
+            raise KlongTypeError(":^: a shape must be a list of integers")
+        if bool((a < -1).any()):
             raise KlongRangeError(f":^: only -1 may be negative in a shape, got {to_list(a)}")
         if np_backend.isarray(b):
             y = np_backend.where(a < 0)[0]
@@ -2015,10 +2041,16 @@ def _is_scalar_operand(b):
 def _converged(backend, p, q):
     """True when two successive values are equal; NaN equals NaN."""
     if backend.is_number(p) and backend.is_number(q):
+        if backend.is_integer(p) and backend.is_integer(q):
+            return int(p) == int(q)
+        if any(isinstance(v, int) and not -(1 << 63) <= v < (1 << 63) for v in (p, q)):
+            return backend.scalar_to_python(p) == backend.scalar_to_python(q)
         return bool(backend.np.isclose(p, q, equal_nan=True))
     if not isinstance(p, type(q)):
         return False
     if backend.is_array(p):
+        if backend.get_dtype_kind(p) == backend.get_dtype_kind(q) == "f":
+            return p.shape == q.shape and bool(((p == q) | ((p != p) & (q != q))).all())
         return backend.kg_equal(p, q)
     return p == q
 
@@ -2048,7 +2080,7 @@ def eval_adverb_converge(f, a, op, backend):
     """
     def _e(p,q):
         return _converged(backend, p, q)
-    x = f(a)
+    x = a
     xx = f(x)
     while not _e(x,xx):
         x = xx
@@ -2253,11 +2285,6 @@ def eval_adverb_over(f, a, op, backend):
     if len(a) == 1:
         return a[0]
     if isinstance(a, str):
-        # numpy string ufuncs have no min/max: use Python's on the characters
-        if isinstance(op, KGOp) and safe_eq(op.a, '&'):
-            return min(a)
-        if isinstance(op, KGOp) and safe_eq(op.a, '|'):
-            return max(a)
         return functools.reduce(f, list(a))
     # Use backend's ufunc reduce when available for better performance
     np_backend = backend.np
@@ -2542,7 +2569,7 @@ def dyad_table(klong):
         ':=': lambda a, b: eval_dyad_amend(a, b, backend),
         ':-': lambda a, b: eval_dyad_amend_in_depth(a, b, backend),
         '_': lambda a, b: eval_dyad_drop(a, b, backend),
-        ':@': lambda a, b: eval_dyad_index_in_depth(a, b, backend),
+        ':@': lambda a, b: eval_dyad_index_in_depth(a, b, backend, klong),
         ':_': lambda a, b: eval_dyad_cut(a, b, backend),
         '=': lambda a, b: eval_dyad_equal(a, b, backend),
         '?': lambda a, b: eval_dyad_find(a, b, backend),

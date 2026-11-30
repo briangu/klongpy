@@ -6,7 +6,7 @@ use core::any::Any;
 use core::cell::{Ref, RefCell};
 
 use crate::error::Result;
-use crate::value::{key_eq, take_deferred, try_push, try_vec, Ext, ExtBox, List};
+use crate::value::{bad_key, key_eq, key_hash, take_deferred, try_push, try_vec, Ext, ExtBox, List};
 use crate::{Error, Flt, Int, Interp, Value};
 
 type ColumnLoader = Box<dyn Fn(usize) -> Result<Value>>;
@@ -64,6 +64,42 @@ impl TableData {
 
     fn column_index(&self, name: &str) -> Option<usize> {
         self.columns.iter().position(|(key, _)| matches!(key, Value::Str(s) if s.as_str() == name))
+    }
+
+    fn check_unique_keys(&self, keys: &[usize], replacement: Option<(usize, &Value)>) -> Result<()> {
+        let key_column = |index: usize| match replacement {
+            Some((key, column)) if key == index => column,
+            _ => &self.columns[index].1,
+        };
+        let mut fingerprints = try_vec(self.rows)?;
+        for row in 0..self.rows {
+            let mut hash = 0u32;
+            for &key in keys {
+                let cell = key_column(key).item(row);
+                if let Some(e) = take_deferred() {
+                    return Err(e);
+                }
+                let part = key_hash(&cell).ok_or_else(|| bad_key(&cell))?;
+                hash = hash.wrapping_mul(0x9e37_79b9).wrapping_add(part);
+            }
+            fingerprints.push((hash, row));
+        }
+        fingerprints.sort_unstable_by_key(|&(hash, _)| hash);
+        let mut start = 0;
+        for (i, &(hash, row)) in fingerprints.iter().enumerate() {
+            if fingerprints[start].0 != hash {
+                start = i;
+            }
+            for &(_, other) in &fingerprints[start..i] {
+                if keys.iter().all(|&key| {
+                    let column = key_column(key);
+                    key_eq(&column.item(row), &column.item(other))
+                }) {
+                    return Err(Error::shape("table rows have duplicate index keys"));
+                }
+            }
+        }
+        Ok(())
     }
 
     // A table owns its arrays until an evaluated column escapes. Reserve every
@@ -125,6 +161,16 @@ fn column_name(v: &Value) -> Result<&str> {
 
 fn column_len(v: &Value) -> Result<usize> {
     v.len().filter(|_| v.is_list()).ok_or_else(|| Error::typ("a table column must be a list of values"))
+}
+
+fn has_list_items(value: &Value, first_only: bool) -> bool {
+    match value {
+        Value::Ints(array) => array.rank() > 1,
+        Value::Flts(array) => array.rank() > 1,
+        Value::List(list) if first_only => list.first().is_some_and(Value::is_list),
+        Value::List(list) => list.iter().any(Value::is_list),
+        _ => false,
+    }
 }
 
 // Reading a row of a native numeric array can defer an allocation error. A mutation
@@ -269,6 +315,7 @@ impl Table {
             }
             keys.push(index);
         }
+        data.check_unique_keys(&keys, None)?;
         let result = Value::raw_list(names)?;
         data.key_columns = keys;
         data.revision += 1;
@@ -312,6 +359,9 @@ impl Table {
             return Err(Error::shape("table columns have different lengths"));
         }
         if let Some(i) = data.column_index(column) {
+            if data.key_columns.contains(&i) {
+                data.check_unique_keys(&data.key_columns, Some((i, &values)))?;
+            }
             data.columns[i].1 = values;
         } else {
             try_push(&mut data.columns, (name, values))?;
@@ -327,17 +377,25 @@ impl Table {
         if !input.is_list() {
             return Err(Error::typ(".insert: expected a row or a list of rows"));
         }
+        if input.is_empty() {
+            return Ok(());
+        }
         let mut data = self.data.borrow_mut();
         let width = data.columns.len();
         if width == 0 {
             return Err(Error::shape(".insert: a table needs columns before inserting rows"));
         }
         let items = checked_items(input)?;
-        let rows = if items.first().is_some_and(Value::is_list) {
-            for row in &items {
-                if !row.is_list() || row.len() != Some(width) {
-                    return Err(Error::shape(".insert: row width differs from the number of columns"));
-                }
+        let all_lists = items.first().is_some_and(Value::is_list) && items.iter().all(Value::is_list);
+        let batch_has_row_widths = all_lists && items.iter().all(|row| row.len() == Some(width));
+        // A mixture of scalar and list cells is a single row. With only lists,
+        // the first stored row can distinguish cells from candidate batch rows.
+        let single_nested_row = all_lists && items.len() == width && data.rows != 0
+            && (!batch_has_row_widths || !items.iter().any(|row| has_list_items(row, false)))
+            && data.columns.iter().all(|(_, column)| has_list_items(column, true));
+        let rows = if all_lists && !single_nested_row {
+            if !batch_has_row_widths {
+                return Err(Error::shape(".insert: row width differs from the number of columns"));
             }
             items.as_slice()
         } else {
@@ -350,7 +408,7 @@ impl Table {
         // Work in temporary columns. All shape checks and allocations must finish
         // before any alias can observe the replacement.
         let capacity = data.rows.checked_add(rows.len()).ok_or_else(Error::memory)?;
-        if data.append_in_place(&rows, capacity)? {
+        if data.append_in_place(rows, capacity)? {
             return Ok(());
         }
         let mut columns = try_vec(width)?;
@@ -361,6 +419,10 @@ impl Table {
         }
         for row in rows {
             let row = checked_items(row)?;
+            for &key in &data.key_columns {
+                let cell = &row[key];
+                key_hash(cell).ok_or_else(|| bad_key(cell))?;
+            }
             let position = if data.key_columns.is_empty() {
                 None
             } else {
@@ -375,8 +437,13 @@ impl Table {
         }
         let count = columns[0].len();
         let mut updates = try_vec(width)?;
-        for column in columns {
-            updates.push(Value::from_items(column)?);
+        for (i, column) in columns.into_iter().enumerate() {
+            // A floating key can widen an integer column without changing the
+            // identity of any exactly representable integer.
+            let lossy_keys = data.key_columns.contains(&i)
+                && column.iter().any(|cell| matches!(cell, Value::Flt(_)))
+                && column.iter().any(|cell| matches!(cell, Value::Int(n) if !key_eq(cell, &Value::Flt(*n as Flt))));
+            updates.push(if lossy_keys { Value::raw_list(column)? } else { Value::from_items(column)? });
         }
         let mut rewrote_rows = !data.key_columns.is_empty();
         for ((_, column), update) in data.columns.iter_mut().zip(updates) {
@@ -426,5 +493,56 @@ impl Ext for Table {
         } else {
             column(name)
         })
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+    use crate::error::Kind;
+    use core::mem::ManuallyDrop;
+
+    fn coarse_hash(cell: &Value) -> Option<u32> {
+        let Value::Int(n) = cell else { panic!("integer key required") };
+        Some((*n as u32) & 1)
+    }
+
+    fn integer_cell(column: &Value, row: usize) -> Value {
+        let Value::Ints(array) = column else { panic!("integer column required") };
+        assert_eq!(array.rank(), 1);
+        Value::Int(array.data[row])
+    }
+
+    #[kani::proof]
+    #[kani::stub(Value::item, integer_cell)]
+    #[kani::stub(key_hash, coarse_hash)]
+    fn colliding_composite_keys_reject_only_equal_rows() {
+        // Two stored columns, three rows, and an optional candidate replacement.
+        // Only parity enters each fingerprint, so distinct keys can collide.
+        let account: [Int; 3] = kani::any();
+        let instrument: [Int; 3] = kani::any();
+        let updated: [Int; 3] = kani::any();
+        let replacing = kani::any::<bool>();
+        let table = ManuallyDrop::new(TableData {
+            columns: alloc::vec![
+                (Value::Undefined, Value::ints(account.to_vec())),
+                (Value::Undefined, Value::ints(instrument.to_vec())),
+            ],
+            key_columns: Vec::new(),
+            rows: 3,
+            revision: 0,
+            last_rewrite_revision: 0,
+            symbol_lookup: false,
+            metadata: None,
+        });
+        let update = ManuallyDrop::new(Value::ints(updated.to_vec()));
+        let result = table.check_unique_keys(&[0, 1], replacing.then_some((1, &*update)));
+        let second = if replacing { updated } else { instrument };
+        let duplicate = |i: usize, j: usize| account[i] == account[j] && second[i] == second[j];
+        if duplicate(0, 1) || duplicate(0, 2) || duplicate(1, 2) {
+            assert!(matches!(result, Err(ref e) if e.kind == Kind::Shape));
+        } else {
+            assert!(result.is_ok());
+        }
     }
 }

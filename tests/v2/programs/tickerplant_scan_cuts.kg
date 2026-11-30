@@ -1,0 +1,8 @@
+:" Scan independent WAL fixtures through the production journal module."
+.l(.a@0)
+day::0:$.a@1
+first::0:$.a@2
+seen::[]
+visit(batch)::{seen::seen,,batch;1}
+readCut(path)::{[report];seen::[];report::journal.scan([;path;day;first;visit]);[;report;seen]}
+.p(.json(readCut'3_.a))

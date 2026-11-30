@@ -1,33 +1,3 @@
 # Cases whose correct result is known but which KlongPy does not produce yet.
 # Each has `: reason` and `: actual` (what KlongPy answers now). The expectation is the correct result.
 # `python conformance/run.py --pending` runs them and reports any that now pass: move those to cases/.
-
-@ pending.first-of-string-is-a-char strings
-> *"abc"
-= 0ca
-: reason `"abc"@0` is the char 0ca but `*"abc"` prints as the one-character string "a"; the reference suite expects the char (it passes only because `~` treats 0ca and "a" as equal).
-: actual "a"
-
-@ pending.first-of-reversed-string-is-a-char strings
-> *|"hello"
-= 0co
-: reason Same as first-of-string-is-a-char.
-: actual "o"
-
-@ pending.index-by-float core float
-> [1 2 3]@1.0
-!type
-: reason Indexing with a real returns the whole list; an index must be an integer, so this is a type error.
-: actual [1 2 3]
-
-@ pending.reciprocal-of-string strings
-> %"a"
-!type
-: reason Reciprocal of a string is reported as a range error; every other monad on a string operand (`-"a"`) reports type.
-: actual error: range
-
-@ pending.where-of-string strings
-> &"a"
-!type
-: reason Where of a string is reported as a range error; the operand has the wrong type.
-: actual error: range

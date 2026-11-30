@@ -1,20 +1,47 @@
 .l("./expect.kg")
-expect("positive overflowing sum";.exactadd(9223372036854775807;1);9223372036854775808)
-expect("negative overflowing sum";.exactadd(-9223372036854775808;-1);-9223372036854775809)
-expect("addition cancels a promoted integer";.exactadd(9223372036854775808;-9223372036854775807);1)
+.l("./exact_notional.kg")
+:" Compare decimal encodings so an integer and a rounded real cannot satisfy the same check."
+expectInt(label;actual;wanted)::{expect(label;.json(actual);.json(wanted))}
+intBits::.ver()@"int"
+intLimit::2^(intBits-1)
+machineMin::-intLimit
+machineMax::intLimit-1
+factor:::[intBits=32;46341;3037000500]
+exactSquare:::[intBits=32;2147488281;9223372037000250000]
+wrappedSquare:::[intBits=32;-2147479015;-9223372036709301616]
+expect("one unit must be observable";.try({expectInt("adjacent amounts";2^64;1+2^64)};[])@0;0)
+expectInt("positive overflowing sum";.exactadd(machineMax;1);intLimit)
+expectInt("negative overflowing sum";.exactadd(machineMin;-1);-(intLimit+1))
+expectInt("addition cancels a promoted integer";.exactadd(intLimit;-machineMax);1)
+bigSigned::10^80
+expectInt("wide same-sign sum";.exactadd(-bigSigned;-2*bigSigned);-3*bigSigned)
+expectInt("wide addition with zero";.exactadd(0;bigSigned);bigSigned)
+expectInt("wide signed sum keeps the larger right sign";.exactadd(bigSigned;-(bigSigned+7));-7)
+expectInt("wide signed sum keeps the larger left sign";.exactadd(-(bigSigned+7);bigSigned);-7)
+expectInt("equal wide magnitudes cancel";.exactadd(-bigSigned;bigSigned);0)
 expect("exact sum rejects a list";(.try({.exactadd(4;[1 2])};[])@1)@"kind";"type")
-expect("positive overflowing product";.exactmul(3037000500;3037000500);9223372037000250000)
-expect("negative overflowing product";.exactmul(-3037000500;3037000500);-9223372037000250000)
-expect("positive difference beyond signed maximum";.exactsub(9223372036854775807;-1);9223372036854775808)
-expect("negative difference beyond signed minimum";.exactsub(-9223372036854775808;1);-9223372036854775809)
-expect("cancellation after promotion";.exactsub(.exactmul(3037000500;3037000500);9223372037000249999);1)
-expect("promoted result returns to machine width";1+.exactsub(9223372036854775808;1);-9223372036854775808)
-expect("ordinary product keeps machine-width semantics";3037000500*3037000500;-9223372036709301616)
-expect("quotient above float precision";.exactdiv(27021597764222979;3);9007199254740993)
-expect("arbitrary precision quotient";.exactdiv(10^80;10^40);10^40)
-expect("minimum divided by minus one";.exactdiv(-9223372036854775808;-1);9223372036854775808)
-expect("signed quotient";.exactdiv(42;-7);-6)
-expect("zero quotient";.exactdiv(0;-7);0)
+expectInt("squared machine minimum keeps every product bit";.exactmul(machineMin;machineMin);2^(2*(intBits-1)))
+expectInt("positive overflowing product";.exactmul(factor;factor);exactSquare)
+expectInt("negative overflowing product";.exactmul(-factor;factor);-exactSquare)
+expectInt("empty notional starts at zero";foldNotional([]);0)
+expectInt("signed rows contribute once";foldNotional([[2 3] [-1 8] [4 5]]);18)
+expectInt("opposite promoted products cancel in the fold";foldNotional([;[;machineMax;2];[;machineMax;-2];[7 3]]);21)
+expectInt("positive difference beyond signed maximum";.exactsub(machineMax;-1);intLimit)
+expectInt("negative difference beyond signed minimum";.exactsub(machineMin;1);-(intLimit+1))
+expectInt("cancellation after promotion";.exactsub(.exactmul(factor;factor);exactSquare-1);1)
+expectInt("promoted result returns to machine width";1+.exactsub(intLimit;1);machineMin)
+expectInt("ordinary product keeps machine-width semantics";factor*factor;wrappedSquare)
+expectInt("quotient above float precision";.exactdiv(27021597764222979;3);9007199254740993)
+expectInt("arbitrary precision quotient";.exactdiv(10^80;10^40);10^40)
+expectInt("minimum divided by minus one";.exactdiv(machineMin;-1);intLimit)
+expectInt("signed quotient";.exactdiv(42;-7);-6)
+expectInt("zero quotient";.exactdiv(0;-7);0)
+subHalf::2^100
+subDen::2^:[(.ver()@"float")=32;250;1175]
+expect("quotient above half a subnormal survives";0<((subHalf+1)%subDen);1)
+expectInt("quotient at half a subnormal rounds to even";subHalf%subDen;0.0)
+expectInt("negative quotient underflows as negative zero";(-subHalf)%subDen;-0.0)
+expectInt("zero quotient keeps a negative denominator's sign";0%(-subDen);-0.0)
 expect("nonintegral quotient";(.try({.exactdiv(-5;2)};[])@1)@"kind";"range")
 expect("division by zero";(.try({.exactdiv(1;0)};[])@1)@"kind";"range")
 expect("exact product rejects a list";(.try({.exactmul([1 2];3)};[])@1)@"kind";"type")

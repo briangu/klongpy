@@ -33,9 +33,9 @@ rayon-core = { version = "1.13", optional = true }
 klong-core = { path = "../klong-core", features = ["kgpy-only"] }
 klong-rt = { path = "../klong-rt" }
 klong-host = { path = "../klong-host" }
-klong-lint = { path = "../klong-lint" }
-klong-static = { path = "../klong-static" }
-klong-tools = { path = "../klong-tools" }
+klong-lint = { path = "../klong-lint", default-features = false }
+klong-static = { path = "../klong-static", default-features = false }
+klong-tools = { path = "../klong-tools", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 klong-core = { path = "../klong-core", features = ["host"] }

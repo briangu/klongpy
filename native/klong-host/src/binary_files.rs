@@ -298,3 +298,171 @@ pub(super) fn register(ip: &mut Interp) {
         }),
     );
 }
+
+#[cfg(kani)]
+mod crc_proofs;
+
+#[cfg(kani)]
+mod journal_chunk_proofs {
+    use super::*;
+    use core::mem::ManuallyDrop;
+    #[cfg(not(feature = "int32"))]
+    use klong_core::value::Arr;
+
+    #[kani::proof]
+    fn journal_metadata_delivers_all_28_octets_to_checksum() {
+        let octets: [u8; 28] = kani::any();
+        let offset = usize::from(kani::any::<u8>());
+        kani::assume(offset < octets.len());
+        let metadata = ManuallyDrop::new(Value::ints(octets.map(Int::from).to_vec()));
+        let mut calls = 0;
+        let result = ManuallyDrop::new(chunks(&metadata, 1, |bytes| {
+            assert!(calls == 0);
+            assert!(bytes.len() == 28);
+            assert!(bytes[offset] == octets[offset]);
+            calls += 1;
+            Ok(())
+        }));
+        assert!(result.is_ok() && calls == 1);
+    }
+
+    // A read produces packed columns. The same encoder also accepts a
+    // generic list of rank-one columns without changing the wire sequence.
+    #[cfg(not(feature = "int32"))]
+    #[kani::proof]
+    fn journal_payload_chunks_follow_column_wire_order() {
+        let words: [Int; 8] = kani::any();
+        let offset = usize::from(kani::any::<u8>());
+        kani::assume(offset < 64);
+        let packed: bool = kani::any();
+        let payload = if packed {
+            Value::Ints(Rc::new(Arr::shaped(words.to_vec(), &[4, 2])))
+        } else {
+            let column = |start: usize| Value::ints(words[start..start + 2].to_vec());
+            Value::raw_list(vec![column(0), column(2), column(4), column(6)]).unwrap()
+        };
+        let payload = ManuallyDrop::new(payload);
+        let mut calls = 0;
+        let mut sent = 0;
+        let mut observed = false;
+        let result = ManuallyDrop::new(chunks(&payload, 8, |bytes| {
+            assert!(bytes.len() == if packed { 64 } else { 16 });
+            if sent <= offset && offset < sent + bytes.len() {
+                let expected = (words[offset / 8] as u64 >> (8 * (offset % 8))) as u8;
+                assert!(bytes[offset - sent] == expected, "callback byte follows wire order");
+                assert!(!observed);
+                observed = true;
+            }
+            calls += 1;
+            sent += bytes.len();
+            Ok(())
+        }));
+        assert!(result.is_ok() && sent == 64 && observed);
+        assert!(calls == if packed { 1 } else { 4 });
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+    use core::mem::ManuallyDrop;
+    use klong_core::Kind;
+
+    #[kani::proof]
+    fn only_supported_widths_reach_codec() {
+        let requested: Int = kani::any();
+        match width(requested) {
+            Ok(bytes) => {
+                assert!(matches!(bytes, 1 | 4 | 8));
+                assert_eq!(bytes as Int, requested);
+            }
+            Err(e) => {
+                assert!(!matches!(requested, 1 | 4 | 8));
+                assert!(e.kind == Kind::Range);
+            }
+        }
+    }
+
+    // For each declared wire width, check both fields independently against
+    // the little-endian bit positions, including the sign of the high byte.
+    #[kani::proof]
+    fn binary_byte_fields() {
+        check_encoding::<1>();
+    }
+
+    #[kani::proof]
+    fn binary_header_fields() {
+        check_encoding::<4>();
+    }
+
+    #[kani::proof]
+    fn binary_trade_fields() {
+        check_encoding::<8>();
+    }
+
+    fn check_encoding<const WIDTH: usize>() {
+        let fields: [Int; 2] = kani::any();
+        let fits = fields.iter().all(|&v| match WIDTH {
+            1 => (0..=255).contains(&v),
+            4 => i32::try_from(v).is_ok(),
+            _ => true,
+        });
+        let actual = ManuallyDrop::new(encode(&fields, WIDTH));
+        match &*actual {
+            Ok(bytes) => {
+                assert!(fits);
+                assert_eq!(bytes.len(), fields.len() * WIDTH);
+                let i = usize::from(kani::any::<u8>()) % (2 * WIDTH);
+                let word = fields[i / WIDTH] as u64;
+                assert_eq!(bytes[i], (word >> (8 * (i % WIDTH))) as u8);
+            }
+            Err(e) => {
+                assert!(!fits && e.kind == Kind::Range);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn decoded_byte_fields() {
+        check_decoding::<1, 2>();
+    }
+
+    #[kani::proof]
+    fn decoded_header_fields() {
+        check_decoding::<4, 8>();
+    }
+
+    #[cfg(not(feature = "int32"))]
+    #[kani::proof]
+    fn decoded_trade_fields() {
+        check_decoding::<8, 16>();
+    }
+
+    fn check_decoding<const WIDTH: usize, const BYTES: usize>() {
+        let bytes: [u8; BYTES] = kani::any();
+        let actual = ManuallyDrop::new(decode(&bytes, WIDTH));
+        let Ok(Value::Ints(array)) = &*actual else {
+            panic!("expected an integer vector")
+        };
+        assert_eq!(array.rank(), 1);
+        assert_eq!(array.data.len(), bytes.len() / WIDTH);
+        let i = usize::from(kani::any::<bool>());
+        let value = array.data[i];
+        if WIDTH == 1 {
+            assert!((0..=255).contains(&value));
+        } else if WIDTH == 4 {
+            assert!(i32::try_from(value).is_ok());
+        }
+        let j = usize::from(kani::any::<u8>()) % WIDTH;
+        assert_eq!(((value as u64) >> (8 * j)) as u8, bytes[i * WIDTH + j]);
+    }
+
+    #[kani::proof]
+    fn partial_trade_field_is_range_error() {
+        let bytes: [u8; 16] = kani::any();
+        let len = usize::from(kani::any::<u8>() % 16);
+        kani::assume(len % 8 != 0);
+        let actual = ManuallyDrop::new(decode(&bytes[..len], 8));
+        assert!(matches!(&*actual, Err(e) if e.kind == Kind::Range));
+    }
+}

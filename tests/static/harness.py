@@ -373,8 +373,7 @@ def same(host, c, ty, float_bits, rtol=None, atol=None, int_bits=64, zero_sign=T
     None when the C value equals the host value, else a one-line description.
     rtol None means: bit for bit when kg_float is 64 bits wide, 1e-5 when it is 32.
     rtol 0 means bit for bit after rounding the host value to the width of kg_float.
-    zero_sign=False lets 0.0 equal -0.0 in a bit-for-bit comparison (for programs
-    that sum with +/: numpy's sum of negative zeros is +0.0, see test_differential).
+    zero_sign=False lets 0.0 equal -0.0 in a bit-for-bit comparison.
     """
     if ty.elem == "void":
         return None

@@ -329,10 +329,10 @@ fn run_with_device(o: &Opts, gpu: &gpu::Session) -> ExitCode {
         HEAP.reset_peak();
         HEAP.set_limit(if o.heap_limit == 0 { 0 } else { HEAP.used() + o.heap_limit }, RESERVE);
         HEAP.fail_every(o.fail_every);
-        let r = rt.run(&text, "<stdin>");
+        let result = rt.run(&text, "<stdin>").and_then(|v| v.map(|v| show(&rt, &v)).transpose());
         HEAP.fail_every(0);
         HEAP.set_limit(0, 0);
-        let code = match r.and_then(|v| v.map(|v| show(&rt, &v)).transpose()) {
+        let code = match result {
             Ok(Some(s)) => {
                 if !s.is_empty() {
                     println!("{}", s);
@@ -376,10 +376,10 @@ fn run_with_device(o: &Opts, gpu: &gpu::Session) -> ExitCode {
             }
             eprintln!("bench: {} ns", best);
         }
-        let r = rt.run(expr, "<-e>");
+        let result = rt.run(expr, "<-e>").and_then(|v| v.map(|v| show(&rt, &v)).transpose());
         HEAP.set_limit(0, 0);
         HEAP.fail_every(0);
-        let code = match r.and_then(|v| v.map(|v| show(&rt, &v)).transpose()) {
+        let code = match result {
             Ok(Some(s)) => {
                 println!("{}", s);
                 ExitCode::SUCCESS

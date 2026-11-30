@@ -1,0 +1,2 @@
+(def (sym step) (fn 2 (params total row) (call (sym .exactadd) (sym total) (call (sym .exactmul) (d "@" (sym row) (num 0)) (d "@" (sym row) (num 1))))))
+(def (sym foldNotional) (fn 1 (params rows) (adv2 (verb (sym step)) (adverbs "/") (num 0) (sym rows))))

@@ -9,6 +9,7 @@ publish.workspace = true
 [features]
 tables = ["klong-core/tables"]
 default = []
+int32 = ["klong-core/int32"]
 # The compressor (sending compressed messages). Decompression is always built: a peer that
 # was told capability 3 may compress anything it sends. Off on small devices: it costs flash
 # and a second buffer of half the message.
@@ -17,3 +18,6 @@ bigint = ["klong-core/bigint"]
 
 [dependencies]
 klong-core = { path = "../klong-core" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

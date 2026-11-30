@@ -331,3 +331,7 @@
 > a - 3
 = 7
 
+
+@ lexical.comment-multibyte-repeating-marker strings unicode
+> .comment("é")abcdéé 42
+= 42

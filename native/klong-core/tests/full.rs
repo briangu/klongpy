@@ -1,6 +1,6 @@
 //! Strings as code points, format2 and form, the dictionary, modules, the bounds
 //! on nesting and on names, and what fuzzing found.
-use klong_core::{Config, Interp, Kind, NoHooks};
+use klong_core::{Config, Int, Interp, Kind, NoHooks, Value};
 
 fn interp() -> Interp {
     Interp::new(Config::default(), Box::new(NoHooks))
@@ -34,6 +34,24 @@ fn run(text: &str) -> Result<String, Kind> {
     run_with(&mut ip, text)
 }
 
+#[test]
+fn data_reader_round_trips_the_written_machine_minimum() {
+    let _one = lock();
+    let mut ip = interp();
+    let minimum = Int::MIN.to_string();
+    let (used, atom, complete) = ip.read_datum_ex(&minimum).unwrap().unwrap();
+    assert_eq!(used, minimum.len());
+    assert!(!complete, "a numeric token may continue in another chunk");
+    assert!(matches!(atom, Value::Int(Int::MIN)));
+
+    let cells = Value::ints(vec![1, Int::MIN, 2]);
+    let written = klong_core::fmt::format_value(&ip.syms, &cells, false).unwrap();
+    assert_eq!(written, format!("[1 {minimum} 2]"));
+    let (used, read) = ip.read_datum(&format!("{written} 3")).unwrap().unwrap();
+    assert_eq!(used, written.len());
+    assert!(matches!(read, Value::Ints(ref a) if a.data.as_slice() == [1, Int::MIN, 2]));
+}
+
 fn ok(text: &str, want: &str) {
     assert_eq!(run(text).as_deref(), Ok(want), "{}", text);
 }
@@ -60,7 +78,7 @@ fn strings_are_code_points() {
     ok(":#233", "0cé");
     ok("\"a\"\"b\"", "\"a\"\"b\"");
     ok("#\"a\"\"b\"", "3");
-    ok("*\"abc\"", "\"a\"");
+    ok("*\"abc\"", "0ca");
     ok("\"\"?\"\"", "[0]");
     ok("=\"\"", "[]");
     ok("<\"hélloaé\"", "[5 0 2 3 4 1 6]");

@@ -94,6 +94,14 @@
 > &0
 = []
 
+@ monads.where-of-string strings
+> &"a"
+! type
+
+@ monads.where-of-negative-count core
+> &(-1)
+! range
+
 @ monads.where-empty-list core
 > &[]
 = []
@@ -231,6 +239,14 @@
 @ monads.recip-zero core
 > %0
 = :undefined
+
+@ monads.reciprocal-of-string strings
+> %"a"
+! type
+
+@ monads.reciprocal-of-empty-string strings
+> %""
+! type
 
 @ monads.recip-float core float
 > %0.25
@@ -559,3 +575,37 @@
 > $[0.5 2.0]
 = ["0.5" "2.0"]
 
+
+@ monads.abs-neg-zero core float
+> #(-0.0)
+= 0.0
+
+@ monads.reciprocal-zero-in-list core numpy-only
+> %[0]
+= [:undefined]
+
+@ monads.grade-rank2-float-nan core float
+> n::0.0*1e308*10.0; <[2 1]:^(1.0,n)
+= [0 1]
+
+@ monads.grade-leading-empty-list core
+> <[[[] 5] [3]]
+= [1 0]
+
+@ monads.grade-mixed-rows-at-float32-precision core float
+> a::[;[16777217];[16777216.0 0.0];[16777216 0 0]]
+> [;<a;>a]
+= [[1 2 0] [0 2 1]]
+
+@ monads.grade-mixed-rows-at-float64-precision core float width64
+> a::[;[9007199254740993];[9007199254740992.0 0.0];[9007199254740992 0 0]]
+> [;<a;>a]
+= [[1 2 0] [0 2 1]]
+
+@ monads.floor-large-float-no-saturation core float bigint width64
+> _(2.0^63)
+= 9223372036854775808
+
+@ monads.floor-array-large-float-no-saturation core float bigint width64
+> _[;(2.0^63);-(2.0^64)]
+= [9223372036854775808 -18446744073709551616]

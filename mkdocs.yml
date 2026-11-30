@@ -40,6 +40,8 @@ nav:
       - Errors: 'errors.md'
       - Differences from Klong: 'differences.md'
   - Reference:
+      - Correctness specification: 'correctness.md'
+      - Correctness coverage and test oracles: 'correctness-coverage.md'
       - System Functions and Variables: 'system-functions.md'
       - Conformance suite: 'conformance.md'
   - Data & Systems:

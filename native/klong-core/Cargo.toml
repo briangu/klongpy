@@ -31,7 +31,9 @@ bigint = ["dep:num-bigint", "dep:num-traits"]
 diag = []
 # Host values: objects of the embedder (arrays of NumPy or torch) that take part in primitives and adverbs through hooks (`Ext::host_*`),
 # and operators the embedder implements (`Interp::host_op`). Off for boards: no hook is compiled.
-host = ["wide-args"]
+host = ["std", "wide-args"]
+# Thread-local evaluator limits and deferred errors for std embedders.
+std = []
 # Natives that take any number of arguments are given every one written, not the first three (a std build: .extern and .param refuse a fourth)
 wide-args = []
 # A host that lists the system functions only its sibling program has (`Interp::kgpy_only`): calling one is a name error that says which program has it.
@@ -43,3 +45,6 @@ num-traits = { version = "0.2", default-features = false, optional = true }
 # The only dependency. pow, floor, trunc and fmod for f64/f32 are not in `core`;
 # libm is the pure-Rust, no_std port of musl's libm (the same code compiler-builtins uses).
 libm = { version = "0.2", default-features = false }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(klong_verify_fold)', 'cfg(kani)'] }

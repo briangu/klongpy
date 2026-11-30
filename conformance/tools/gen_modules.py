@@ -421,6 +421,11 @@ C("extern-dotted-symbol-in-a-module-file", SX, '.l("{P}a";:a)', files={"a": 'f::
 C("extern-and-a-user-dictionary-of-the-same-name-do-not-interact", SX, 'read:::{;"adc";5}\n.l("{P}read";:rd)\nread.adc', files=RD, v="5", why="the extern no longer creates a dictionary")
 
 # ------------------------------------------------------------------ writer
+C("function-updates-imported-classic-binding", M,
+  '.l("{P}counter";:innerMod)\ninnerMod.inc()\ninnerMod.get()',
+  files={"counter": '.module(:inner)\ncnt::0\n.module(0)\ninc::{cnt::cnt+1}\nget::{cnt}\nexport:::{;"inc";inc;"get";get}'},
+  v="1")
+
 def kstr(s): return '"' + s.replace('"', '""') + '"'
 
 def render(c):
@@ -453,9 +458,9 @@ out.append("# Modules: the export variable, .l of modules, host functions in mod
 out.append("# docs/design-principles.md decides every open question; a `why` line names the principle.")
 out.append("#")
 out.append("# Tags: qualified = a.b on dictionaries (reading, writing, calling); modules = the export variable and .l of a module file")
-out.append("# (a case writes its module files into /tmp with .oc .tc .p .cc and deletes them with .df, hence strings dicts sysio).")
+out.append("# (a case writes its module files with .oc .tc .p .cc and deletes them with .df, hence strings dicts sysio).")
 out.append("# Macros in the comments: {P} is the absolute path, {R} the ./ path, {U} the ../tmp/ path and {B} the bare name (found beside the importing file) of the case's own files.")
-out.append("# A case that fails leaves /tmp/kgm87-* files behind (the runner stops at the first error). File names are unique per case.")
+out.append("# The runner substitutes a temporary directory for /tmp in the absolute fixture paths and removes it after each case.")
 out.append("# Error kinds: a missing key is `name`; a base that is not a dictionary, writing to a read-only dictionary and every wrong argument of .l or .extern are `type`;")
 out.append("# every failure of the module graph (missing file, cycle, a bare name that no directory of the search order has) is `system`.")
 out.append("")

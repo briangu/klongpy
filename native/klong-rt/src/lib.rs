@@ -426,7 +426,7 @@ impl<P: Platform + 'static> Runtime<P> {
                 d.set(Value::text("int")?, Value::Int(klong_core::INT_BITS as Int))?;
                 d.set(Value::text("float")?, Value::Int(klong_core::FLT_BITS as Int))?;
                 let mut features = Vec::new();
-                for (on, name) in [(cfg!(feature = "files"), "files"), (cfg!(feature = "lib"), "lib"), (cfg!(feature = "int32"), "int32"), (cfg!(feature = "float32"), "float32"), (cfg!(feature = "timers"), "timers"), (cfg!(feature = "ipc"), "ipc"), (cfg!(feature = "tables"), "tables")] {
+                for (on, name) in [(cfg!(feature = "files"), "files"), (cfg!(feature = "lib"), "lib"), (cfg!(feature = "int32"), "int32"), (cfg!(feature = "float32"), "float32"), (cfg!(feature = "bigint"), "bigint"), (cfg!(feature = "timers"), "timers"), (cfg!(feature = "ipc"), "ipc"), (cfg!(feature = "tables"), "tables")] {
                     if on {
                         features.push(Value::text(name)?);
                     }

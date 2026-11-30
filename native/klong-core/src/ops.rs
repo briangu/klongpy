@@ -153,11 +153,7 @@ pub fn is_dyad(glyph: &str) -> bool {
 // ---------------------------------------------------------------------------------------
 
 fn fabs(f: Flt) -> Flt {
-    if f < 0.0 {
-        -f
-    } else {
-        f
-    }
+    f.abs()
 }
 
 #[cfg(not(feature = "float32"))]
@@ -232,6 +228,18 @@ fn num(v: &Value) -> Option<Num> {
     }
 }
 
+// Classify real-domain powers identically for machine and promoted inputs.
+pub(crate) fn real_power_value(r: Flt) -> Option<Value> {
+    if r.is_infinite() {
+        return None;
+    }
+    if r >= Int::MIN as Flt && r < -(Int::MIN as Flt) && m::trunc(r) == r {
+        Some(Value::Int(r as Int))
+    } else {
+        Some(Value::Flt(r))
+    }
+}
+
 fn int_pow(mut base: Int, mut exp: Int) -> Int {
     let mut r: Int = 1;
     while exp > 0 {
@@ -265,6 +273,19 @@ fn flt_to_int(f: Flt) -> Result<Int> {
         return Err(Error::range("cannot convert a non-finite number to an integer"));
     }
     Ok(f as Int)
+}
+
+fn in_machine_integer_range(f: Flt) -> bool {
+    f >= Int::MIN as Flt && f < -(Int::MIN as Flt)
+}
+
+fn integer_from_whole_float(f: Flt) -> Result<Value> {
+    #[cfg(feature = "bigint")]
+    if f.is_finite() && !in_machine_integer_range(f) {
+        return Ok(crate::big::norm(crate::big::from_f64(f as f64)
+            .ok_or_else(|| Error::range("cannot convert real to integer"))?));
+    }
+    Ok(Value::Int(flt_to_int(f)?))
 }
 
 /// One pair of numbers. `None` is `:undefined` (a zero divisor).
@@ -426,6 +447,9 @@ fn flt_pair(op: Atomic, x: Flt, y: Flt) -> Option<Value> {
 #[cfg_attr(feature = "ram-hot", allow(unsafe_code), link_section = ".time_critical.klong_atom_op")]
 fn atom_op(syms: &Interner, op: Atomic, a: &Value, b: &Value) -> Result<Value> {
     if let (Some(x), Some(y)) = (num(a), num(b)) {
+        if op == Atomic::IDiv && !matches!((x, y), (Num::I(_), Num::I(_))) && !y.is_zero() {
+            return integer_from_whole_float(m::trunc(x.f() / y.f()));
+        }
         if op == Atomic::Pow {
             // An integer to a non-negative integer power is an integer: exact when it fits,
             // wrapping at the build width when it does not, as `+ - *` do.
@@ -446,15 +470,9 @@ fn atom_op(syms: &Interner, op: Atomic, a: &Value, b: &Value) -> Result<Value> {
                     return Ok(Value::Int(int_pow(i, j)));
                 }
             }
-            // KlongPy: any other power whose result is a whole number is an integer.
+            // Preserve an integral real power as a machine integer only when it fits.
             let r = m::pow(x.f(), y.f());
-            if r.is_finite() && m::trunc(r) == r {
-                return Ok(Value::Int(flt_to_int(r)?));
-            }
-            if !r.is_finite() && !r.is_nan() {
-                return Err(Error::range("power: the result does not fit an integer"));
-            }
-            return Ok(Value::Flt(r));
+            return real_power_value(r).ok_or_else(|| Error::range("power: the result exceeds the real range"));
         }
         return Ok(match num_op(op, x, y)? {
             Some(n) => n.value(),
@@ -578,6 +596,17 @@ fn array_op(syms: &Interner, op: Atomic, a: &Value, b: &Value) -> Result<Value> 
         (None, None) => return atom_op(syms, op, a, b),
     };
     let both_int = x.is_int() && y.is_int();
+    #[cfg(feature = "bigint")]
+    if op == Atomic::IDiv && !both_int && (0..n).any(|i| {
+        let divisor = y.get(i / ydiv);
+        !divisor.is_zero() && !in_machine_integer_range(m::trunc(x.get(i / xdiv).f() / divisor.f()))
+    }) {
+        let mut out = try_vec(n)?;
+        for i in 0..n {
+            out.push(atom_op(syms, op, &x.get(i / xdiv).value(), &y.get(i / ydiv).value())?);
+        }
+        return reshape_flat(out, like);
+    }
     let int_result = match op {
         Atomic::Less | Atomic::More | Atomic::Eq | Atomic::IDiv => true,
         Atomic::Add | Atomic::Sub | Atomic::Mul | Atomic::Min | Atomic::Max | Atomic::Rem => both_int,
@@ -802,11 +831,6 @@ fn m_first(_: &mut Interp, a: Value) -> Result<Value> {
     if a.is_atom() {
         return Ok(a);
     }
-    // KlongPy: the first element of a string is the string of that character (Python's
-    // s[0]), where "abc"@0 is the char. The suite pins it (strings.str-first-of-reverse).
-    if let Value::Str(s) = &a {
-        return Ok(Value::char_str(s.char_at(0)));
-    }
     Ok(a.item(0))
 }
 
@@ -900,8 +924,7 @@ fn m_where(_: &mut Interp, a: Value) -> Result<Value> {
         match c {
             Value::Int(n) if *n >= 0 => total = total.checked_add(*n as usize).ok_or_else(Error::memory)?,
             Value::Int(_) => return Err(Error::range("&: counts must not be negative")),
-            Value::Flt(_) => return Err(Error::typ("&: counts must be integers")),
-            _ => return Err(Error::range("&: expand needs a list of counts")),
+            _ => return Err(Error::typ("&: counts must be integers")),
         }
     }
     let mut out: Vec<Int> = try_vec(total)?;
@@ -1001,7 +1024,7 @@ fn m_floor(_: &mut Interp, a: Value) -> Result<Value> {
     #[cfg(feature = "speed")]
     if let Value::Flts(x) = &a {
         // (every element finite: otherwise the generic loop, which names the failure)
-        if x.rank() == 1 && x.data.iter().all(|f| f.is_finite()) {
+        if x.rank() == 1 && x.data.iter().all(|f| in_machine_integer_range(*f)) {
             let mut v = try_vec(x.data.len())?;
             v.extend(x.data.iter().map(|f| m::floor(*f) as Int));
             return Ok(Value::ints(v));
@@ -1009,7 +1032,7 @@ fn m_floor(_: &mut Interp, a: Value) -> Result<Value> {
     }
     map_atoms(&a, &|x| match x {
         Value::Int(i) => Ok(Value::Int(*i)),
-        Value::Flt(f) => Ok(Value::Int(flt_to_int(m::floor(*f))?)),
+        Value::Flt(f) => integer_from_whole_float(m::floor(*f)),
         #[cfg(feature = "bigint")]
         Value::Big(b) => Ok(Value::Int(crate::big::saturate(b))),
         _ => Err(Error::range(crate::msg!("_: cannot floor {}", x.describe()))),
@@ -1051,9 +1074,54 @@ fn cmp_atoms(a: &Value, b: &Value) -> Result<Ordering> {
     }
 }
 
+/// Order a machine integer against a non-NaN real without rounding the integer.
+fn grade_int_float(i: Int, f: Flt) -> Ordering {
+    let lower = Int::MIN as Flt;
+    if f < lower {
+        return Ordering::Greater;
+    }
+    if f >= -lower {
+        return Ordering::Less;
+    }
+    let whole = f as Int;
+    // The whole part of the real is representable at its own float width.
+    i.cmp(&whole).then_with(|| (whole as Flt).partial_cmp(&f).unwrap_or(Ordering::Equal))
+}
+
+fn grade_cmp(a: &Value, b: &Value) -> Result<Ordering> {
+    let a_nan = matches!(a, Value::Flt(f) if f.is_nan());
+    let b_nan = matches!(b, Value::Flt(f) if f.is_nan());
+    if a_nan || b_nan {
+        let numeric = |v: &Value| {
+            #[cfg(feature = "bigint")]
+            if v.is_big() {
+                return true;
+            }
+            v.is_number()
+        };
+        if numeric(a) && numeric(b) {
+            return Ok(a_nan.cmp(&b_nan));
+        }
+    }
+    match (a, b) {
+        (Value::Int(i), Value::Flt(f)) => Ok(grade_int_float(*i, *f)),
+        (Value::Flt(f), Value::Int(i)) => Ok(grade_int_float(*i, *f).reverse()),
+        _ => cmp_atoms(a, b),
+    }
+}
+
 /// The sort key of an element (KlongPy `kg_argsort`): a list sorts by its largest element,
 /// an empty one before everything.
 fn grade_key(ip: &Interp, v: &Value) -> Result<Option<Value>> {
+    #[cfg(feature = "host")]
+    if matches!(v, Value::Ext(_)) {
+        // Ragged lists can contain provider-owned rows. Grade their native values
+        // so integer and real row maxima use the same comparison as other rows.
+        let row = v.unhost("grade")?;
+        if !matches!(row, Value::Ext(_)) {
+            return grade_key(ip, &row);
+        }
+    }
     if let Value::Sym(s) = v {
         // a symbol sorts as its name
         return Ok(Some(Value::text(ip.syms.name(*s))?));
@@ -1065,8 +1133,8 @@ fn grade_key(ip: &Interp, v: &Value) -> Result<Option<Value>> {
         let mut best = grade_key(ip, &v.item(0))?;
         for i in 1..v.len().unwrap_or(0) {
             let k = grade_key(ip, &v.item(i))?;
-            if let (Some(x), Some(y)) = (&best, &k) {
-                if cmp_atoms(y, x)? == Ordering::Greater {
+            if let Some(y) = &k {
+                if best.as_ref().map_or(Ok(Ordering::Greater), |x| grade_cmp(y, x))? == Ordering::Greater {
                     best = k;
                 }
             }
@@ -1133,7 +1201,7 @@ fn grade(ip: &Interp, a: Value, down: bool) -> Result<Value> {
                 Value::Int(_) => numbers = true,
                 #[cfg(feature = "bigint")]
                 Value::Big(_) => numbers = true,
-                Value::Flt(f) if !f.is_nan() => numbers = true,
+                Value::Flt(_) => numbers = true,
                 Value::Str(_) | Value::Char(_) => text = true,
                 _ => return Err(Error::typ("cannot order values of different kinds")),
             }
@@ -1147,7 +1215,7 @@ fn grade(ip: &Interp, a: Value, down: bool) -> Result<Value> {
                 (None, None) => Ordering::Equal,
                 (None, Some(_)) => Ordering::Less,
                 (Some(_), None) => Ordering::Greater,
-                (Some(x), Some(y)) => match cmp_atoms(x, y) {
+                (Some(x), Some(y)) => match grade_cmp(x, y) {
                     Ok(o) => o,
                     Err(e) => {
                         err = Some(e);
@@ -1288,17 +1356,13 @@ fn m_range(_: &mut Interp, a: Value) -> Result<Value> {
 }
 
 fn m_reciprocal(_: &mut Interp, a: Value) -> Result<Value> {
-    if let Some(n) = num(&a) {
-        if n.is_zero() {
-            return Ok(Value::Undefined);
-        }
-    }
     map_atoms(&a, &|x| match num(x) {
+        Some(n) if n.is_zero() => Ok(Value::Undefined),
         Some(n) => Ok(Value::Flt(1.0 / n.f())),
         #[cfg(feature = "bigint")]
         None if x.is_big() => Ok(Value::Flt((1.0 / crate::big::to_flt(x)) as Flt)),
-        None if x.is_empty() => Ok(x.clone()),
-        None => Err(Error::range(crate::msg!("cannot apply % (Reciprocal) to {}", x.describe()))),
+        None if x.is_list() && x.is_empty() => Ok(x.clone()),
+        None => Err(Error::typ(crate::msg!("cannot apply % (Reciprocal) to {}", x.describe()))),
     })
 }
 
@@ -1383,8 +1447,7 @@ fn index(a: &Value, b: &Value) -> Result<Value> {
     let n = a.len().unwrap_or(0);
     match b {
         Value::Int(i) => Ok(a.item(norm_index(*i, n, if a.is_str() { "string" } else { "list" })?)),
-        // (KlongPy: an index that is not a whole number leaves the list as it is: `x@1.5` is `x`)
-        Value::Flt(_) => Ok(a.clone()),
+        Value::Flt(_) => Err(apply_err(Kind::Type, "@", "At/Index", a, b)),
         #[cfg(feature = "bigint")]
         Value::Big(x) => Err(Error::range(crate::msg!("index {} out of range for {} of {}", crate::big::text(x), if a.is_str() { "string" } else { "list" }, n))),
         _ if b.is_list() => {
@@ -1453,10 +1516,7 @@ fn d_at(ip: &mut Interp, a: Value, b: Value) -> Result<Value> {
         }
     }
     match &a {
-        Value::Fn(_) | Value::Sym(_) => {
-            let args = if b.is_list() { b.items()? } else { alloc::vec![b] };
-            ip.apply(&a, args, Some(1))
-        }
+        Value::Fn(_) | Value::Sym(_) => ip.apply_at(&a, b),
         Value::Dict(d) => {
             let d = d.borrow();
             if b.is_list() {
@@ -1487,6 +1547,10 @@ fn d_at(ip: &mut Interp, a: Value, b: Value) -> Result<Value> {
         }
     }
 }
+
+#[cfg(kani)]
+#[path = "ops/at_dispatch_proof.rs"]
+mod at_dispatch_proof;
 
 fn amend_index(v: &Value, n: usize, allow_end: bool) -> Result<usize> {
     let i = match v {
@@ -1617,7 +1681,8 @@ fn d_amend_depth(ip: &mut Interp, a: Value, b: Value) -> Result<Value> {
         if f.rank() == 1 && f.data.len() >= 2 {
             let mut path: Vec<Value> = try_vec(f.data.len() - 1)?;
             for &q in &f.data[1..] {
-                if m::trunc(q) != q {
+                let min = Int::MIN as Flt;
+                if !(min..-min).contains(&q) || m::trunc(q) != q {
                     return Err(Error::typ(crate::msg!(":-: index must be an integer, got {}", crate::fmt::format_value(&ip.syms, &Value::Flt(q), false)?)));
                 }
                 path.push(Value::Int(q as Int));
@@ -1680,6 +1745,9 @@ fn d_drop(_: &mut Interp, a: Value, b: Value) -> Result<Value> {
 }
 
 fn d_index_depth(ip: &mut Interp, a: Value, b: Value) -> Result<Value> {
+    if matches!(a, Value::Fn(_) | Value::Sym(_)) {
+        return d_at(ip, a, b);
+    }
     if b.is_empty() {
         return Ok(b);
     }
@@ -2029,8 +2097,10 @@ fn d_reshape(_: &mut Interp, a: Value, b: Value) -> Result<Value> {
     let mut b = b;
     #[cfg(feature = "speed")]
     if let Value::Ints(sh) = &a {
-        if let Some(v) = reshape_flat_numbers(&mut b, &sh.data) {
-            return Ok(v);
+        if sh.rank() == 1 {
+            if let Some(v) = reshape_flat_numbers(&mut b, &sh.data) {
+                return Ok(v);
+            }
         }
     }
     if a.is_list() {
@@ -2452,5 +2522,283 @@ fn deep_copy_at(v: &Value, depth: u32) -> Result<Value> {
             Value::raw_list(out)
         }
         _ => Ok(v.clone()),
+    }
+}
+
+#[cfg(kani)]
+mod index_proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::stub(core::fmt::write, omit_diagnostic_text)]
+    fn integer_pair_field_lookup() {
+        let price: Int = kani::any();
+        let quantity: Int = kani::any();
+        let second: bool = kani::any();
+        let row = Value::ints(alloc::vec![price, quantity]);
+        let position = Value::Int(if second { 1 } else { 0 });
+        let actual = index(&row, &position);
+        let expected = if second { quantity } else { price };
+        assert!(matches!(&actual, Ok(Value::Int(n)) if *n == expected));
+        core::mem::forget((actual, position, row));
+    }
+
+    #[kani::proof]
+    fn packed_notional_row_retains_both_fields() {
+        let cells: [Int; 4] = kani::any();
+        let ordinal = usize::from(kani::any::<bool>());
+        let matrix = Value::Ints(Rc::new(Arr::shaped(cells.to_vec(), &[2, 2])));
+        assert_eq!(matrix.len(), Some(2));
+        let row = matrix.item(ordinal);
+        assert_eq!(row.len(), Some(2));
+        let Value::Ints(fields) = &row else { panic!("expected a packed integer row") };
+        assert_eq!(fields.rank(), 1);
+        assert_eq!(fields.data[0], cells[2 * ordinal]);
+        assert_eq!(fields.data[1], cells[2 * ordinal + 1]);
+        core::mem::forget((matrix, row));
+    }
+
+    #[kani::proof]
+    #[kani::stub(core::fmt::write, omit_diagnostic_text)]
+    fn list_of_trade_rows_retains_both_fields() {
+        let cells: [Int; 4] = kani::any();
+        let ordinal = usize::from(kani::any::<bool>());
+        let second_field: bool = kani::any();
+        let first = Rc::new(Arr::vec(cells[..2].to_vec()));
+        let second = Rc::new(Arr::vec(cells[2..].to_vec()));
+        let first_ptr = Rc::as_ptr(&first);
+        let second_ptr = Rc::as_ptr(&second);
+        assert_ne!(first_ptr, second_ptr);
+        let rows = Value::raw_list(alloc::vec![Value::Ints(first), Value::Ints(second)])
+            .expect("list of two shallow rows");
+        assert_eq!(rows.len(), Some(2));
+        let row = rows.item(ordinal);
+        let Value::Ints(fields) = &row else { panic!("expected a packed integer row") };
+        let expected = if ordinal == 0 { first_ptr } else { second_ptr };
+        assert!(Rc::as_ptr(fields) == expected, "lookup returns the allocated row at the original ordinal");
+        assert_eq!(Rc::strong_count(fields), 2);
+        drop(rows);
+        assert_eq!(Rc::strong_count(fields), 1);
+        assert_eq!(fields.rank(), 1);
+        assert_eq!(fields.data.len(), 2);
+        assert_eq!(fields.data[0], cells[2 * ordinal]);
+        assert_eq!(fields.data[1], cells[2 * ordinal + 1]);
+        let field = Value::Int(if second_field { 1 } else { 0 });
+        let selected = index(&row, &field);
+        let expected = cells[2 * ordinal + usize::from(second_field)];
+        assert!(matches!(selected, Ok(Value::Int(actual)) if actual == expected));
+        core::mem::forget((row, field, selected));
+    }
+
+    fn omit_diagnostic_text(_: &mut dyn core::fmt::Write, _: core::fmt::Arguments<'_>) -> core::fmt::Result {
+        Ok(())
+    }
+
+    #[kani::proof]
+    #[kani::stub(core::fmt::write, omit_diagnostic_text)]
+    fn normalized_index_is_in_bounds() {
+        let position: Int = kani::any();
+        let len: usize = kani::any();
+        let magnitude = u128::from(position.unsigned_abs());
+        let actual = norm_index(position, len, "list");
+        match actual {
+            Ok(i) => {
+                assert!(i < len);
+                if position < 0 {
+                    assert!(i as u128 + magnitude == len as u128);
+                } else {
+                    assert!(i as u128 == magnitude);
+                }
+            }
+            Err(e) => {
+                assert!(e.kind == Kind::Range);
+                assert!(if position < 0 { magnitude > len as u128 } else { magnitude >= len as u128 });
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod integer_proofs {
+    use super::*;
+    use core::mem::ManuallyDrop;
+
+    #[kani::proof]
+    fn scalar_integer_arithmetic() {
+        let (a, b): (Int, Int) = kani::any();
+        let (x, y) = (i128::from(a), i128::from(b));
+        // Narrowing an exact i128 result keeps its signed build-width residue.
+        check_integer(Atomic::Add, a, b, (x + y) as Int);
+        check_integer(Atomic::Sub, a, b, (x - y) as Int);
+        check_integer(Atomic::Mul, a, b, (x * y) as Int);
+    }
+
+    /// Independent comparison with the exact dyadic rational encoded in the float bits.
+    fn integer_vs_real_bits(integer: Int, real: Flt) -> Ordering {
+        let fraction_bits = Flt::MANTISSA_DIGITS - 1;
+        let exponent_mask = (2 * Flt::MAX_EXP - 1) as u64;
+        let bits = u64::from(real.to_bits());
+        let exponent = (bits >> fraction_bits) & exponent_mask;
+        let fraction = bits & ((1u64 << fraction_bits) - 1);
+        let negative = bits >> (fraction_bits + exponent_mask.count_ones()) != 0;
+        if exponent == exponent_mask {
+            // The caller excludes NaNs.
+            return if negative { Ordering::Greater } else { Ordering::Less };
+        }
+        if exponent == 0 && fraction == 0 {
+            return integer.cmp(&0);
+        }
+        if (integer < 0) != negative {
+            return if negative { Ordering::Greater } else { Ordering::Less };
+        }
+        let significand = if exponent == 0 { fraction } else { fraction | (1u64 << fraction_bits) };
+        let shift = exponent.max(1) as i32 - (Flt::MAX_EXP - 1) - fraction_bits as i32;
+        let magnitude = u64::from(integer.unsigned_abs());
+        // Compare leading bit positions before shifting, so the aligned operands fit.
+        let integer_bits = (64 - magnitude.leading_zeros()) as i32;
+        let real_bits = (64 - significand.leading_zeros()) as i32 + shift;
+        let order = if magnitude == 0 {
+            Ordering::Less
+        } else if integer_bits != real_bits {
+            integer_bits.cmp(&real_bits)
+        } else if shift >= 0 {
+            magnitude.cmp(&(significand << shift))
+        } else {
+            (magnitude << -shift).cmp(&significand)
+        };
+        if negative { order.reverse() } else { order }
+    }
+
+    #[kani::proof]
+    fn grade_compares_integer_to_exact_real() {
+        let integer: Int = kani::any();
+        let real = Flt::from_bits(kani::any());
+        let expected = if real.is_nan() {
+            Ordering::Less
+        } else {
+            integer_vs_real_bits(integer, real)
+        };
+        let i = ManuallyDrop::new(Value::Int(integer));
+        let f = ManuallyDrop::new(Value::Flt(real));
+        let ascending = ManuallyDrop::new(grade_cmp(&i, &f));
+        let descending = ManuallyDrop::new(grade_cmp(&f, &i));
+        assert!(matches!(&*ascending, Ok(order) if *order == expected));
+        assert!(matches!(&*descending, Ok(order) if *order == expected.reverse()));
+    }
+
+    #[kani::proof]
+    fn scalar_integer_order() {
+        let (a, b): (Int, Int) = kani::any();
+        let (x, y) = (i128::from(a), i128::from(b));
+        check_integer(Atomic::Less, a, b, Int::from(x < y));
+        check_integer(Atomic::More, a, b, Int::from(x > y));
+        check_integer(Atomic::Eq, a, b, Int::from(x == y));
+        check_integer(Atomic::Min, a, b, x.min(y) as Int);
+        check_integer(Atomic::Max, a, b, x.max(y) as Int);
+    }
+
+    fn check_integer(op: Atomic, a: Int, b: Int, expected: Int) {
+        let result = num_op(op, Num::I(a), Num::I(b));
+        assert!(matches!(result, Ok(Some(Num::I(n))) if n == expected));
+        #[cfg(feature = "speed")]
+        {
+            let left = ManuallyDrop::new(Value::Int(a));
+            let right = ManuallyDrop::new(Value::Int(b));
+            let fast = ManuallyDrop::new(scalar_pair(Some(op), &left, &right));
+            if matches!(op, Atomic::Min | Atomic::Max) {
+                assert!(fast.is_none());
+            } else {
+                assert!(matches!(&*fast, Some(Value::Int(n)) if *n == expected));
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn wrapping_division_and_remainder() {
+        let (a, b): (Int, Int) = kani::any();
+        kani::assume(b != 0);
+        let (q, r) = (a.wrapping_div(b), a.wrapping_rem(b));
+        if a == Int::MIN && b == -1 {
+            assert_eq!((q, r), (Int::MIN, 0));
+        } else {
+            assert_eq!(q, a / b);
+            assert_eq!(r, a % b);
+        }
+    }
+
+    mod division_dispatch {
+        use super::*;
+        use core::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering::Relaxed};
+
+        static LEFT: AtomicI64 = AtomicI64::new(0);
+        static RIGHT: AtomicI64 = AtomicI64::new(0);
+        static RETURNED: AtomicI64 = AtomicI64::new(0);
+        static CALLED: AtomicU8 = AtomicU8::new(0);
+        static REMAINDER: AtomicBool = AtomicBool::new(false);
+
+        fn observed(a: Int, b: Int, remainder: bool) -> Int {
+            assert_eq!(i64::from(a), LEFT.load(Relaxed));
+            assert_eq!(i64::from(b), RIGHT.load(Relaxed));
+            assert!(b != 0);
+            assert_eq!(remainder, REMAINDER.load(Relaxed));
+            assert_eq!(CALLED.swap(1, Relaxed), 0);
+            RETURNED.load(Relaxed) as Int
+        }
+
+        fn quotient(a: Int, b: Int) -> Int {
+            observed(a, b, false)
+        }
+
+        fn remainder(a: Int, b: Int) -> Int {
+            observed(a, b, true)
+        }
+
+        #[kani::proof]
+        #[cfg_attr(feature = "int32", kani::stub(i32::wrapping_div, quotient))]
+        #[cfg_attr(not(feature = "int32"), kani::stub(i64::wrapping_div, quotient))]
+        #[cfg_attr(feature = "int32", kani::stub(i32::wrapping_rem, remainder))]
+        #[cfg_attr(not(feature = "int32"), kani::stub(i64::wrapping_rem, remainder))]
+        fn dispatches_signed_division() {
+            let (a, b, returned): (Int, Int, Int) = kani::any();
+            let rem: bool = kani::any();
+            LEFT.store(i64::from(a), Relaxed);
+            RIGHT.store(i64::from(b), Relaxed);
+            RETURNED.store(i64::from(returned), Relaxed);
+            REMAINDER.store(rem, Relaxed);
+            let op = if rem { Atomic::Rem } else { Atomic::IDiv };
+            let result = ManuallyDrop::new(num_op(op, Num::I(a), Num::I(b)));
+            if b == 0 {
+                assert!(matches!(&*result, Ok(None)));
+                assert_eq!(CALLED.load(Relaxed), 0);
+            } else {
+                assert!(matches!(&*result, Ok(Some(Num::I(i))) if *i == returned));
+                assert_eq!(CALLED.load(Relaxed), 1);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn signed_quotient_and_remainder_boundaries() {
+        let a: Int = kani::any();
+        check_divisor(a, -2);
+        check_divisor(a, -1);
+        check_divisor(a, 0);
+        check_divisor(a, 1);
+        check_divisor(a, 2);
+    }
+
+    #[inline(always)]
+    fn check_divisor(a: Int, b: Int) {
+        let div = ManuallyDrop::new(num_op(Atomic::IDiv, Num::I(a), Num::I(b)));
+        let rem = ManuallyDrop::new(num_op(Atomic::Rem, Num::I(a), Num::I(b)));
+        if b == 0 {
+            assert!(matches!(&*div, Ok(None)));
+            assert!(matches!(&*rem, Ok(None)));
+        } else {
+            let q = (i128::from(a) / i128::from(b)) as Int;
+            let r = (i128::from(a) % i128::from(b)) as Int;
+            assert!(matches!(&*div, Ok(Some(Num::I(n))) if *n == q));
+            assert!(matches!(&*rem, Ok(Some(Num::I(n))) if *n == r));
+        }
     }
 }

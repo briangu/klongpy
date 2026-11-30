@@ -521,7 +521,7 @@ These gave a wrong or failing result in 0.7. They are listed because a program t
 | `"abc"@1` | `"b"` | `0cb` |
 | `"abc"@-1` | `"c"` | `0cc` |
 
-Indexing a string with an integer gives a character, as in classic Klong, where 0.7 gave a one-character string. `*"abc"` is still the string `"a"`; see [Known bugs](differences.md#known-bugs). Indexing with a list of integers gives a string, as before: `"abc"@[0 1]` is `"ab"`. A program that compares an indexed character with a string needs `0cb` and not `"b"`; the two print differently and compare equal under `~` only in the cases that [Differences from Klong](differences.md#known-bugs) lists.
+Indexing a string with an integer gives a character, as in classic Klong. The first element of a nonempty string follows the same rule. Both `*"abc"` and `"abc"@0` return `0ca`. Gathering several characters returns a string, so `"abc"@[0 1]` gives `"ab"`. A character and a one-character string can match under `~`. Compare their printed forms to check the return type.
 
 ## Strict mode
 

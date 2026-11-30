@@ -56,6 +56,8 @@ A desktop install includes `duckdb`, which enables `tables`. Build a portable ta
 
 Run `kg --capabilities` on the executable your job will invoke. It writes one JSON object with the runtime version, platform, numeric widths, and compiled features. In a Klong program, `.ver()` returns the same data as a dictionary. A driver can probe attached devices separately.
 
+The `int` field gives the machine width. The `bigint` entry in `features` tells you whether exact integer arithmetic can promote beyond that width. For example, on an int64 build, `.exactmul(9223372036854775807;2)` returns `18446744073709551614` with bigint and raises `range` on a fixed-width build.
+
 Pass a file and its arguments as an argument vector. For example, `["kg", "report.kg", "--date", "2026-11-19"]` makes `.a` equal to `["--date" "2026-11-19"]` in the script. Use `.p(.json(result))` in the file for output a caller can parse. Scripts and `-e` run without a terminal. The process exits with status 0 on success, 1 for a language error, and 2 for an unknown option. Runtime errors with a source location go to standard error.
 
 An editor or agent can send an unsaved buffer to `kg lint -` over standard input. The linter writes findings and a summary to standard output. A warning can accompany exit status 0. Use `kg ast -e EXPR` to see how the parser groups an expression. For example, a leading minus applies to the sum in `-1+2`.
@@ -345,7 +347,7 @@ $ kg -e '.ver()@"int"'
 
 The default build is 64 bits wide, as the first two lines show: `2147483647+1` is an ordinary number and `9223372036854775807+1` wraps. In the narrow build `.ver()` reports `["int" 32] ["float" 32]`, `2147483647+1` is `-2147483648`, and `1%3` prints `0.33333334`. (This paragraph is not a checked transcript: only the default build is run for the examples.)
 
-Two integers within the build width wrap at it, with no error. As in KlongPy, an integer beyond 64 bits is exact: a long literal, a scalar `^` of two integers, and an operand beyond 64 bits in `+ - * < > = | &`. With a bigint operand, `:%` truncates a floating-point quotient. Use `.exactdiv(a;b)` for an exactly divisible integer pair. The native runtime implements big integers with the `num-bigint` crate behind the cargo feature `bigint`, which is on for `klong-cli` (the `kg` binary) and the Python extension. A result that fits goes back to an ordinary integer; ordinary integers stay machine integers, and the feature costs `fib(24)` about 2 percent. A board build leaves the feature off (it adds 22 KB of flash on `thumbv6m-none-eabi` and `thumbv7em-none-eabihf` and 32 KB on `riscv32imac-unknown-none-elf`), and there an integer literal that does not fit the build is a `syntax` error (`malformed number`); `klong-board` and `klong-ffi` have the feature `bigint` for a build that has the flash. See [How it relates to KlongPy](index.md#how-it-relates-to-klongpy).
+Two integers within the build width wrap at it, with no error. As in KlongPy, an integer beyond 64 bits is exact: a long literal, a scalar `^` of two integers, and an operand beyond 64 bits in `+ - * < > = | &`. For two integers with a bigint operand, `:%` truncates the exact quotient toward zero and `!` returns the signed remainder. Use `.exactdiv(a;b)` for an exactly divisible integer pair. The native runtime implements big integers with the `num-bigint` crate behind the cargo feature `bigint`, which is on for `klong-cli` (the `kg` binary) and the Python extension. A result that fits goes back to an ordinary integer; ordinary integers stay machine integers, and the feature costs `fib(24)` about 2 percent. A board build leaves the feature off (it adds 22 KB of flash on `thumbv6m-none-eabi` and `thumbv7em-none-eabihf` and 32 KB on `riscv32imac-unknown-none-elf`), and there an integer literal that does not fit the build is a `syntax` error (`malformed number`); `klong-board` and `klong-ffi` have the feature `bigint` for a build that has the flash. See [How it relates to KlongPy](index.md#how-it-relates-to-klongpy).
 
 `strings` and `dicts` exist as features of `klong-core` but do not remove anything yet.
 
@@ -405,16 +407,16 @@ In the commands below, `python` is the interpreter you use for KlongPy, and the 
 <!-- check-docs: requires-file native/target/release/kg; link native conformance -->
 ```console
 $ python native/scripts/conformance.py | tail -1 | cut -c1-40
-total                         2227  2227
+total                         2295  2295
 ```
 
-Run it without the `tail` to see the files. The desktop run passed all 2227 cases in 4.0 seconds on 2026-11-27. `--narrow` runs the cases that a build with `int32,float32` declares, and `KLONG_NATIVE` names the binary to test:
+Run it without `tail` to see the count for each file. The desktop passed all 2295 cases on 2026-11-29. `--narrow` runs the cases that a build with `int32,float32` declares, and `KLONG_NATIVE` names the binary to test:
 
 ```sh
 KLONG_NATIVE=native/target/narrow/release/kg python native/scripts/conformance.py --narrow
 ```
 
-That gave 1408 of 1408 on 2026-11-18 with the narrow build above. The parse trees of the golden files match too: `python conformance/run.py --trees --cmd native/target/release/kg` reported `170 of 170 trees match`. The same suite runs through the serial console of a simulated board and of a real one, see [Serial Console and Upload](console.md).
+The narrow build passed all 1561 applicable cases on 2026-11-29. The parse trees of the golden files match too: `python conformance/run.py --trees --cmd native/target/release/kg` reported `170 of 170 trees match`. The same suite runs through the serial console of a simulated board and of a real one, see [Serial Console and Upload](console.md).
 
 Not every case runs on every build. A case carries tags, and a build runs the cases whose tags it declares. The desktop binary declares `bigint`; a build without the feature leaves it out (it wraps), and so do all builds leave out `torch-only` and `kgpy-only` (KlongPy's own), `desktop` (Python interop, databases, web) and the `timers` and `ipc` tiers, which have no cases. The narrow build also leaves out `float`, `string-fmt` and `width64`, the cases that pin 64-bit results.
 

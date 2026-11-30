@@ -1,6 +1,6 @@
 # Integers beyond 64 bits (the tag `bigint`; KlongPy's integers are Python's).
 # Two operands within 64 bits wrap as before; an operand beyond 64 bits makes `+ - * < > = | &` and a scalar `^` of two integers exact,
-# and a result that fits goes back to an ordinary integer. `!` with such an operand is a range error. A list that holds one is a list of integers
+# and a result that fits goes back to an ordinary integer. `:%` and `!` on two integers use exact truncating division and remainder. A list that holds one is a list of integers
 # whose elements are exact; the power of a list is computed in 64 bits.
 # Cases marked `?` are filled in by `run.py --bless` from KlongPy.
 
@@ -78,7 +78,7 @@
 
 @ bigint.int-divide core float bigint
 > 18446744073709551616:%3
-= 6148914691236516864
+= 6148914691236517205
 
 @ bigint.int-divide-large core float bigint
 > (2^200):%(2^190)
@@ -88,9 +88,17 @@
 > 18446744073709551616:%0
 = :undefined
 
-@ bigint.remainder-is-a-range-error core bigint
+@ bigint.remainder-of-promoted-integer core bigint
 > 18446744073709551616!7
-! range
+= 2
+
+@ bigint.math-round-preserves-promoted-integers strings sysio float bigint
+> .l("math")
+> n::(2^64)+1
+> huge::2^1025
+> r::rnd([;n;-n;1.5;-2.6])
+> [;n=rnd(n);(-n)=rnd(-n);huge=rnd(huge);n=r@0;(-n)=r@1;1=r@2;(-3)=r@3]
+= [1 1 1 1 1 1 1]
 
 @ bigint.less core bigint
 > 18446744073709551616<18446744073709551617
@@ -172,9 +180,9 @@
 > $-18446744073709551616
 = "-18446744073709551616"
 
-@ bigint.match-close core bigint
+@ bigint.match-distinguishes-neighbours core bigint
 > 18446744073709551616~18446744073709551617
-= 1
+= 0
 
 @ bigint.match-equal core bigint
 > 18446744073709551616~18446744073709551616
@@ -480,9 +488,10 @@
 > (10^400)%7
 ! range
 
-@ bigint.int-divide-too-large core float bigint
-> (10^400):%7
-! range
+@ bigint.int-divide-beyond-real-range core bigint
+> n::10^400
+> n=((7*n:%7)+n!7)
+= 1
 
 @ bigint.add-float-too-large core float bigint
 > (10^400)+0.5
@@ -565,3 +574,60 @@
 @ bigint.bitxor-refuses-wide-operand core bigint
 > .bitxor(2^64;0)
 ! range
+
+@ bigint.match-exact core bigint
+> [;((10^20)~((10^20)+1));((10^400)~(10^500))]
+= [0 0]
+
+@ bigint.idiv-precision core bigint width64
+> ((2^64)+3):%1
+= 18446744073709551619
+
+@ bigint.neg-one-odd-power core bigint width64
+> [;((-1)^((2^64)+1));((-1)^((10^400)+1))]
+= [-1 -1]
+
+@ bigint.add-inf core float bigint
+> inf::1e308*10; (10^20)+inf
+= inf
+
+@ bigint.rem core bigint
+> (10^20)!7
+= 2
+
+@ bigint.real-power-beyond-machine strings bigint float width64 string-fmt
+> $((2^64)^1.0)
+= "1.8446744073709552e+19"
+
+@ bigint.neg-one-negative-odd-power core bigint width64
+> odd::(2^64)+1; (-1)^(-odd)
+= -1
+
+@ bigint.finite-and-real-infinity core bigint float
+> inf::1e308*10
+> [;((10^400)~inf);(inf~(10^400));((2^64)|inf);(-inf)&(2^64)]
+= [0.0 0.0 inf -inf]
+
+@ bigint.idiv-large-float-no-saturation core float bigint width64
+> (2.0^100):%1.0
+= 1267650600228229401496703205376
+
+@ bigint.rem-mixed-float core float bigint width64
+> [;((2^64)!2.5);(5.5!(2^64))]
+= [1.0 5.5]
+
+@ bigint.div-overflow-range core float bigint width64
+> (10^400)%2.0
+! range
+
+@ bigint.div-overflow-inf-range core float bigint width64
+> (10^400)%(1e308*10)
+! range
+
+@ bigint.div-finite-big-by-small-float-inf core float bigint width64
+> (2^1000)%(1e-20)
+= inf
+
+@ bigint.min-max-nan core float bigint width64
+> nan::0.0*(1e308*10); [;(nan&(2^100));((2^100)&nan);(nan|(2^100));((2^100)|nan)]
+= [nan nan nan nan]

@@ -1,0 +1,35 @@
+.l("./expect.kg")
+:"The build selects fixed or bigint. Verify both the advertised and effective arithmetic."
+profile::.a@0
+expect("known profile argument";(profile~"bigint")|(profile~"fixed");1)
+version::.ver()
+features::version@"features"
+promotes::profile~"bigint"
+expect("advertised bigint";0<#features?"bigint";promotes)
+bits::version@"int"
+half::2^(bits-2)
+limit::half+(half-1)
+result::.try({.exactmul(limit;2)};[])
+expect("overflow selects the configured profile";result@0;promotes)
+:[promotes;expect("promoted integer";.json(result@1);:[bits=32;"4294967294";"18446744073709551614"]);expect("fixed-width overflow";(result@1)@"kind";"range")]
+
+minimum::(-limit)-1
+minText:::[bits=32;"-2147483648";"-9223372036854775808"]
+vector::[;1;minimum;2]
+vectorText::"[1 ",minText," 2]"
+expect("signed minimum is a valid list literal";.E(vectorText);vector)
+expect("signed minimum is a valid scalar datum";.rs(minText);minimum)
+expect("signed minimum is a valid dictionary datum";(.rs(":{[value ",minText,"]}"))?:value;minimum)
+written::.fmt("{}";,vector)
+expect("writer prints the signed minimum";written;vectorText)
+expect("signed minimum survives the writer and reader";.rs(written);vector)
+expect("unary minus still applies to the expression on its right";-3+5;-8)
+
+tooHigh:::[bits=32;"2147483648";"9223372036854775808"]
+tooLow:::[bits=32;"-2147483649";"-9223372036854775809"]
+syntaxKind(reader;text)::{[r];r::.try(reader;,text);:[r@0;"accepted";(r@1)@"kind"]}
+:[promotes;1;expect("positive overflow is rejected as a scalar datum";syntaxKind(.rs;tooHigh);"syntax")]
+:[promotes;1;expect("negative overflow is rejected as a scalar datum";syntaxKind(.rs;tooLow);"syntax")]
+:[promotes;1;expect("positive overflow is rejected in a list literal";syntaxKind(.E;"[",tooHigh,"]");"syntax")]
+:[promotes;1;expect("negative overflow is rejected in a list literal";syntaxKind(.E;"[",tooLow,"]");"syntax")]
+.p("PASS exact width and signed data")

@@ -466,3 +466,17 @@
 @ dicts.dict-drop-wrong-order dicts strings
 > d:::{["a" 1] ["b" 2]};d_"a"
 ! type
+
+@ dicts.big-vs-flt-2p63-hash dicts float bigint width64
+> d:::{}; {d,x;0}'[[1 1] [2 2] [3 3] [4 4] [5 5] [6 6] [7 7] [8 8] [9 9]]; b::2^63; f::9223372036854775808.0; d,[;b;222]; d?f
+= 222
+
+@ dicts.large-int-vs-flt-hash-consistency dicts float width64
+> s:::{}; s,[9007199254740993 111];
+> d:::{}; {d,x;0}'[[1 1] [2 2] [3 3] [4 4] [5 5] [6 6] [7 7] [8 8] [9 9]]; d,[9007199254740993 111];
+> [;(s?9007199254740992.0);(d?9007199254740992.0)]
+= [:undefined :undefined]
+
+@ dicts.nan-key-rejected dicts float
+> inf::1e308*10; nan::inf-inf; d:::{}; d,[;nan;1]; d,[;nan;2]; d2:::{}; d2,[;nan;1]; d2,[;nan;2]; [;(#d);(d?nan);(d~d2)]
+! range

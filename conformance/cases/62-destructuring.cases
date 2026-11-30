@@ -164,3 +164,7 @@
 @ destructuring.strict2-head-form core strict2
 > {[p q]::x;p+q}([1 2])
 = 3
+
+@ destructuring.invalid-qualified-segment core qualified
+> [a.1 c]::[1 2]; c
+! syntax

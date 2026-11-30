@@ -6,6 +6,11 @@ use klong_core::big;
 use klong_core::error::Result;
 use klong_core::{Error, Int, Interp, Value};
 
+#[cfg(kani)]
+#[macro_use]
+#[path = "../../klong-core/src/interp/expression.rs"]
+mod evaluator_sequence;
+
 #[derive(Clone, Copy)]
 enum Operation {
     Add,
@@ -39,36 +44,56 @@ impl Operation {
             if let Some(n) = self.machine(*left, *right)? {
                 return Ok(Value::Int(n));
             }
+            #[cfg(feature = "bigint")]
+            return Ok(self.promote_overflow(*left, *right));
             #[cfg(not(feature = "bigint"))]
             return Err(Error::range(
                 "exact result exceeds the integer width of this build",
             ));
         }
 
-        let type_error = || Error::typ("exact arithmetic requires two scalar integers");
         #[cfg(not(feature = "bigint"))]
-        return Err(type_error());
+        return Err(Error::typ("exact arithmetic requires two scalar integers"));
 
         #[cfg(feature = "bigint")]
-        {
-            let a = big::int_of(a).ok_or_else(type_error)?;
-            let b = big::int_of(b).ok_or_else(type_error)?;
-            let result = match self {
-                Self::Add => a + b,
-                Self::Multiply => a * b,
-                Self::Subtract => a - b,
-                Self::Divide => {
-                    let quotient = a
-                        .checked_div(&b)
-                        .ok_or_else(|| Error::range("exact division by zero"))?;
-                    if &quotient * b != a {
-                        return Err(Error::range("exact division requires an integral quotient"));
-                    }
-                    quotient
+        self.wide(a, b)
+    }
+
+    /// Called only after machine arithmetic reports overflow. Two machine
+    /// operands fit every intermediate here at both supported integer widths.
+    #[cfg(feature = "bigint")]
+    fn promote_overflow(self, a: Int, b: Int) -> Value {
+        let (a, b) = (i128::from(a), i128::from(b));
+        let result = match self {
+            Self::Add => a + b,
+            Self::Subtract => a - b,
+            Self::Multiply => a * b,
+            // The only overflowing signed quotient is MIN / -1.
+            Self::Divide => -a,
+        };
+        big::from_i128(result)
+    }
+
+    #[cfg(feature = "bigint")]
+    fn wide(self, a: &Value, b: &Value) -> Result<Value> {
+        let type_error = || Error::typ("exact arithmetic requires two scalar integers");
+        let a = big::int_of(a).ok_or_else(type_error)?;
+        let b = big::int_of(b).ok_or_else(type_error)?;
+        let result = match self {
+            Self::Add => a + b,
+            Self::Multiply => a * b,
+            Self::Subtract => a - b,
+            Self::Divide => {
+                let quotient = a
+                    .checked_div(&b)
+                    .ok_or_else(|| Error::range("exact division by zero"))?;
+                if &quotient * b != a {
+                    return Err(Error::range("exact division requires an integral quotient"));
                 }
-            };
-            Ok(big::norm(result))
-        }
+                quotient
+            }
+        };
+        Ok(big::norm(result))
     }
 }
 
@@ -84,6 +109,502 @@ pub(crate) fn register(ip: &mut Interp) {
             2,
             Rc::new(move |_: &mut Interp, args: &[Value]| operation.apply(args)),
         );
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+    use core::mem::ManuallyDrop;
+    use klong_core::Kind;
+
+    // The full sum or product of two signed i64 (or i32) values fits i128.
+    // None here specifies the precise point where apply must widen or signal range.
+    #[kani::proof]
+    fn checked_add_refines_integer_add() {
+        let (a, b): (Int, Int) = kani::any();
+        let mathematical = i128::from(a) + i128::from(b);
+        assert!(
+            matches!(Operation::Add.machine(a, b), Ok(v) if v == Int::try_from(mathematical).ok())
+        );
+    }
+
+    #[kani::proof]
+    fn checked_mul_refines_integer_mul() {
+        let (a, b): (Int, Int) = kani::any();
+        let mathematical = i128::from(a) * i128::from(b);
+        assert!(
+            matches!(Operation::Multiply.machine(a, b), Ok(v) if v == Int::try_from(mathematical).ok())
+        );
+    }
+
+    #[kani::proof]
+    fn checked_sub_refines_integer_sub() {
+        let (a, b): (Int, Int) = kani::any();
+        let mathematical = i128::from(a) - i128::from(b);
+        assert!(
+            matches!(Operation::Subtract.machine(a, b), Ok(v) if v == Int::try_from(mathematical).ok())
+        );
+    }
+
+    // Compare the checked branch with signed truncating division and remainder,
+    // evaluating those operators only where Rust defines them without overflow.
+    #[kani::proof]
+    fn checked_div_refines_integral_quotient() {
+        let (a, b): (Int, Int) = kani::any();
+        let result = Operation::Divide.machine(a, b);
+        if b == 0 {
+            assert!(matches!(result, Err(e) if e.kind == Kind::Range));
+        } else if a == Int::MIN && b == -1 {
+            assert!(matches!(result, Ok(None)));
+        } else if a % b == 0 {
+            assert!(matches!(result, Ok(Some(n)) if n == a / b));
+        } else {
+            assert!(matches!(result, Err(e) if e.kind == Kind::Range));
+        }
+    }
+
+    #[cfg(feature = "bigint")]
+    mod promotion {
+        use super::*;
+        use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+
+        static HI: AtomicU64 = AtomicU64::new(0);
+        static LO: AtomicU64 = AtomicU64::new(0);
+        static SEEN: AtomicBool = AtomicBool::new(false);
+
+        fn inspect_wide(n: i128) -> Value {
+            assert_eq!((n >> 64) as u64, HI.load(Relaxed));
+            assert_eq!(n as u64, LO.load(Relaxed));
+            assert!(!SEEN.swap(true, Relaxed));
+            Value::Undefined
+        }
+
+        // The separate normalize_signed_i128 harness executes from_i128 on
+        // every signed input and inspects its real Big/Int result.
+        #[kani::proof]
+        #[kani::stub(big::from_i128, inspect_wide)]
+        fn promotion_preserves_widened_operands_and_operation() {
+            let (a, b): (Int, Int) = kani::any();
+            let (wide_a, wide_b) = (i128::from(a), i128::from(b));
+            let (op, a, b, expected) = match kani::any::<u8>() % 4 {
+                0 => (Operation::Add, a, b, wide_a + wide_b),
+                1 => (Operation::Subtract, a, b, wide_a - wide_b),
+                2 => (Operation::Multiply, a, b, wide_a * wide_b),
+                _ => (Operation::Divide, Int::MIN, -1, i128::from(Int::MIN) / -1),
+            };
+            HI.store((expected >> 64) as u64, Relaxed);
+            LO.store(expected as u64, Relaxed);
+            let result = ManuallyDrop::new(op.promote_overflow(a, b));
+            assert!(matches!(&*result, Value::Undefined));
+            assert!(SEEN.load(Relaxed));
+        }
+    }
+
+    // Observe the promotion call without symbolically executing num-bigint's allocator.
+    #[cfg(feature = "bigint")]
+    fn promotion_marker(_: Operation, _: Int, _: Int) -> Value {
+        Value::Undefined
+    }
+
+    #[cfg(not(feature = "bigint"))]
+    #[kani::proof]
+    fn range_constructor_sets_range_kind() {
+        let error = ManuallyDrop::new(Error::range(
+            "exact result exceeds the integer width of this build",
+        ));
+        assert!(error.kind == Kind::Range);
+    }
+
+    #[kani::proof]
+    #[cfg_attr(feature = "bigint", kani::stub(Operation::promote_overflow, promotion_marker))]
+    fn apply_maps_checked_result() {
+        let (a, b): (Int, Int) = kani::any();
+        let op = if kani::any() {
+            Operation::Add
+        } else {
+            Operation::Multiply
+        };
+        let checked = op.machine(a, b);
+        // The contract observes return values at the call boundary. Dropping an
+        // arbitrary Value would pull every heap-backed Klong type into this query.
+        let args = ManuallyDrop::new([Value::Int(a), Value::Int(b)]);
+        let result = ManuallyDrop::new(op.apply(&args[..]));
+        match checked {
+            Ok(Some(n)) => {
+                assert!(matches!(&*result, Ok(Value::Int(value)) if *value == n));
+            }
+            #[cfg(not(feature = "bigint"))]
+            Ok(None) => {
+                assert!(matches!(&*result, Err(e) if e.kind == Kind::Range));
+            }
+            #[cfg(feature = "bigint")]
+            Ok(None) => assert!(matches!(&*result, Ok(Value::Undefined))),
+            Err(_) => panic!("add and multiply are total on mathematical integers"),
+        }
+    }
+
+    #[cfg(not(feature = "bigint"))]
+    fn nested_notional(total: Int, price: Int, quantity: Int, added: &mut bool) -> Result<Value> {
+        let mut outer = [None; 2];
+        eval_positional_arguments!(
+            [0_u8, 1].iter(),
+            (outer_slot, node) => {
+                if node == 0 {
+                    Ok(total)
+                } else {
+                    let mut inner = [None; 2];
+                    eval_positional_arguments!(
+                        [price, quantity].iter(),
+                        (inner_slot, operand) => { Ok::<Int, Error>(operand) },
+                        value => { inner[inner_slot] = Some(value); Ok::<(), Error>(()) },
+                    );
+                    let [Some(left), Some(right)] = inner else { unreachable!() };
+                    let args = ManuallyDrop::new([Value::Int(left), Value::Int(right)]);
+                    match Operation::Multiply.apply(&args[..])? {
+                        Value::Int(product) => Ok(product),
+                        _ => unreachable!("fixed-width exact multiplication returns an integer"),
+                    }
+                }
+            },
+            value => { outer[outer_slot] = Some(value); Ok::<(), Error>(()) },
+        );
+        let [Some(left), Some(right)] = outer else { unreachable!() };
+        *added = true;
+        let args = ManuallyDrop::new([Value::Int(left), Value::Int(right)]);
+        Operation::Add.apply(&args[..])
+    }
+
+    #[cfg(not(feature = "bigint"))]
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn fixed_profile_notional_preserves_operation_order() {
+        let mut added = false;
+        let product_error = ManuallyDrop::new(nested_notional(0, Int::MAX, 2, &mut added));
+        assert!(!added);
+        assert!(matches!(&*product_error, Err(error) if error.kind == Kind::Range));
+
+        added = false;
+        let sum_error = ManuallyDrop::new(nested_notional(Int::MAX, 1, 1, &mut added));
+        assert!(added);
+        assert!(matches!(&*sum_error, Err(error) if error.kind == Kind::Range));
+
+        added = false;
+        let success = ManuallyDrop::new(nested_notional(-7, 3, 2, &mut added));
+        assert!(added);
+        assert!(matches!(&*success, Ok(Value::Int(-1))));
+    }
+
+    // A compositional check for all four operations. The separate machine
+    // harnesses specify which of these three outcomes real arithmetic produces.
+    mod dispatch {
+        use super::*;
+        use core::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering::Relaxed};
+
+        static LEFT: AtomicI64 = AtomicI64::new(0);
+        static RIGHT: AtomicI64 = AtomicI64::new(0);
+        static OP: AtomicU8 = AtomicU8::new(0);
+        static OUTCOME: AtomicU8 = AtomicU8::new(0);
+        static VALUE: AtomicI64 = AtomicI64::new(0);
+        static CALLED: AtomicBool = AtomicBool::new(false);
+
+        fn observe_machine(op: Operation, a: Int, b: Int) -> Result<Option<Int>> {
+            assert_eq!(op as u8, OP.load(Relaxed));
+            assert_eq!(i64::from(a), LEFT.load(Relaxed));
+            assert_eq!(i64::from(b), RIGHT.load(Relaxed));
+            assert!(!CALLED.swap(true, Relaxed));
+            match OUTCOME.load(Relaxed) {
+                0 => Ok(Some(VALUE.load(Relaxed) as Int)),
+                1 => Ok(None),
+                _ => Err(Error::range("nonintegral quotient")),
+            }
+        }
+
+        #[cfg(feature = "bigint")]
+        fn observe_promotion(op: Operation, left: Int, right: Int) -> Value {
+            assert!(CALLED.load(Relaxed));
+            assert_eq!(OUTCOME.load(Relaxed), 1);
+            assert_eq!(op as u8, OP.load(Relaxed));
+            assert_eq!(i64::from(left), LEFT.load(Relaxed));
+            assert_eq!(i64::from(right), RIGHT.load(Relaxed));
+            Value::Undefined
+        }
+
+        #[kani::proof]
+        #[kani::stub(Operation::machine, observe_machine)]
+        #[cfg_attr(feature = "bigint", kani::stub(Operation::promote_overflow, observe_promotion))]
+        fn routes_each_machine_outcome() {
+            let (left, right, value): (Int, Int, Int) = kani::any();
+            let outcome = kani::any::<u8>() % 3;
+            let op = match kani::any::<u8>() % 4 {
+                0 => Operation::Add,
+                1 => Operation::Subtract,
+                2 => Operation::Multiply,
+                _ => Operation::Divide,
+            };
+            OP.store(op as u8, Relaxed);
+            LEFT.store(i64::from(left), Relaxed);
+            RIGHT.store(i64::from(right), Relaxed);
+            VALUE.store(i64::from(value), Relaxed);
+            OUTCOME.store(outcome, Relaxed);
+
+            let args = ManuallyDrop::new([Value::Int(left), Value::Int(right)]);
+            let result = ManuallyDrop::new(op.apply(&args[..]));
+            assert!(CALLED.load(Relaxed));
+            match outcome {
+                0 => assert!(matches!(&*result, Ok(Value::Int(n)) if *n == value)),
+                #[cfg(feature = "bigint")]
+                1 => assert!(matches!(&*result, Ok(Value::Undefined))),
+                _ => assert!(matches!(&*result, Err(e) if e.kind == Kind::Range)),
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod registration_proofs {
+    use super::*;
+    use alloc::boxed::Box;
+    use core::mem::ManuallyDrop;
+    use core::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicU8, Ordering::Relaxed};
+    use klong_core::error::ErrorData;
+    use klong_core::sym::Interner;
+    use klong_core::{Config, NoHooks};
+
+    static OP: AtomicU8 = AtomicU8::new(0);
+    static LEFT: AtomicI64 = AtomicI64::new(0);
+    static RIGHT: AtomicI64 = AtomicI64::new(0);
+    static ANSWER: AtomicI64 = AtomicI64::new(0);
+    static FAIL: AtomicBool = AtomicBool::new(false);
+    static CALLED: AtomicBool = AtomicBool::new(false);
+    static RETURNED_ERROR: AtomicPtr<ErrorData> = AtomicPtr::new(core::ptr::null_mut());
+
+    static SEEN: AtomicU8 = AtomicU8::new(0);
+
+    // The registry is observed at its insertion boundary. An arbitrary callback
+    // value or range error must travel through each installed closure unchanged.
+    fn inspect(ip: &mut Interp, name: &str, arity: u8, f: klong_core::value::NativeFn) {
+        assert_eq!(arity, 2);
+        let expected = match name {
+            ".exactadd" => Operation::Add,
+            ".exactmul" => Operation::Multiply,
+            ".exactsub" => Operation::Subtract,
+            ".exactdiv" => Operation::Divide,
+            _ => panic!("unexpected exact function name"),
+        };
+        let bit = 1 << (expected as u8);
+        let seen = SEEN.load(Relaxed);
+        assert_eq!(seen & bit, 0);
+        SEEN.store(seen | bit, Relaxed);
+        OP.store(expected as u8, Relaxed);
+        CALLED.store(false, Relaxed);
+        RETURNED_ERROR.store(core::ptr::null_mut(), Relaxed);
+        let args = ManuallyDrop::new([
+            Value::Int(LEFT.load(Relaxed) as Int),
+            Value::Int(RIGHT.load(Relaxed) as Int),
+        ]);
+        let result = ManuallyDrop::new(f(ip, &args[..]));
+        if FAIL.load(Relaxed) {
+            let expected = RETURNED_ERROR.load(Relaxed);
+            assert!(!expected.is_null());
+            assert!(matches!(&*result, Err(e) if core::ptr::eq(&**e, expected)));
+            assert!(matches!(&*result, Err(e) if e.kind == klong_core::Kind::Range));
+        } else {
+            assert!(matches!(&*result, Ok(Value::Int(n)) if i64::from(*n) == ANSWER.load(Relaxed)));
+        }
+        assert!(CALLED.load(Relaxed));
+    }
+
+    fn observe(operation: Operation, args: &[Value]) -> Result<Value> {
+        assert_eq!(operation as u8, OP.load(Relaxed));
+        assert!(matches!(args, [Value::Int(a), Value::Int(b)] if
+            i64::from(*a) == LEFT.load(Relaxed) && i64::from(*b) == RIGHT.load(Relaxed)));
+        assert!(!CALLED.swap(true, Relaxed));
+        if FAIL.load(Relaxed) {
+            let mut error = Error::range("expected range");
+            assert!(error.kind == klong_core::Kind::Range);
+            RETURNED_ERROR.store(&mut *error, Relaxed);
+            Err(error)
+        } else {
+            Ok(Value::Int(ANSWER.load(Relaxed) as Int))
+        }
+    }
+
+    #[kani::proof]
+    #[kani::stub(Interner::new, Interner::empty)]
+    #[kani::stub(Interp::register, inspect)]
+    #[kani::stub(Operation::apply, observe)]
+    fn named_binding_calls_exact_operation() {
+        let mut ip = ManuallyDrop::new(Interp::new(Config { strict: 2, ..Config::default() }, Box::new(NoHooks)));
+        let (a, b, answer): (Int, Int, Int) = kani::any();
+        LEFT.store(i64::from(a), Relaxed);
+        RIGHT.store(i64::from(b), Relaxed);
+        ANSWER.store(i64::from(answer), Relaxed);
+        FAIL.store(kani::any(), Relaxed);
+        register(&mut ip);
+        assert_eq!(SEEN.load(Relaxed), 0b1111);
+    }
+}
+
+#[cfg(test)]
+mod contract_tests {
+    use super::*;
+    use alloc::{boxed::Box, format, vec::Vec};
+    use core::cell::RefCell;
+    use klong_core::{Config, Kind, NoHooks};
+
+    #[test]
+    fn registered_fold_checks_intermediates_before_cancellation() -> Result<()> {
+        let config = Config {
+            strict: 2,
+            ..Config::default()
+        };
+        let mut interp = Interp::new(config, Box::new(NoHooks));
+        register(&mut interp);
+        let source = include_str!("../../../tests/v2/programs/exact_notional.kg");
+        let parsed = interp.parse(source, "exact_notional.kg")?;
+        assert_eq!(
+            klong_core::dump::dump(&parsed.tree, &interp.syms, &parsed.stmts),
+            include_str!("../../../docs/assets/verification/OrderedFold.ast")
+        );
+        interp.run(source, "exact_notional.kg")?;
+        assert!(matches!(
+            interp.run("foldNotional([])", "<test>")?,
+            Some(Value::Int(0))
+        ));
+        assert!(matches!(
+            interp.run("foldNotional([[3 2] [3 -2] [7 3]])", "<test>")?,
+            Some(Value::Int(21))
+        ));
+        // Both products fit. The first failing operation is the second row's addition.
+        let sum_call = format!("foldNotional([[{0} 1] [1 1] [-1 1]])", Int::MAX);
+        let sum_result = interp.run(&sum_call, "<prefix-overflow>");
+        #[cfg(feature = "bigint")]
+        assert!(matches!(sum_result, Ok(Some(Value::Int(n))) if n == Int::MAX));
+        #[cfg(not(feature = "bigint"))]
+        assert!(matches!(sum_result, Err(e) if e.kind == Kind::Range));
+        let call = format!("foldNotional([[{0} 2] [{0} -2] [7 3]])", Int::MAX);
+        let result = interp.run(&call, "<test>");
+        #[cfg(feature = "bigint")]
+        assert!(matches!(result, Ok(Some(Value::Int(21)))));
+        #[cfg(not(feature = "bigint"))]
+        assert!(matches!(result, Err(e) if e.kind == Kind::Range));
+        Ok(())
+    }
+
+    #[test]
+    fn notional_callback_trace_preserves_operands_and_failure_point() -> Result<()> {
+        let mut interp = Interp::new(
+            Config {
+                strict: 2,
+                ..Config::default()
+            },
+            Box::new(NoHooks),
+        );
+        let trace = Rc::new(RefCell::new(Vec::new()));
+        for (name, op) in [
+            (".exactadd", Operation::Add),
+            (".exactmul", Operation::Multiply),
+        ] {
+            let trace = trace.clone();
+            interp.register(
+                name,
+                2,
+                Rc::new(move |_, args: &[Value]| {
+                    let [Value::Int(a), Value::Int(b)] = args else {
+                        return Err(Error::typ("expected two machine operands in this trace"));
+                    };
+                    trace.borrow_mut().push((name, *a, *b));
+                    op.apply(args)
+                }),
+            );
+        }
+        interp.run(
+            include_str!("../../../tests/v2/programs/exact_notional.kg"),
+            "exact_notional.kg",
+        )?;
+        assert!(matches!(interp.run("foldNotional([])", "<trace>")?, Some(Value::Int(0))));
+        assert!(trace.borrow().is_empty());
+        interp.run("foldNotional([[-2 3] [7 2]])", "<trace>")?;
+        assert_eq!(
+            &*trace.borrow(),
+            &[
+                (".exactmul", -2, 3),
+                (".exactadd", 0, -6),
+                (".exactmul", 7, 2),
+                (".exactadd", -6, 14),
+            ]
+        );
+
+        #[cfg(not(feature = "bigint"))]
+        {
+            trace.borrow_mut().clear();
+            let call = format!("foldNotional([[{0} 1] [1 1] [-1 1]])", Int::MAX);
+            assert!(matches!(interp.run(&call, "<trace>"), Err(e) if e.kind == Kind::Range));
+            assert_eq!(
+                &*trace.borrow(),
+                &[
+                    (".exactmul", Int::MAX, 1),
+                    (".exactadd", 0, Int::MAX),
+                    (".exactmul", 1, 1),
+                    (".exactadd", Int::MAX, 1),
+                ]
+            );
+            // A fused multiply-add could yield MAX here. The product must
+            // fail before the second addition or the last row is evaluated.
+            trace.borrow_mut().clear();
+            let call = format!("foldNotional([[{} 1] [{} 2] [1 1]])", -Int::MAX, Int::MAX);
+            assert!(matches!(interp.run(&call, "<trace>"), Err(e) if e.kind == Kind::Range));
+            assert_eq!(
+                &*trace.borrow(),
+                &[
+                    (".exactmul", -Int::MAX, 1),
+                    (".exactadd", 0, -Int::MAX),
+                    (".exactmul", Int::MAX, 2),
+                ]
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn add_and_mul_validate_arity_and_operand_tags() {
+        for op in [Operation::Add, Operation::Multiply] {
+            for args in [
+                &[][..],
+                &[Value::Int(1)],
+                &[Value::Int(1), Value::Int(2), Value::Int(3)],
+            ] {
+                assert!(matches!(op.apply(args), Err(e) if e.kind == Kind::Arity));
+            }
+            for args in [
+                [Value::Int(1), Value::Flt(2.0)],
+                [Value::Undefined, Value::Int(1)],
+            ] {
+                assert!(matches!(op.apply(&args), Err(e) if e.kind == Kind::Type));
+            }
+        }
+    }
+
+    #[cfg(feature = "bigint")]
+    #[test]
+    fn overflowing_products_and_sums_promote_and_cancel_at_the_build_width() -> Result<()> {
+        for (op, a, b, wide) in [
+            (
+                Operation::Multiply,
+                Int::MIN,
+                Int::MIN,
+                i128::from(Int::MIN).pow(2),
+            ),
+            (Operation::Add, Int::MAX, 1, i128::from(Int::MAX) + 1),
+        ] {
+            let promoted = op.apply(&[Value::Int(a), Value::Int(b)])?;
+            assert!(matches!(&promoted, Value::Big(n) if **n == wide.into()));
+            let neg = Operation::Multiply.apply(&[Value::Int(-1), promoted.clone()])?;
+            let zero = Operation::Add.apply(&[promoted, neg])?;
+            assert!(matches!(zero, Value::Int(0)));
+        }
+        Ok(())
     }
 }
 

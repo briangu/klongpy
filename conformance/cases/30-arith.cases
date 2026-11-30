@@ -581,3 +581,32 @@
 @ arith.bitxor-sign-bit core width64
 > .bitxor((-1)-9223372036854775807;9223372036854775807)
 = -1
+
+@ arith.math-complex-division strings sysio float
+> .l("math")
+> cdiv([3 4];[1 -2])
+= [-1.0 2.0]
+
+@ arith.math-round-half-toward-zero strings sysio float
+> .l("math")
+> rnd'[2.5 -2.5]
+= [2 -2]
+
+@ arith.math-round-on-either-side-of-half strings sysio float
+> .l("math")
+> rnd'[0.49999997 0.50000006 -0.49999997 -0.50000006]
+= [0 1 0 -1]
+
+@ arith.math-round-decimal-half-toward-zero strings sysio float
+> .l("math")
+> rndn(1.25;1)
+= 1.2
+
+@ arith.math-round-negative-decimal-half-toward-zero strings sysio float
+> .l("math")
+> rndn(-1.25;1)
+= -1.2
+
+@ arith.scalar-pow-whole-float-no-saturation core float string-fmt width64
+> 2.0^100
+= 1.2676506002282294e+30

@@ -26,6 +26,15 @@ pub fn norm(b: BigInt) -> Value {
     }
 }
 
+/// Canonical representation for exact arithmetic on two machine integers.
+pub fn from_i128(n: i128) -> Value {
+    norm(BigInt::from(n))
+}
+
+pub(crate) fn saturating_i128(n: &BigInt) -> i128 {
+    n.to_i128().unwrap_or_else(|| if n.is_negative() { i128::MIN } else { i128::MAX })
+}
+
 pub fn from_str(d: &str) -> Option<BigInt> {
     d.parse::<BigInt>().ok()
 }
@@ -53,28 +62,77 @@ pub fn from_f64(f: f64) -> Option<BigInt> {
     num_traits::FromPrimitive::from_f64(f)
 }
 
-/// Python's `a / b` on two integers: the correctly rounded quotient, whatever the size of the operands (infinite when it does not fit a
-/// double: Python raises `OverflowError` there, the caller raises a range error).
+/// The quotient of two integers rounded once to the build's floating-point format.
+/// The denominator is nonzero. Overflow returns an infinity for the caller to report.
 pub fn ratio(a: &BigInt, b: &BigInt) -> f64 {
+    let negative = a.is_negative() != b.is_negative();
+    let signed = |value| signed_ratio_value(value, negative);
     if a.is_zero() {
-        return 0.0;
+        return signed(0.0);
     }
-    let neg = a.is_negative() != b.is_negative();
     let (a, b) = (a.magnitude(), b.magnitude());
-    // a quotient of 128 or more bits with a sticky bit for the remainder rounds correctly when converted
-    let sh = 128i64 - (a.bits() as i64 - b.bits() as i64);
-    let (n, d) = if sh >= 0 { (a << (sh as u64), b.clone()) } else { (a.clone(), b << ((-sh) as u64)) };
-    let mut q = &n / &d;
-    if !(&n % &d).is_zero() {
-        q |= num_bigint::BigUint::from(1u32);
+    let precision = Flt::MANTISSA_DIGITS as i32;
+    let max_exponent = Flt::MAX_EXP - 1;
+    let min_subnormal = Flt::MIN_EXP - precision;
+    // The bit-length difference either is the quotient's binary exponent
+    // or exceeds it by one. Resolve extreme ratios before shifting.
+    let estimate = i128::from(a.bits()) - i128::from(b.bits());
+    if estimate > i128::from(max_exponent + 1) {
+        return signed(Flt::INFINITY);
     }
-    let f = num_traits::ToPrimitive::to_f64(&q).unwrap_or(f64::INFINITY);
-    let r = if f.is_infinite() { f } else { libm::ldexp(f, -(sh as i32)) };
-    if neg {
-        -r
+    if estimate < i128::from(min_subnormal - 1) {
+        return signed(0.0);
+    }
+    let estimate = estimate as i32;
+    let below_estimate = if estimate >= 0 {
+        a < &(b << estimate as u32)
     } else {
-        r
+        &(a << (-estimate) as u32) < b
+    };
+    let exponent = estimate - i32::from(below_estimate);
+    if exponent > max_exponent {
+        return signed(Flt::INFINITY);
     }
+
+    // Divide in units of the result's spacing. Subnormal values share the
+    // smallest spacing, including the midpoint between zero and the first subnormal.
+    let scale = ratio_spacing_exponent(exponent);
+    let shifted;
+    let (n, d) = if scale < 0 {
+        shifted = a << (-scale) as u32;
+        (&shifted, b)
+    } else if scale > 0 {
+        shifted = b << scale as u32;
+        (a, &shifted)
+    } else {
+        (a, b)
+    };
+    let mut significand = n / d;
+    let twice_remainder = (n - &significand * d) << 1u32;
+    if &twice_remainder > d || (&twice_remainder == d && significand.bit(0)) {
+        significand += 1u32;
+    }
+    // The significand fits exactly in the target format, including a carry out.
+    // Scaling therefore introduces no further rounding except to infinity.
+    signed(encode_significand(significand.to_u64(), scale))
+}
+
+fn ratio_spacing_exponent(exponent: i32) -> i32 {
+    let precision = Flt::MANTISSA_DIGITS as i32;
+    (Flt::MIN_EXP - precision).max(exponent - (precision - 1))
+}
+
+fn signed_ratio_value(value: Flt, negative: bool) -> f64 {
+    if negative { -f64::from(value) } else { f64::from(value) }
+}
+
+fn encode_significand(significand: Option<u64>, scale: i32) -> Flt {
+    let significand = significand.map_or(Flt::INFINITY, |n| n as Flt);
+    #[cfg(feature = "float32")]
+    let value = libm::ldexpf(significand, scale);
+    #[cfg(not(feature = "float32"))]
+    let value = libm::ldexp(significand, scale);
+    value
 }
 
 /// Exact order of an integer and a float (`None` for NaN).
@@ -116,6 +174,9 @@ const EXACT_POWER_BITS: u64 = 1 << 20;
 
 /// `a^b` for two integers, exact while the result stays within `EXACT_POWER_BITS` bits (`None`: use floats).
 pub fn int_pow(a: &BigInt, b: &BigInt) -> Option<BigInt> {
+    if *a == BigInt::from(1) || *a == BigInt::from(-1) {
+        return Some(if b.bit(0) { a.clone() } else { BigInt::from(1) });
+    }
     if b.is_negative() {
         return None;
     }
@@ -154,7 +215,7 @@ pub fn is_zero(v: &Value) -> bool {
     }
 }
 
-/// The saturated machine integer of a `Big` (what `_` of a float beyond the range gives).
+/// The legacy machine-width floor result for an already-promoted integer.
 pub fn saturate(b: &BigInt) -> Int {
     if b.sign() == Sign::Minus {
         Int::MIN
@@ -192,7 +253,7 @@ pub fn op(op: crate::ops::Atomic, a: &Value, b: &Value) -> Result<Option<Value>>
                     A::Sub => x - y,
                     _ => x * y,
                 };
-                if to_flt(a).is_infinite() || to_flt(b).is_infinite() {
+                if (is_big(a) && x.is_infinite()) || (is_big(b) && y.is_infinite()) {
                     return Ok(None);
                 }
                 Value::Flt(r as Flt)
@@ -203,7 +264,7 @@ pub fn op(op: crate::ops::Atomic, a: &Value, b: &Value) -> Result<Option<Value>>
                 return Ok(Some(Value::Undefined));
             }
             let q = quotient(a, b);
-            if q.is_infinite() && (both_int || (to_flt(a).is_finite() && to_flt(b).is_finite())) {
+            if (both_int && q.is_infinite()) || (!both_int && [a, b].iter().any(|v| is_big(v) && !to_flt(v).is_finite())) {
                 return Ok(None);
             }
             Value::Flt(q as Flt)
@@ -212,13 +273,30 @@ pub fn op(op: crate::ops::Atomic, a: &Value, b: &Value) -> Result<Option<Value>>
             if is_zero(b) {
                 return Ok(Some(Value::Undefined));
             }
+            if let (Some(x), Some(y)) = (int_of(a), int_of(b)) {
+                return Ok(Some(norm(x / y)));
+            }
             let q = libm::trunc(quotient(a, b));
             match from_f64(q) {
                 Some(i) => norm(i),
                 None => return Ok(None),
             }
         }
-        A::Rem => return Ok(None),
+        A::Rem => {
+            if is_zero(b) {
+                return Ok(Some(Value::Undefined));
+            }
+            match (int_of(a), int_of(b)) {
+                (Some(x), Some(y)) => norm(x % y),
+                _ => {
+                    if [a, b].iter().any(|v| is_big(v) && !to_flt(v).is_finite()) {
+                        return Ok(None);
+                    }
+                    Value::Flt(libm::fmod(to_flt(a), to_flt(b)) as Flt)
+                }
+
+            }
+        }
         A::Min | A::Max => match cmp_num(a, b) {
             Some(o) => {
                 let a_wins = if op == A::Max { o != Ordering::Less } else { o != Ordering::Greater };
@@ -227,13 +305,13 @@ pub fn op(op: crate::ops::Atomic, a: &Value, b: &Value) -> Result<Option<Value>>
                     pick.clone()
                 } else {
                     // as NumPy gives it: a float when an operand is one
-                    if to_flt(pick).is_infinite() {
+                    if is_big(pick) && (to_flt(pick) as Flt).is_infinite() {
                         return Ok(None);
                     }
                     Value::Flt(to_flt(pick) as Flt)
                 }
             }
-            None => b.clone(),
+            None => Value::Flt(Flt::NAN),
         },
         A::Less => Value::bool(cmp_num(a, b) == Some(Ordering::Less)),
         A::More => Value::bool(cmp_num(a, b) == Some(Ordering::Greater)),
@@ -250,16 +328,7 @@ pub fn op(op: crate::ops::Atomic, a: &Value, b: &Value) -> Result<Option<Value>>
             let r = to_flt(a).powf(to_flt(b));
             #[cfg(not(feature = "host"))]
             let r = libm::pow(to_flt(a), to_flt(b));
-            if r.is_finite() && libm::trunc(r) == r {
-                return Ok(Some(match from_f64(r) {
-                    Some(i) => norm(i),
-                    None => return Ok(None),
-                }));
-            }
-            if !r.is_finite() && !r.is_nan() {
-                return Ok(None);
-            }
-            Value::Flt(r as Flt)
+            return Ok(crate::ops::real_power_value(r as Flt));
         }
     };
     Ok(Some(r))
@@ -281,4 +350,144 @@ pub fn to_hex(v: &Value) -> Option<String> {
     let b = int_of(v)?;
     let m = b.magnitude().to_str_radix(16);
     Some(if b.is_negative() { alloc::format!("-{}", m) } else { m })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn static_integer_literals_only_clamp_outside_i128() {
+        for bound in [i128::MIN, i128::MAX] {
+            for offset in [-1i8, 0, 1] {
+                let value = norm(BigInt::from(bound) + offset);
+                assert_eq!(value.saturating_i128(), Some(bound.saturating_add(i128::from(offset))));
+            }
+        }
+        assert_eq!(Value::Int(-7).saturating_i128(), Some(-7));
+        assert_eq!(Value::Flt(7.0).saturating_i128(), None);
+    }
+
+    #[test]
+    fn integer_ratio_rounds_at_the_target_format_boundaries() {
+        let one = BigInt::from(1);
+        let padding = &one << 100u32;
+        let precision = Flt::MANTISSA_DIGITS;
+        let min_subnormal = Flt::MIN_EXP - precision as i32;
+        let sub_den = &padding << (1 - min_subnormal) as u32;
+        let subnormal = Flt::from_bits(1);
+        let subnormal_midpoints = [
+            (padding.clone(), 0.0, 0.0, subnormal),
+            (&padding * 3, subnormal, Flt::from_bits(2), Flt::from_bits(2)),
+            (
+                &padding * ((&one << precision) - 1u32),
+                Flt::from_bits(Flt::MIN_POSITIVE.to_bits() - 1),
+                Flt::MIN_POSITIVE,
+                Flt::MIN_POSITIVE,
+            ),
+        ];
+        for (numerator, below, tie, above) in subnormal_midpoints {
+            for (delta, expected) in [(-1, below), (0, tie), (1, above)] {
+                let by = &numerator + delta;
+                assert_eq!((ratio(&by, &sub_den) as Flt).to_bits(), expected.to_bits());
+                assert_eq!((ratio(&-by, &sub_den) as Flt).to_bits(), (-expected).to_bits());
+            }
+        }
+
+        let normal_den = &padding << precision;
+        let midpoint = &normal_den + &padding;
+        let next = Flt::from_bits((1.0 as Flt).to_bits() + 1);
+        assert_eq!(ratio(&midpoint, &normal_den), 1.0);
+        assert_eq!(ratio(&(&midpoint + 1u32), &normal_den) as Flt, next);
+
+        let max_exponent = Flt::MAX_EXP as u32 - 1;
+        let overflow_midpoint = (&one << (max_exponent + 1)) - (&one << (max_exponent - precision));
+        assert_eq!(ratio(&(&overflow_midpoint - 1u32), &one) as Flt, Flt::MAX);
+        assert_eq!(ratio(&overflow_midpoint, &one) as Flt, Flt::INFINITY);
+        let extreme = &one << 10_000u32;
+        assert_eq!(ratio(&extreme, &one) as Flt, Flt::INFINITY);
+        let negative_zero = (-0.0f64).to_bits();
+        assert_eq!(ratio(&-one, &extreme).to_bits(), negative_zero);
+        assert_eq!(ratio(&BigInt::zero(), &-extreme).to_bits(), negative_zero);
+    }
+
+    #[test]
+    fn normalize_mixed_width_counterexamples() {
+        // Kani 0.68 reported invalid Rc dereferences on the i32/f64 build.
+        for n in [
+            i128::MIN,
+            -170141183460469231729381460706670411778,
+            -36893488145271619584,
+            -18446744073709551424,
+            -16140901064495857666,
+            -9223372036854775808,
+            -4611686018427387905,
+        ] {
+            match norm(BigInt::from(n)) {
+                Value::Int(i) => assert_eq!(i128::from(i), n),
+                Value::Big(b) => {
+                    assert!(Int::try_from(n).is_err());
+                    assert_eq!(b.to_i128(), Some(n));
+                }
+                _ => panic!("expected an integer"),
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn ratio_spacing_matches_minimum_unit_grid() {
+        let min_scale = Flt::MIN_EXP - Flt::MANTISSA_DIGITS as i32;
+        let max_exponent = Flt::MAX_EXP - 1;
+        let exponent: i32 = kani::any();
+        // After the bit-length shortcuts and the one-bit correction.
+        kani::assume((min_scale - 2..=max_exponent).contains(&exponent));
+        let scale = ratio_spacing_exponent(exponent);
+        assert!(scale >= min_scale);
+        assert!(scale <= Flt::MAX_EXP - Flt::MANTISSA_DIGITS as i32);
+        let in_min_units = u32::try_from(exponent - min_scale).unwrap_or(0);
+        let grid = in_min_units.saturating_sub(Flt::MANTISSA_DIGITS - 1);
+        assert_eq!(grid, (scale - min_scale) as u32);
+    }
+
+    // In a normal binade the IEEE exponent field increases by one for
+    // each doubling of the spacing. At the minimum spacing the same
+    // formula covers zero, subnormals and the first normal binade.
+    #[kani::proof]
+    fn ratio_encodes_exact_scaled_significand() {
+        let fraction_bits = Flt::MANTISSA_DIGITS - 1;
+        let leading_bit = 1_u64 << fraction_bits;
+        let min_scale = Flt::MIN_EXP - Flt::MANTISSA_DIGITS as i32;
+        let max_scale = Flt::MAX_EXP - Flt::MANTISSA_DIGITS as i32;
+        let (n, scale): (u64, i32) = kani::any();
+        kani::assume((min_scale..=max_scale).contains(&scale));
+        kani::assume(n <= 2 * leading_bit);
+        kani::assume(scale == min_scale || n >= leading_bit);
+        let exponent_steps = (scale - min_scale) as u64;
+        let expected = (exponent_steps << fraction_bits) + n;
+        let negative: bool = kani::any();
+        let result = signed_ratio_value(encode_significand(Some(n), scale), negative);
+        let sign = u64::from(negative) << (core::mem::size_of::<Flt>() * 8 - 1);
+        assert_eq!(u64::from((result as Flt).to_bits()), expected | sign);
+        assert_eq!(result.to_bits(), f64::from(result as Flt).to_bits());
+    }
+
+    #[kani::proof]
+    fn normalize_signed_i128() {
+        let n: i128 = kani::any();
+        let result = from_i128(n);
+        match &result {
+            Value::Int(i) => assert!(i128::from(*i) == n),
+            Value::Big(b) => {
+                assert!(n < i128::from(Int::MIN) || n > i128::from(Int::MAX));
+                assert!(b.to_i128() == Some(n));
+            }
+            _ => unreachable!(),
+        }
+        core::mem::forget(result);
+    }
 }

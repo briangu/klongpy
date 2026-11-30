@@ -17,6 +17,13 @@ caseAliasAppend::{t::simple();u::t;.insert(t;[30 3]);expect("alias sees append";
 caseBatchOrder::{t::simple();.insert(t;[[40 4] [30 3]]);expect("batch preserves input order";t@"a";[1 2 4 3])}
 caseRejectWidth::{t::simple();r::.try({.insert(t;[30 3 0])};[]);expect("refuse wrong width";[;r@0;t@"a"];[;0;[1 2]])}
 caseRejectRagged::{t::simple();r::.try({.insert(t;[[30 3] [40]])};[]);expect("reject entire batch";[;r@0;#t;t@"a"];[;0;2;[1 2]])}
+caseInsertListCells::{t::.table(:{["a" [[1 2]]] ["b" [[3 4]]]});.insert(t;[[5 6] [7 8]]);expect("one row with two list cells";[;#t;t@"a";t@"b"];[;2;[[1 2] [5 6]];[[3 4] [7 8]]])}
+caseInsertMixedCells::{t::.table(:{["a" [[1 2]]] ["b" ["x"]]});.insert(t;[[3 4] "y"]);expect("one row with a list and a scalar";[;t@"a";t@"b"];[;[[1 2] [3 4]];["x" "y"]])}
+caseInsertMixedCellsIntoEmptyTable::{t::.table(:{["a" []] ["b" []]});.insert(t;[[1 2 3] 10]);expect("mixed cells in the first row";[;#t;t@"a";t@"b"];[;1;[[1 2 3]];[10]])}
+caseInsertMixedCellsWidenColumn::{t::.table(:{["a" [1]] ["b" [10]]});.insert(t;[[1 2 3] 20]);expect("mixed cells widen a scalar column";[;#t;t@"a";t@"b"];[;2;[1 [1 2 3]];[10 20]])}
+caseInsertMixedCellsAfterUndefined::{t::.table(:{["a" [:undefined [1 2]]] ["b" [10 20]]});.insert(t;[[3 4] 30]);expect("mixed cells after an undefined first entry";[;#t;(t@"a")@2;t@"b"];[;3;[3 4];[10 20 30]])}
+caseInsertNestedBatch::{t::.table(:{["a" [[1 2]]] ["b" [[3 4]]]});.insert(t;[[[5 6] [7 8]] [[9 10] [11 12]]]);expect("batch with list cells preserves input order";[;#t;t@"a";t@"b"];[;3;[[1 2] [5 6] [9 10]];[[3 4] [7 8] [11 12]]])}
+caseInsertEmptyBatch::{t::keyed();u::t;.insert(u;[]);.insert(t;[2 7 11]);expect("empty batch keeps the shared table and index";[;#t;u@"qty"];[;2;[3 11]])}
 caseInvalidColumnName::{t::simple();r::.try({.table(:{;:a;[1 2]})};[]);expect("symbol column name";(r@1)@"kind";"type")}
 caseScalarColumn::{t::simple();r::.try({.table(:{;"a";42})};[]);expect("scalar column";(r@1)@"kind";"type")}
 caseLengthMismatch::{t::simple();r::.try({.table(:{;"a";[1 2];"b";[]})};[]);expect("length mismatch";(r@1)@"kind";"shape")}
@@ -29,4 +36,11 @@ caseKeyedAtomicity::{t::keyed();r::.try({.insert(t;[[1 7 99] [8 9]])};[]);expect
 caseRejectReindexPreservesComposite::{t::keyed();u::t;.insert(t;[1 8 9]);r::.try({.index(u;["acct"])};[]);.insert(u;[1 8 99]);expect("failed re-index preserves composite key through aliases";[;(r@1)@"kind";#t;u@"lot";t@"qty"];[;"type";3;[7 7 8];[3 4 99]])}
 caseRekeyUpdatesByNewIndex::{t::keyed();u::t;a::.rindex(u);b::.rindex(t);k::.index(t;["acct"]);.insert(u;[2 8 5]);expect("reset is idempotent and the new key selects the row";[;a;b;k;#t;t@"lot";u@"qty"];[;1;0;["acct"];2;[7 8];[3 5]])}
 caseRejectDuplicateKeyColumns::{t::positions();u::t;r::.try({.index(u;["acct" "acct"])};[]);k::.index(t;["acct" "lot"]);.insert(u;[1 7 99]);expect("duplicate key columns leave the alias available for indexing";[;(r@1)@"kind";k;#u;t@"qty"];[;"shape";["acct" "lot"];2;[99 4]])}
+:"These distinct pairs have the same 32-bit index fingerprint, 555894956."
+caseCompositeKeyCollision::{t::.table(:{["acct" [1 12]] ["lot" [12 431]] ["qty" [3 4]]});.index(t;["acct" "lot"]);.insert(t;[[12 431 8] [1 12 9]]);expect("colliding keys update their own rows";[;#t;t@"acct";t@"lot";t@"qty"];[;2;[1 12];[12 431];[9 8]])}
+caseRejectDuplicateKeyRows::{t::.table(:{["acct" [1 1 1]] ["lot" [7 8 7]] ["qty" [3 4 5]]});u::t;r::.try({.index(u;["acct" "lot"])};[]);.insert(u;[1 7 6]);expect("reject duplicate existing composite keys before installing the index";[;(r@1)@"kind";#t;t@"qty"];[;"shape";4;[3 4 5 6]])}
+caseRejectDuplicateKeyReplacement::{t::keyed();u::t;r::.try({t,["acct" [1 1]]};[]);.insert(u;[2 7 9]);expect("reject a replacement before changing the indexed column";[;(r@1)@"kind";t@"acct";u@"qty"];[;"shape";[1 2];[3 9]])}
+caseRejectListKeys::{t::.table(:{["k" [[1 2]]] ["v" [10]]});r::.try({.index(t;["k"])};[]);.insert(t;[[3 4] 20]);expect("list cells are allowed outside the index";[;(r@1)@"kind";t@"k"];[;"type";[[1 2] [3 4]]])}
+caseRejectNaNKeys::{n::0.0*1e308*10.0;t::.table(:{;"k";,n});r::.try({.index(t;["k"])};[]);expect("NaN cannot be an index key";(r@1)@"kind";"range")}
+caseRejectBadKeyBatch::{t::keyed();r::.try({.insert(t;[[1 7 99] [[2 3] 7 5]])};[]);expect("an invalid key leaves the entire keyed batch unchanged";[;(r@1)@"kind";t@"qty"];[;"type";[3 4]])}
 caseKeyedBatchPreservesRowOrder::{t::keyed();u::t;.insert(u;[[2 7 11] [3 7 5] [1 7 9] [4 7 6] [3 7 8]]);expect("upserts retain positions and new keys append in order";[;t@"acct";u@"qty"];[;[1 2 3 4];[9 11 8 6]])}

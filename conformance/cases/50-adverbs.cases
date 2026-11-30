@@ -483,3 +483,23 @@
 @ adverbs.scan-join-over-string-first-item-is-a-char strings
 > ,\"abc"
 = [0ca "ab" "abc"]
+
+@ adverbs.float-sum-neg-zero-short-leaf core float
+> +/[-0.0 -0.0]
+= -0.0
+
+@ adverbs.over-min-string-type-error strings
+> &/"cba"
+! type
+
+@ adverbs.over-max-string-type-error strings
+> |/"cba"
+! type
+
+@ adverbs.converge-large-int-exact core
+> {:[x>0;x-1;0]}:~100002
+= 0
+
+@ adverbs.converge-equal-bigint-and-float core float bigint width64
+> c::0; {c::c+1; :[c=1; 2.0^100; 2^100]}:~(2^100); c
+= 1

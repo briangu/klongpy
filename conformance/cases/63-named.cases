@@ -172,10 +172,10 @@
 > f@[1 2 3]
 ! arity
 
-@ named.apply-too-few core
+@ named.apply-projection-in-stages core
 > f(a;b;c;d)::{a+b+c+d}
-> f@[1 2]
-! arity
+> ((f@[1 2])@3)@4
+= 10
 
 @ named.four-parameters-under-each core
 > f(a;b;c;d)::{a+b+c+d}
@@ -330,3 +330,41 @@
 > g(4)
 > t
 = 9
+
+@ named.lex-base-isolation-anonymous-fn core
+> outer(a)::{inner(10); a}; inner(b)::{ {a::99}@0 }; outer(5)
+= 5
+
+@ named.partial-apply-via-at core
+> f(a;b)::{a+b}; (f@[1])@2
+= 3
+
+@ named.inline-projected-callback-keeps-live-author core
+> g(fn)::{fn(2)}
+> f(a)::{[p];p::{x+y+a}(1;);g(p)}
+> f(10)
+= 13
+
+@ named.local-projected-callee-keeps-its-binding core
+> g(fn)::{fn(2)}
+> f(a)::{[cb p];cb::{x+y+a};p::cb(1;);g(p)}
+> f(10)
+= 13
+
+@ named.hidden-outer-name-does-not-resolve-a-projection core
+> h(n)::{[p];p::u(1;);42}
+> outer::{[u];u::{x+y};h(1)}
+> outer()
+= 42
+
+@ named.projection-inline-lambda-captures-scope core
+> g(fn)::{fn(2)}; f(a)::{[p]; p::{x+y+a}(1;); g(p)}; f(10)
+= 13
+
+@ named.projection-local-fn-var-captures-binding core
+> g(fn)::{fn(2)}; f(a)::{[cb p]; cb::{x+y+a}; p::cb(1;); g(p)}; f(10)
+= 13
+
+@ named.is-defined-respects-lex-base core
+> h(n)::{[p]; p::u(1;); 42}; outer::{[u]; u::{x+y}; h(1)}; outer()
+= 42

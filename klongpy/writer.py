@@ -150,6 +150,12 @@ def kg_argsort(a, backend, descending=False):
         dtype_kind = get_dtype_kind(a, backend)
         if dtype_kind in ('i', 'f', 'u'):
             return backend.argsort(a, descending=descending)
+    if getattr(a, 'ndim', 0) > 1 and get_dtype_kind(a, backend) in ('i', 'f', 'u') and all(a.shape[1:]):
+        # Order numeric rows by their maximum, with NaN last in ascending order.
+        arr = backend.to_numpy(a)
+        maxima = np.max(arr, axis=tuple(range(1, arr.ndim)))
+        indices = np.argsort(maxima, kind='stable')
+        return indices[::-1].copy() if descending else indices
 
     # Strings (a list of them, or characters) compare as Python strings: sort the keys
     # themselves. Ties keep position order; descending is the exact reverse (later first).

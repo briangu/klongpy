@@ -92,7 +92,7 @@ class TestReferencePrograms(Differential):
         runs = [
             [rng.randrange(-4000, 4000) * 0.25 for _ in range(40)],
             [0.0, -0.0, 0.0, 0.0, 0.0, 1.0, -1.0, 0.5],
-            [1e30, 1e30, 1e30, 1e-30, 1.0, 2.0, 3.0, 4.0, 5.0],        # (a cancelling 1e30 is in TestKnownDifferences)
+            [1e30, 1e30, 1e30, 1e-30, 1.0, 2.0, 3.0, 4.0, 5.0],        # Cancellation is covered in TestSpecifiedDifferences.
             [-3.5, -7.25, -1e6, -2.0, -0.0, -0.0, -0.0, -0.0, -0.0],
             [1.0, NAN, 2.0, 3.0, 4.0, 5.0, 6.0, INF, 1.0, -INF, 2.0, 3.0, 4.0, 5.0, 6.0],
             [rng.uniform(-1, 1) for _ in range(40)],
@@ -204,14 +204,14 @@ def edge_value(rng, ty, pool):
 
 
 def fresh(v):
-    """A distinct object with the same value: KlongPy's Match answers 1 for one object compared with itself, even a nan."""
+    """Copy an array or re-create a real scalar before passing it to either engine."""
     return v.copy() if isinstance(v, np.ndarray) else (float(np.float64(v)) if isinstance(v, float) else v)
 
 
 # rows whose operands cannot take every edge value, and why
 NO_SPECIAL = {
     "pow": "KlongPy raises a range error for some infinite operands (it converts a whole result to an int)",
-    "floor": "the int a nan or an infinity floors to is the host platform's conversion; TestFloor checks the C values",
+    "floor": "the native interpreter raises for nonfinite values; TestFloor checks the C values",
     "iterate": "the count must be a small non-negative int",
     "while": "the loop must end",
     "each2": "", "over": "", "scan": "",
@@ -300,7 +300,7 @@ class TestOperatorRows(Differential):
                     if divides_by_zero(row, ex[0], args):
                         continue        # specified to differ: TestDivisionByZero
                     if row in ("max", "min") and any(np.isnan(np.asarray(a, dtype=float)).any() for a in args):
-                        continue        # engine needs: | and & give the other operand for a nan, compiled code a nan (KNOWN_DIFFERENCES)
+                        continue        # NaN extrema have separate profile expectations below.
                     self.agree(h, b, f"r{i}", args, sig.result, rtol, where, zero_sign=row not in ("max", "min"))
                     calls += 1
                 covered.add(row)
@@ -341,10 +341,10 @@ class Gen:
     be exact in float32 as well as float64 (each expression carries a bound
     on its magnitude and on its number of fraction bits, and a production
     that would exceed 2^22 is replaced by a leaf), and no int leaves 32
-    bits, so the host and both C configurations must agree bit for bit (but
-    for the sign of a zero: KlongPy's +/ of negative zeros is +0.0, see
-    TestSpecifiedDifferences). The values written to the state globals are
-    reduced first, which keeps that true over any number of calls.
+    bits. The comparisons require identical values and allow either sign
+    of zero. TestSpecialValues checks the sign of zero explicitly. The
+    values written to the state globals are reduced first to keep the same
+    bounds over any number of calls.
 
     A conditional or a [;a;b] list is never the direct operand of a monad:
     KlongPy applies the monad to the condition or the first item instead
@@ -964,7 +964,7 @@ DIV = ('fdiv::{x%y}\n.entry("fdiv";"float float -> float")\n'
 
 class TestDivisionByZero(Differential):
     """
-    Specified to differ. KlongPy answers :undefined for x%0, x!0 and x:%0
+    Specified to differ. KlongPy answers :undefined for x%0, %0, x!0 and x:%0
     (an entry declared to return a number then fails). Compiled code:
     float divide and float remainder by zero follow IEEE under KG_DIV0=ieee
     (the default) and call kg_trap under KG_DIV0=trap; an integer :% or !
@@ -1010,12 +1010,9 @@ class TestDivisionByZero(Differential):
                 hr = h.call(name, *args)
                 if not by_zero:
                     self.assertIsNone(same(hr[1], cr[1], ty, cfg[1], rtol=None if cfg[1] == 64 else 1e-6), where)
-                elif name == "recip":
-                    self.assertEqual(hr[0], "ok")           # KlongPy's %a on an array is already IEEE
-                    self.assertIsNone(same(hr[1], cr[1], ty, cfg[1]), where)
-                    zero += 1
                 else:
                     self.assertEqual(hr[0], "error", where)    # :undefined is not a float
+                    self.assertEqual(hr[1].kind, "type", where)
                     self.assertFalse(np.all(np.isfinite(np.asarray(cr[1], dtype=float))), where)
                     zero += 1
             self.assertGreater(zero, 30)
@@ -1169,37 +1166,12 @@ class TestFloor(Differential):
 
 SPECIAL = ('mx::{x|y}\n.entry("mx";"float float -> float")\nmn::{x&y}\n.entry("mn";"float float -> float")\n'
            'vmx::{x|y}\n.entry("vmx";"float[4] float -> float[4]")\n'
+           'vmn::{x&y}\n.entry("vmn";"float[4] float -> float[4]")\n'
            'lt::{x<y}\n.entry("lt";"float float -> int")\ngt::{x>y}\n.entry("gt";"float float -> int")\n'
            'eq::{x=y}\n.entry("eq";"float float -> int")\nm::{x~y}\n.entry("m";"float float -> int")\n'
            'vm::{x~y}\n.entry("vm";"float[3] float[3] -> int")\nim::{x~y}\n.entry("im";"int int -> int")\n'
            'nt::{~x}\n.entry("nt";"float -> int")\ntruth::{:[x;1;2]}\n.entry("truth";"float -> int")\n'
            'mixed::{x<y}\n.entry("mixed";"int float -> int")\n')
-
-
-class TestKnownDifferences(Differential):
-    """Where the native interpreter and compiled code give different answers (each an "engine needs" item): the tests are expected
-    to fail until the engines agree, then they say so."""
-
-    @unittest.expectedFailure
-    def test_a_nan_in_max_and_min(self):
-        b = Build(SPECIAL)
-        h = Host(SPECIAL)
-        for name in ("mx", "mn"):
-            self.agree(h, b, name, (1000.0, NAN), Ty("float"), 0)
-
-    @unittest.expectedFailure
-    def test_match_of_two_close_integers(self):
-        b = Build(SPECIAL)
-        h = Host(SPECIAL)
-        self.agree(h, b, "im", (100000, 100001), Ty("int"))
-
-    @unittest.expectedFailure
-    def test_a_sum_that_loses_a_term_to_order(self):
-        """+/ of [1.0 -1e30 1e30 1e-30]: compiled code adds left to right (1e-30), the interpreter's sum gives 1.0."""
-        b = Build(read("mavg"), name="mavg", int_bits=32, float_bits=64)
-        h = Host(read("mavg"))
-        for x in (1e30, -1e30, 1e30, 1e-30, 1.0):
-            self.agree(h, b, "step", (x,), Ty("float"), 0, zero_sign=False)
 
 
 class TestSpecialValues(Differential):
@@ -1217,7 +1189,7 @@ class TestSpecialValues(Differential):
                 for y in self.VALUES:
                     for name in ("mx", "mn"):
                         if math.isnan(x) or math.isnan(y):
-                            continue        # engine needs: KNOWN_DIFFERENCES
+                            continue        # NaN extrema have separate profile expectations below.
                         self.agree(h, b, name, (x, fresh(y)), Ty("float"), 0, f"{cfg} ", zero_sign=False)
                     for name in ("lt", "gt", "eq", "m"):
                         self.agree(h, b, name, (x, fresh(y)), Ty("int"), where=f"{cfg} ")
@@ -1225,7 +1197,7 @@ class TestSpecialValues(Differential):
                 for y in (-3.0, 0.5, 2.0, 46340.0, NAN, INF):
                     self.agree(h, b, "mixed", (i, y), Ty("int"))
 
-    def test_match_is_tolerant_for_two_numbers_and_exact_for_arrays(self):
+    def test_match_is_tolerant_for_two_reals_and_exact_for_arrays(self):
         for cfg in CONFIGS:
             b = Build(SPECIAL, int_bits=cfg[0], float_bits=cfg[1])
             h = Host(SPECIAL)
@@ -1241,6 +1213,17 @@ class TestSpecialValues(Differential):
             for w in (v.copy(), v + 1e-7 if cfg[1] == 64 else v + 1e-3, np.array([1.0, 2.0, NAN]), np.array([1.0, -2.0, 3.0])):
                 self.agree(h, b, "vm", (v, w), Ty("int"), where=f"{cfg} ")
 
+    def test_match_of_two_machine_integers_is_exact(self):
+        h = Host(SPECIAL)
+        for int_bits in (32, 64):
+            lo, hi = (I32_MIN, I32_MAX) if int_bits == 32 else (I64_MIN, I64_MAX)
+            for float_bits in (32, 64):
+                b = Build(SPECIAL, int_bits=int_bits, float_bits=float_bits)
+                for x, y, expected in ((100000, 100001, 0), (lo, lo + 1, 0), (hi, hi - 1, 0), (hi, hi, 1)):
+                    with self.subTest(int_bits=int_bits, float_bits=float_bits, x=x, y=y):
+                        self.assertEqual(h.call("im", x, y), ("ok", expected))
+                        self.assertEqual(b.call("im", x, y), ("ok", expected))
+
     def test_nan_never_matches_in_compiled_code(self):
         """A nan matches nothing, compiled or interpreted."""
         b = Build(SPECIAL)
@@ -1248,6 +1231,19 @@ class TestSpecialValues(Differential):
         self.assertEqual(b.call("vm", np.array([1.0, NAN, 2.0]), np.array([1.0, NAN, 2.0])), ("ok", 0))
         h = Host(SPECIAL)
         self.assertEqual(h.call("m", NAN, NAN)[1], 0)      # the engine's `~` of two nans is 0 as well
+
+    def test_sum_and_fold_preserve_signed_zero(self):
+        text = 's::{+/x}\n.entry("s";"float[4] -> float")\nl::{{x+y}/x}\n.entry("l";"float[4] -> float")'
+        ty = Ty("float")
+        for cfg in CONFIGS:
+            b = Build(text, int_bits=cfg[0], float_bits=cfg[1])
+            h = Host(text)
+            for values, expected in (([-0.0] * 4, -0.0), ([-0.0, 0.0, -0.0, -0.0], 0.0)):
+                args = (np.array(values),)
+                for name in ("s", "l"):
+                    where = f"{cfg} {name}{values}"
+                    result = self.agree(h, b, name, args, ty, rtol=0, where=where)
+                    self.assertIsNone(same(expected, result, ty, cfg[1], rtol=0), where)
 
 
 POWER = ('p::{x^y}\n.entry("p";"float float -> float")\nip::{x^y}\n.entry("ip";"int int -> float")\n'
@@ -1291,7 +1287,7 @@ class TestPowerAndTheFreestandingRuntime(Differential):
             for i, (row, ex, sig) in enumerate(rows):
                 for args in inputs_for(rng, row, ex, sig, cfg[0])[:8]:
                     if row in ("max", "min") and any(np.isnan(np.asarray(a, dtype=float)).any() for a in args):
-                        continue        # KNOWN_DIFFERENCES
+                        continue        # NaN extrema have separate profile expectations below.
                     if not divides_by_zero(row, ex[0], args):
                         self.agree(h, b, f"r{i}", args, sig.result, 1e-13 if cfg[1] == 64 else 1e-5, f"{cfg} row {row} ",
                                    zero_sign=row not in ("max", "min"))
@@ -1310,24 +1306,44 @@ class TestMixedWidths(Differential):
 
 
 class TestSpecifiedDifferences(Differential):
-    def test_the_sum_of_negative_zeros(self):
-        """numpy's add.reduce of two or more negative zeros is +0.0; compiled code adds left to right from the first item: -0.0."""
+    def test_nan_and_signed_zero_in_minimum_and_maximum(self):
+        h = Host(SPECIAL)
+        ty = Ty("float")
+        for cfg in CONFIGS:
+            b = Build(SPECIAL, int_bits=cfg[0], float_bits=cfg[1])
+            for name, zero in (("mx", 0.0), ("mn", -0.0)):
+                for x, y, host_expected, static_expected in (
+                    (1000.0, NAN, 1000.0, NAN), (NAN, 1000.0, NAN, NAN), (NAN, NAN, NAN, NAN),
+                    (0.0, -0.0, 0.0, zero), (-0.0, 0.0, -0.0, zero),
+                ):
+                    with self.subTest(cfg=cfg, name=name, x=x, y=y):
+                        for world, expected in ((h, host_expected), (b, static_expected)):
+                            status, value = world.call(name, x, y)
+                            self.assertEqual(status, "ok")
+                            self.assertIsNone(same(expected, value, ty, cfg[1], rtol=0))
+                values = np.array([1000.0, NAN, -1.0, NAN])
+                for world, expected in ((h, values), (b, np.full(4, NAN))):
+                    status, value = world.call("v" + name, values, NAN)
+                    self.assertEqual(status, "ok")
+                    self.assertIsNone(same(expected, value, Ty("float", (4,)), cfg[1], rtol=0))
+
+    def test_a_float_sum_that_loses_a_term_to_order(self):
         text = 's::{+/x}\n.entry("s";"float[4] -> float")\nl::{{x+y}/x}\n.entry("l";"float[4] -> float")'
-        z = np.array([-0.0] * 4)
+        small = 2.0 ** -60
+        values = np.array([1.0, -(2.0 ** 55), 2.0 ** 55, small])
+        h = Host(text)
         for cfg in CONFIGS:
             b = Build(text, int_bits=cfg[0], float_bits=cfg[1])
-            h = Host(text)
-            self.assertFalse(np.signbit(h.call("s", z)[1]))
-            self.assertTrue(np.signbit(b.call("s", z)[1]))
-            self.agree(h, b, "l", (z,), Ty("float"), 0)        # written as a function, both add left to right
-            self.agree(h, b, "s", (z,), Ty("float"), 0, zero_sign=False)
+            self.assertEqual(h.call("s", values), ("ok", 1.0))
+            self.assertEqual(b.call("s", values), ("ok", small))
+            self.assertEqual(h.call("l", values), ("ok", small))
+            self.assertEqual(b.call("l", values), ("ok", small))
 
     def test_the_rounding_of_a_long_float_sum(self):
         """
-        +/ of eight or more floats: numpy sums pairwise, compiled code adds
-        left to right, so the two round differently (both within n ulps of
-        the sum of magnitudes). Written as {x+y}/a, or as +\\a, KlongPy adds
-        left to right too and the results are bit for bit the same.
+        Native +/ with a packed float vector can sum pairwise. Compiled code
+        adds left to right. Both round within n ulps of the sum of magnitudes.
+        Written as {x+y}/a or as +\\a, KlongPy also adds left to right.
         """
         text = ('s::{+/x}\n.entry("s";"float[256] -> float")\nd::{+/x*y}\n.entry("d";"float[256] float[256] -> float")\n'
                 'l::{{x+y}/x}\n.entry("l";"float[256] -> float")\nc::{+\\x}\n.entry("c";"float[256] -> float[256]")')
@@ -1343,7 +1359,7 @@ class TestSpecifiedDifferences(Differential):
                 hv, cv = h.call(name, *args)[1], b.call(name, *args)[1]
                 self.assertLessEqual(abs(hv - cv), 256 * 2.3e-16 * scale)
                 differ += hv != cv
-        self.assertGreater(differ, 0, "numpy no longer sums pairwise: compare bit for bit")
+        self.assertGreater(differ, 0, "expected at least one result to differ after reassociation")
 
     def test_a_negative_iteration_count(self):
         """KlongPy raises for n{f}:*x with n below zero; compiled code runs the loop zero times."""

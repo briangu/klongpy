@@ -271,12 +271,13 @@ impl<'a> Conv<'a> {
 
     /// A data value in the tree.
     fn value(&self, v: &Value) -> Kind {
+        if let Some(n) = v.saturating_i128() {
+            return Kind::Int(n);
+        }
         match v {
-            Value::Int(i) => Kind::Int(*i as i128),
             Value::Flt(f) => Kind::Flt(*f as f64),
             Value::Char(_) => Kind::Char,
             Value::Str(s) => Kind::Str(s.as_str().to_string()),
-            Value::Big(b) => Kind::Int(big_i128(b)),
             Value::Sym(s) => Kind::QSym(self.name(*s)),
             Value::Ints(_) | Value::Flts(_) | Value::List(_) => Kind::Arr(self.literal(v)),
             Value::Prim(s) => Kind::Op(self.name(*s)),
@@ -285,10 +286,11 @@ impl<'a> Conv<'a> {
     }
 
     fn scalar(&self, v: &Value) -> Scalar {
+        if let Some(n) = v.saturating_i128() {
+            return Scalar::Int(n);
+        }
         match v {
-            Value::Int(i) => Scalar::Int(*i as i128),
             Value::Flt(f) => Scalar::Flt(*f as f64),
-            Value::Big(b) => Scalar::Int(big_i128(b)),
             Value::Sym(s) => Scalar::Sym(self.name(*s)),
             Value::Char(_) => Scalar::Char,
             Value::Str(s) => Scalar::Str(s.as_str().to_string()),
@@ -337,11 +339,6 @@ impl<'a> Conv<'a> {
     pub fn literal(&self, v: &Value) -> Lit {
         self.arr(v).lit()
     }
-}
-
-fn big_i128(b: &impl ToString) -> i128 {
-    let t = b.to_string();
-    t.parse::<i128>().unwrap_or(if t.starts_with('-') { i128::MIN } else { i128::MAX })
 }
 
 enum El {

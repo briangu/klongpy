@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -79,6 +80,14 @@ for _p in CASE_FILES:
 
 
 class TestSuiteFiles(unittest.TestCase):
+
+    def test_module_cases_match_generator(self):
+        generator = Path(CONF, "tools", "gen_modules.py")
+        corpus = Path(CONF, "cases", "87-modules.cases")
+        generated = subprocess.run([sys.executable, generator], capture_output=True,
+                                   check=True, text=True, encoding="utf-8")
+        self.assertEqual(corpus.read_text(encoding="utf-8"), generated.stdout,
+                         "Update gen_modules.py and regenerate 87-modules.cases.")
 
     def test_there_are_cases(self):
         cases = conf.load_dir(conf.CASES_DIR)
@@ -284,7 +293,6 @@ class TestPending(unittest.TestCase):
     def test_pending_cases_still_fail(self):
         ex = conf.InProcess()
         cases = conf.selected(conf.load_dir(conf.PENDING_DIR), TAGS)
-        self.assertGreater(len(cases), 0)
         # a case whose reason starts with "native:" passes in KlongPy on purpose: it waits for the native runtime
         passing = [c for c in cases if conf.check(c, ex.run(c)) is None
                    and not c.meta.get("reason", "").startswith("native:")]

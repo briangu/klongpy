@@ -100,3 +100,7 @@
 @ strict1.missing-right-operand-of-define core strict1
 > f::
 ! syntax
+
+@ strict1.expr-array-missing-semicolon core strict1
+> [;1 2]
+! syntax

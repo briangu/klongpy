@@ -544,7 +544,7 @@ Integers are 64 bits wide. A sum, difference or product of two such integers tha
 1
 ```
 
-`^` of two integer scalars with a non-negative exponent is exact (`10^400` has all its digits) unless the result would need more than a million bits, which is an error. A negative or fractional exponent gives a float, and an error where the result does not fit a float. `!` is an error for an operand that does not fit 64 bits. Floats are doubles.
+`^` of two integer scalars with a non-negative exponent is exact (`10^400` has all its digits) unless the result would need more than a million bits, which is an error. A scalar power evaluated in real arithmetic returns a machine integer when the result is finite, whole and fits the integer width. A wider finite result stays real. A real overflow raises a range error. Integer bases 1 and −1 preserve exact parity even with a promoted exponent. For two integers, `:%` computes the quotient truncated toward zero and `!` computes the signed remainder, including with promoted integers. Floats are doubles.
 
 ```kgpy
 ?> 2^64
@@ -552,7 +552,9 @@ Integers are 64 bits wide. A sum, difference or product of two such integers tha
 ?> 10^100000000
 error: cannot apply ^ (Power) to integer and integer
 ?> 9223372036854775808!2
-error: cannot apply ! (Remainder) to integer and integer
+0
+?> ((2^64)+3):%1
+18446744073709551619
 ```
 
 ### Take of an atom
@@ -676,7 +678,7 @@ A projection made inside a function holds the values its arguments had at that p
 15
 ```
 
-Three cases are not projections. A function whose whole body is a projection, `g::{add(1;)}`, passes its call on, so `g(5)` is `add(1;5)`. A call through `.f` is never short: `.f(1)` in a function of two arguments runs it with `y` as the caller left it. A function with named parameters applied to too few values by `@` or an adverb is an arity error, as is a call from Python with too few arguments.
+A function whose whole body is a projection, `g::{add(1;)}`, passes its call on, so `g(5)` is `add(1;5)`. A short call through `.f` runs with the existing arguments for omitted positions. For example, `.f(1)` in a two-argument function uses the current `y`. Applying a named function with `@` can produce a projection, while an adverb or a Python call with too few arguments raises an arity error.
 
 ### Classic modules
 
@@ -693,7 +695,7 @@ None
 10
 ```
 
-Assigning the name outside the module makes a separate global variable. The module's functions keep using the module's own, so they cannot be broken by a program that happens to use the same name:
+A top-level assignment outside the module makes a separate global variable. Assignment inside a function updates the same binding that a read would use. Functions defined in the module keep using the module's own binding.
 
 ```kgpy
 ?> .module(:geo);unit::10;scale(n)::{n*unit};.module(0)

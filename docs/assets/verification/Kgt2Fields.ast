@@ -1,0 +1,4 @@
+(def (sym d) (m "*" (call (sym .bunpack) (num 8) (d "@" (sym header) (d "+" (num 4) (m "!" (num 8)))))))
+(def (sym seq) (m "*" (call (sym .bunpack) (num 8) (d "@" (sym header) (d "+" (num 12) (m "!" (num 8)))))))
+(def (sym n) (m "*" (call (sym .bunpack) (num 4) (d "@" (sym header) (d "+" (num 20) (m "!" (num 4)))))))
+(def (sym checksum) (m "*" (call (sym .bunpack) (num 4) (d "@" (sym header) (d "+" (num 24) (m "!" (num 4)))))))

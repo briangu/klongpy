@@ -39,6 +39,9 @@ use klong_core::Value;
 use crate::codec::{self, DecodeError};
 use crate::compress;
 
+#[cfg(kani)]
+mod response_proofs;
+
 /// Capability byte we send and the highest we negotiate.
 pub const DEFAULT_CAPABILITY: u8 = 3;
 /// A server reads at most this many bytes looking for the NUL of the greeting.

@@ -287,16 +287,18 @@ class TestApplyAndAdverbs(unittest.TestCase):
                 self.assertEqual(num(run(level, "f(a)::{a*2};f@21")), 42)
                 self.assertEqual(nums(run(level, "f(a;b)::{a,b};f@[;[1 2];[3 4]]")), [1, 2, 3, 4])
 
-    def test_at_with_the_wrong_number(self):
+    def test_at_with_too_many_arguments(self):
         for level in LEVELS:
             with self.subTest(level=level):
                 e = error(level, "f(a;b;c;d)::{a+b+c+d};f@[1 2 3 4 5]")
                 self.assertIsInstance(e, KlongArityError)
                 # @ receives the function value, which does not know its name
                 self.assertEqual(str(e), "the function takes 4 arguments, got 5")
-                e = error(level, "f(a;b;c;d)::{a+b+c+d};f@[1 2]")
-                self.assertIsInstance(e, KlongArityError)
-                self.assertEqual(str(e), "the function takes 4 arguments, got 2")
+
+    def test_at_with_too_few_arguments_makes_a_projection(self):
+        for level in LEVELS:
+            with self.subTest(level=level):
+                self.assertEqual(num(run(level, "f(a;b;c;d)::{a+b+c+d};((f@[1 2])@3)@4")), 10)
 
     def test_monad_and_dyad_under_adverbs(self):
         for level in LEVELS:

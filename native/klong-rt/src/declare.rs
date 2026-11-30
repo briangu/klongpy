@@ -720,7 +720,7 @@ fn entry_fn(declared: &Declared, ip: &mut Interp, a: &[Value]) -> Result<Value> 
     let arity = match &f {
         Value::Fn(func) => match &**func {
             Func::Lazy(l) => Some(l.arity as usize),
-            Func::Code { tree, node } => match tree.node(*node) {
+            Func::Code { tree, node, .. } => match tree.node(*node) {
                 klong_core::tree::Node::Fn { has_args: false, call: false, arity, .. } => Some(*arity as usize),
                 _ => None,
             },

@@ -729,7 +729,7 @@ error: :#: segment sizes must be positive, got 0
 [12 :undefined]
 ```
 
-**Several operators that crashed or looped now return a value or a Klong error.** `$[1 2 3]` recursed until Python stopped it. `|5` was a `TypeError`. `&/"abc"` and `+/"abc"` failed on a string; they now give `0ca` and a type error. `[2 2]:^[]` and `5:^[]` raised a `ZeroDivisionError`. A dictionary joined with something that is not a two-member list was silently ignored.
+**Several operators that crashed or looped now return a value or a Klong error.** `$[1 2 3]` recursed until Python stopped it. `|5` was a `TypeError`. `&/"abc"` and `+/"abc"` now report a Klong type error for operands their dyads cannot combine. `[2 2]:^[]` and `5:^[]` raised a `ZeroDivisionError`. A dictionary joined with something that is not a two-member list was silently ignored.
 
 ```kgpy
 ?> $[1 2 3]
@@ -737,7 +737,7 @@ error: :#: segment sizes must be positive, got 0
 ?> |5
 5
 ?> &/"abc"
-0ca
+error: cannot apply &/ (Min/And-Over) to string
 ?> +/"abc"
 error: cannot apply +/ (Plus-Over) to string
 ?> [2 2]:^[]
@@ -761,7 +761,7 @@ error: ,: a dictionary can only be joined with a tuple (a list of two members) o
 
 **`^` with a list operand follows one rule.** Integers wrap in 64 bits for a non-negative integer exponent, and a negative exponent or any float gives floats. Two integer scalars stay exact, so `2^64` is exact and `[2 3]^64` wraps. The rule is the same for `list^scalar`, `scalar^list` and `list^list`; see [Numbers](differences.md#numbers).
 
-**Integers beyond 64 bits are exact.** An operand outside the 64-bit range made `+ - * < > | &` fail with a Python `OverflowError`, although the language already made such integers (`2^64`, a long literal). The operation is now done on exact integers, in a list as well as on a scalar, and a result that fits in 64 bits again is an ordinary integer. Operands that are both inside 64 bits keep their wrap-around, as before: `9223372036854775807+1` is `-9223372036854775808`. `^` of two integer scalars with a non-negative exponent is exact as well (`10^400`; a result beyond about a million bits is a range error), and `!` is an error for such an operand.
+**Integers beyond 64 bits are exact.** An operand outside the 64-bit range made `+ - * < > | &` fail with a Python `OverflowError`, although the language already made such integers (`2^64`, a long literal). The operation is now done on exact integers, in a list as well as on a scalar, and a result that fits in 64 bits again is an ordinary integer. Operands that are both inside 64 bits keep their wrap-around, as before: `9223372036854775807+1` is `-9223372036854775808`. `^` of two integer scalars with a non-negative exponent is exact as well (`10^400`; a result beyond about a million bits is a range error), and this release initially rejected `!` on promoted integers. The current runtime computes their exact signed remainder.
 
 ```kgpy
 ?> 1+9223372036854775808

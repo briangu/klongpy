@@ -308,3 +308,8 @@
 
 @ syntax.missing-right-operand-of-define-has-no-value core
 > f::
+
+@ syntax.expr-array-comment-newline-before-rbrack core
+> [;1 :"c"
+> ]
+= [1]

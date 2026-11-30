@@ -1,10 +1,12 @@
 # Conformance suite
 
+The [correctness specification](correctness.md) describes the behavior these cases exercise, the assumptions behind runtime guarantees, and the properties checked in Lean.
+
 The conformance suite is a set of test cases for the Klong language that does not depend on any implementation. This page is for someone who wants to run the suite, read its counts, or add a case. `conformance/README.md` is the specification of the case format, the tags and the runner protocol.
 
-Each case is a program and the text the REPL prints for its value, or the kind of error it must raise. KlongPy runs the cases in process. The [native runtime](native/index.md) runs the same files through a small command-line protocol, with no Python. KlongPy is the reference: when it fails a case, either KlongPy has a bug (the case goes to the pending list, below) or the case is wrong.
+Each case is a program and the text the REPL prints for its value, or the kind of error it must raise. KlongPy runs the cases in process. The [native runtime](native/index.md) runs the same files through a small command-line protocol, with no Python. Each case states an expected outcome. Resolve disagreements against the language contract, an independent calculation or the corresponding formal model. Record a confirmed runtime defect in the case and its regression test. [Correctness specification](correctness.md)
 
-The suite has 2227 cases in 25 files under `conformance/cases/`, 5 pending cases under `conformance/pending/` (that KlongPy fails), and 170 golden parse trees under `tests/golden/`.
+The suite has 2295 cases in 25 files under `conformance/cases/`, no pending cases under `conformance/pending/`, and 170 golden parse trees under `tests/golden/`.
 
 ## A case
 
@@ -39,14 +41,14 @@ error: range
 <!-- check-docs: link conformance -->
 ```console
 $ python conformance/run.py
-2206 passed, 0 failed, 21 skipped by tags (KlongPy (in process))
+2274 passed, 0 failed, 21 skipped by tags (KlongPy (in process))
 ```
 
 The in-process run takes about a second. To run KlongPy through the same executable protocol that a native implementation uses, give the reference shim as the command (about 17 seconds with 8 jobs):
 
 ```text
 $ python conformance/run.py --cmd "python -W ignore conformance/shim/kgpy_shim.py" --jobs 8
-2206 passed, 0 failed, 21 skipped by tags (python -W ignore conformance/shim/kgpy_shim.py)
+2274 passed, 0 failed, 21 skipped by tags (python -W ignore conformance/shim/kgpy_shim.py)
 ```
 
 `--tags a,b` is the list of tags the implementation declares; other cases are skipped and counted. `--list` shows what would run. A file or directory argument limits the run. A failure prints the file, the line and the case name with the expected and the actual text.
@@ -56,7 +58,7 @@ $ python conformance/run.py --cmd "python -W ignore conformance/shim/kgpy_shim.p
 $ python conformance/run.py conformance/cases/90-errors.cases
 63 passed, 0 failed, 0 skipped by tags (KlongPy (in process))
 $ python conformance/run.py --list --tags core | awk 'END { print NR }'
-808
+824
 ```
 
 `python -m pytest tests/test_conformance.py --backend torch --device cpu` runs the in-process cases on the torch backend. The numpy backend declares every tag except `torch-only`, `timers`, `ipc` and `desktop`. The torch backend declares `torch-only` instead of `numpy-only`, because float32 text and `:undefined` inside a list differ there by design.
@@ -70,10 +72,10 @@ $ cd native && cargo build --release
 $ cd ..
 $ python conformance/run.py --cmd "native/target/release/kg --conformance" \
       --jobs 8
-2227 passed, 0 failed, 0 skipped by tags (native/target/release/kg --conformance)
+2295 passed, 0 failed, 0 skipped by tags (native/target/release/kg --conformance)
 ```
 
-The desktop run passed all 2227 cases in 4.0 seconds with eight jobs on an Apple M2 Ultra on 2026-11-27. With `--tags core` alone, 808 cases run. The desktop binary declares `bigint` (it is built with the feature `bigint`, on by default for `klong-cli`), `clock` and `kg-only`; it does not declare `torch-only`, `kgpy-only`, `timers`, `ipc` or `desktop`. Without `bigint` the run is smaller by the cases of big integers: a board build leaves them out.
+The current `--tags core` selection contains 824 cases. The default desktop build includes `bigint` and runs the clock and standalone-command cases. On a desktop build with 64-bit integers and reals, disabling `bigint` leaves 2132 applicable cases. The [exact-width program](https://github.com/briangu/klongpy/blob/main/tests/v2/programs/exact_width.kg) independently checks each CLI build by doubling its largest machine integer. It requires the configured promotion or range error and checks the `bigint` feature reported by that executable.
 
 `native/scripts/conformance.py` prints the same run as a table of counts per file. The golden parse trees run the same way:
 
@@ -91,25 +93,28 @@ A board is driven through its serial console, not through the `kg` binary. `nati
 ```text
 $ python native/scripts/console_conformance.py
 ...
-total                         1720  1720   in 3.3 s through console of native/target/release/klong-sim, 8 jobs
+total                         1766  1766   ...
 ```
 
-`--narrow` runs the tags of a 32-bit build (1527 cases passed on 2026-11-19). With `--port /dev/ttyUSB0` the same script drives a real board over a serial port, one case at a time. It is the only conformance run on a board; the other hardware results are on the [native status table](native/index.md#status-what-has-and-has-not-been-proven).
+`--narrow` runs the tags of a 32-bit build (1561 cases passed on 2026-11-29). With `--port /dev/ttyUSB0` the same script drives a real board over a serial port, one case at a time. It is the only conformance run on a board; the other hardware results are on the [native status table](native/index.md#status-what-has-and-has-not-been-proven).
 
 ## Counts
 
 | Implementation and run | Cases run | Passed | Date |
 |---|---|---|---|
-| KlongPy, in process | 2206 (21 `kg-only` skipped) | 2206 | 2026-11-27 |
-| KlongPy through the executable shim | 2206 (21 `kg-only` skipped) | 2206 | 2026-11-27 |
-| Native runtime, desktop, default build | 2227 | 2227 | 2026-11-27 |
-| Native runtime, simulated boards through the console | 1720 | 1720 | 2026-11-27 |
-| Native runtime, desktop, without `bigint`, and the 32-bit build (`--narrow`) | not run since the suite grew | | 2026-11-18 (1570 and 1408 of an earlier, smaller suite) |
+| KlongPy, in process | 2274 (21 `kg-only` skipped) | 2274 | 2026-11-29 |
+| KlongPy through the executable shim | 2274 (21 `kg-only` skipped) | 2274 | 2026-11-29 |
+| KlongPy, Torch CPU | 2218 (77 skipped by tags) | 2218 | 2026-11-29 |
+| Native runtime, desktop, default build | 2295 | 2295 | 2026-11-29 |
+| Native runtime, default simulator through the console | 1766 | 1766 | 2026-11-29 |
+| Native runtime, int32/float32 simulator through the console | 1561 | 1561 | 2026-11-29 |
+| Native runtime, desktop, int64/float64 without `bigint` | 2132 | 2132 | 2026-11-29 |
+| Native runtime, desktop, int32/float32 without `bigint` (`--narrow`) | 1561 | 1561 | 2026-11-29 |
 | Native runtime on an ESP32-P4 over the serial port | 1266 | 1266 | 2026-11-16 |
 
 ### Why the counts differ
 
-The hosted run skips the 21 `kg-only` cases and runs 2206 of 2227. The board and simulator omit cases for features they do not declare, such as `bigint`. A 32-bit build also omits tests requiring the desktop numeric widths. The physical ESP32-P4 result records the 1266-case suite of 2026-11-16. The desktop and simulator counts above use the expanded suite.
+The current hosted run skips the 21 `kg-only` cases and runs 2274 of 2295. The board and simulator omit cases for features they do not declare, such as `bigint`. A 32-bit build also omits tests requiring the desktop numeric widths. The physical ESP32-P4 result records the 1266-case suite of 2026-11-16. The desktop and simulator counts above use the expanded suite.
 
 ## The pending list
 
@@ -118,10 +123,10 @@ The hosted run skips the 21 `kg-only` cases and runs 2206 of 2227. The board and
 <!-- check-docs: continue -->
 ```console
 $ python conformance/run.py --pending
-5 of 5 pending cases still fail as expected
+0 of 0 pending cases still fail as expected
 ```
 
-The five pending cases are KlongPy's known bugs. They are listed once, with examples, in [Differences from Klong](differences.md#known-bugs).
+The five language and two rounding discrepancies now run in the ordinary suite. [Reconciled cases](correctness-coverage.md#reconciled-language-and-library-cases)
 
 `tests/test_conformance.py` checks that each pending case still fails and prints a warning when one starts to pass. When that happens, move the case to `cases/`. Setting `CONFORMANCE_STRICT_PENDING=1` turns the warning into a failure. A runtime that is not KlongPy does not run the pending list.
 

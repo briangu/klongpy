@@ -1,0 +1,2 @@
+step(total;row)::{.exactadd(total;.exactmul(row@0;row@1))}
+foldNotional(rows)::{0 step/rows}

@@ -2,6 +2,7 @@
    The SQLite session row serializes writers and records the end-of-day handoff."
 
 require(ok;message)::{:[ok;1;.err("system";message)]}
+sameCoordinate(a;b)::{0=.exactsub(a;b)}
 pathFor(dir;day)::{dir,"/day-",($day),".wal"}
 :" One IPC message holds at most 256 MiB, including its envelope."
 maxRows::8388604
@@ -40,7 +41,7 @@ rewindLog(s)::{[f];
     s.phase::"replay";
     [;s.day;s.first;s.closing>-1]}
 readBatch(s;cursor)::{[f offset r];
-    require((s.phase~"replay")&cursor~s.next;"unexpected replay cursor");s.phase::"closed";
+    require((s.phase~"replay")&sameCoordinate(cursor;s.next);"unexpected replay cursor");s.phase::"closed";
     f::s.file;offset::f(:pos);r::frame(f;s.day;cursor);
     :["batch"~r@0;{s.next::r@1;s.phase::"replay";r@2}():|
       "corrupt"~r@0;.err("system";r@1);
@@ -77,7 +78,7 @@ putBatch(s;args)::{[first n cols end];
     first::args@2;
     cols::3_args;
     n::#(args@3);
-    require((s.phase~"ready")&(s.closing<0)&(s.day~args@1)&s.next~first;
+    require((s.phase~"ready")&(s.closing<0)&sameCoordinate(s.day;args@1)&sameCoordinate(s.next;first);
             "journal is closing, awaiting replay or at a different sequence");
     :[(n<1)|(n>maxRows)|~[;4;n]~^cols;-1;{
         end::first+n;
@@ -86,11 +87,11 @@ putBatch(s;args)::{[first n cols end];
 
 :" Record the close intent before exporting. Advance the day only after the HDB receipt."
 rollLog(s;op;day;end)::{[db f newDay];
-    require((s.phase~"ready")&(day~s.day)&(end~s.next)&end>s.first;"unexpected rollover watermark");
+    require((s.phase~"ready")&sameCoordinate(day;s.day)&sameCoordinate(end;s.next)&end>s.first;"unexpected rollover watermark");
+    newDay::.exactadd(day;1);.bpack(8;,newDay);
     s.phase::"closed";db::s.db;
     :[op~:beginClose;{db("UPDATE session SET closing_end=",$end);s.closing::end}();
-      {require(end~s.closing;"no matching close intent");newDay::day+1;.bpack(8;,newDay);
-       require(newDay>day;"trading day overflow");
+      {require(sameCoordinate(end;s.closing);"no matching close intent");
        f::.bfile(pathFor(s.dir;newDay);:create);
        require(0=f(:size);"next day already contains trades");
        db("UPDATE session SET closing_end=NULL,day=",($newDay),",first_seq=",$end);
@@ -125,6 +126,7 @@ newLog(config;profile)::{[s db row f day first closing dir initial];
     db("CREATE TABLE IF NOT EXISTS session(id INTEGER PRIMARY KEY CHECK(id=1),day INTEGER NOT NULL,first_seq INTEGER NOT NULL,closing_end INTEGER)");
     row::db("SELECT day,first_seq,coalesce(closing_end,-1),closing_end IS NULL FROM session WHERE id=1");
     :[#row;{row::*row;day::row@0;first::row@1;closing::row@2;
+             .bpack(8;[;day;first;closing]);
              require((day>-1)&(first>-1)&((1=row@3)|closing>first);"invalid session checkpoint");
              f::.bfile(pathFor(dir;day);:update)}();
       {{checkOld(x;day;initial)}'.files(dir);f::.bfile(pathFor(dir;day);:create);

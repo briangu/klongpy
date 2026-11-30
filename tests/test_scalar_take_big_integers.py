@@ -144,10 +144,9 @@ class TestBigIntegers(unittest.TestCase):
         with self.assertRaises(KlongRangeError):
             self.k("10^100000000")
 
-    def test_unsupported_operator_is_a_range_error(self):
-        # ! (remainder) has no object-dtype loop: still an error, in the library classes
-        with self.assertRaises(KlongRangeError):
-            self.k("9223372036854775808!7")
+    def test_remainder_preserves_promoted_dividend_sign(self):
+        self.assertEqual(self.k("9223372036854775808!7"), 1)
+        self.assertEqual(self.k("-9223372036854775809!7"), -2)
 
 
 class TestEachOnSymbol(unittest.TestCase):

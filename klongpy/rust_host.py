@@ -70,7 +70,9 @@ class HostTable:
     """The callable table of one interpreter's backend (see the module text)."""
 
     def __init__(self, engine, backend):
-        self._kfn = native().KFn
+        ext = native()
+        self._kfn = ext.KFn
+        self._native_error = ext.NativeError
         self.engine = engine
         self.backend = backend
         # the primitives on a backend's own arrays and on opaque host objects (the handle of a remote dictionary)
@@ -119,7 +121,7 @@ class HostTable:
 
     def _operator_error(self, e, g, arity, operands):
         """The Klong error an exception of a backend operation becomes: what the Python engine's _op_error makes."""
-        if isinstance(e, KlongError) or is_passthrough(e):
+        if isinstance(e, (KlongError, self._native_error)) or is_passthrough(e):
             return e
         return operator_error(e, g, operator_name(g, arity), [self._fn(v) for v in operands])
 
@@ -174,7 +176,7 @@ class HostTable:
             x, y = self._lift(self._fn(x), self._fn(y))
             return host_ops.get_adverb_fn(self.engine, g, 2)(f, x, y)
         except Exception as e:
-            if isinstance(e, KlongError) or is_passthrough(e):
+            if isinstance(e, (KlongError, self._native_error)) or is_passthrough(e):
                 raise
             name = "-".join(n for n in ((operator_name(op, 2) if op is not None else None), adverb_name(g, 1 if y is None else 2)) if n)
             err = operator_error(e, (op or "f") + g, name, [v for v in (x, y) if v is not None])

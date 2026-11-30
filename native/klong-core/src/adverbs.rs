@@ -1,5 +1,9 @@
 //! Adverbs (KlongPy `klongpy/adverbs.py`). An adverb receives the chain and the level of the
 //! function it modifies; it calls that function with `Interp::chain_call`.
+mod callback;
+pub(crate) mod dispatch;
+mod seeded;
+
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 
@@ -8,7 +12,7 @@ use crate::interp::{Chain, Interp};
 use crate::reduce::float_sum;
 use crate::sym::SymId;
 use crate::tree::Node;
-use crate::value::{matches, try_push, try_vec, Flt, Int, Value};
+use crate::value::{matches_for_convergence, try_push, try_vec, Flt, Int, Value};
 
 fn is_close(a: Flt, b: Flt) -> bool {
     if a == b || (a.is_nan() && b.is_nan()) {
@@ -32,9 +36,16 @@ fn converged(p: &Value, q: &Value) -> bool {
             break;
         }
     }
+    if let (Value::Int(i), Value::Int(j)) = (p, q) {
+        return i == j;
+    }
+    #[cfg(feature = "bigint")]
+    if p.is_big() || q.is_big() {
+        return crate::big::cmp_num(p, q) == Some(core::cmp::Ordering::Equal);
+    }
     match (p.as_flt(), q.as_flt()) {
         (Some(a), Some(b)) => is_close(a, b),
-        _ => core::mem::discriminant(p) == core::mem::discriminant(q) && matches(p, q) || (p.is_list() && q.is_list() && matches(p, q)),
+        _ => (core::mem::discriminant(p) == core::mem::discriminant(q) || (p.is_list() && q.is_list())) && matches_for_convergence(p, q),
     }
 }
 
@@ -126,11 +137,6 @@ impl Interp {
         self.chain_call(ch, level - 1, x, None)
     }
 
-    fn f2(&mut self, ch: &Chain, level: usize, x: Value, y: Value) -> Result<Value> {
-        self.tick()?;
-        self.chain_call(ch, level - 1, x, Some(y))
-    }
-
     /// The operator glyph of the verb, when this adverb modifies the verb directly.
     fn verb_op<'a>(&'a self, ch: &Chain, level: usize) -> Option<&'a str> {
         if level != 1 {
@@ -140,23 +146,6 @@ impl Interp {
             Node::OpVal { op, .. } => Some(self.syms.name(*op)),
             _ => None,
         }
-    }
-
-    /// HOST: a host object handed to an adverb the embedder does not take becomes a native value (a copy; the embedder refuses when
-    /// the copy would be wrong).
-    #[cfg(feature = "host")]
-    fn unhost(v: Value, what: &str) -> Result<Value> {
-        if let Value::Ext(e) = &v {
-            if let Some(r) = e.0.host_native(what) {
-                return r;
-            }
-        }
-        Ok(v)
-    }
-    #[cfg(not(feature = "host"))]
-    #[inline(always)]
-    fn unhost(v: Value, _what: &str) -> Result<Value> {
-        Ok(v)
     }
 
     /// HOST: the adverb at `level` of the chain, applied to an operand that is a host object, is the embedder's to do: it is given the
@@ -212,7 +201,7 @@ impl Interp {
             "/" => self.over(ch, level, a),
             "\\" => self.scan(ch, level, a),
             ":~" => {
-                let mut x = self.f1(ch, level, a)?;
+                let mut x = a;
                 let mut xx = self.f1(ch, level, x.clone())?;
                 while !converged(&x, &xx) {
                     x = xx;
@@ -239,16 +228,7 @@ impl Interp {
     }
 
     pub(crate) fn adverb2(&mut self, ch: &Chain, level: usize, glyph: SymId, a: Value, b: Value) -> Result<Value> {
-        #[cfg(feature = "host")]
-        if matches!(a, Value::Ext(_)) || matches!(b, Value::Ext(_)) {
-            let g = alloc::string::String::from(self.syms.name(glyph));
-            if let Some(r) = self.host_adverb(ch, level, &g, &a, Some(&b)) {
-                return r;
-            }
-        }
-        let g = self.syms.name(glyph);
-        let (a, b) = (Self::unhost(a, g)?, Self::unhost(b, g)?);
-        match g {
+        dispatch::dispatch_dyadic_adverb!(self, ch, level, glyph, a, b, g => {
             "'" => {
                 if a.is_empty() || b.is_empty() {
                     return Ok(if a.is_list() || b.is_list() { Value::empty() } else { Value::empty_str() });
@@ -270,19 +250,6 @@ impl Interp {
                     out.push(self.f2(ch, level, a.item(i), b.item(i))?);
                 }
                 join_text(out)
-            }
-            "/" => {
-                if b.is_empty() {
-                    return Ok(a);
-                }
-                if b.is_atom() {
-                    return self.f2(ch, level, a, b);
-                }
-                let mut acc = a;
-                for i in 0..b.len().unwrap_or(0) {
-                    acc = self.f2(ch, level, acc, b.item(i))?;
-                }
-                Ok(acc)
             }
             "\\" => {
                 if b.is_empty() {
@@ -365,7 +332,7 @@ impl Interp {
             ":'" => self.each_pair(ch, level, a),
             "@'" => self.each_index(ch, level, a),
             _ => Err(Error::typ(crate::msg!("unknown adverb {}", g))),
-        }
+        })
     }
 
     #[cfg(feature = "speed")]
@@ -485,8 +452,6 @@ impl Interp {
                 (Value::Flts(x), Some("|")) if x.rank() == 1 => return Ok(Value::Flt(crate::fast::flt_extreme(&x.data, true))),
                 #[cfg(feature = "speed")]
                 (Value::Flts(x), Some("*")) if x.rank() == 1 => return Ok(Value::Flt(x.data[1..].iter().fold(x.data[0], |s, v| s * *v))),
-                (Value::Str(s), Some("&")) => return Ok(Value::Char(s.as_str().chars().min().unwrap_or('\0'))),
-                (Value::Str(s), Some("|")) => return Ok(Value::Char(s.as_str().chars().max().unwrap_or('\0'))),
                 // ,/ over strings: one pass (the fold copies what it has joined at every step)
                 (Value::List(l), Some(",")) if l.iter().all(|v| matches!(v, Value::Str(_))) => {
                     let total = l.iter().map(|v| if let Value::Str(t) = v { t.as_str().len() } else { 0 }).sum();

@@ -440,6 +440,27 @@ pub(crate) fn unique(a: &Value) -> Result<Option<Value>> {
     }
 }
 
+#[inline]
+fn account_dense_run(count: &mut usize, order: &mut Vec<usize>, slot: usize, len: usize) -> bool {
+    let first = *count == 0;
+    if first {
+        order.push(slot);
+    }
+    *count += len;
+    first
+}
+
+#[inline]
+fn write_dense_position(indices: &mut [Int], next: &mut usize, position: usize) {
+    indices[*next] = position as Int;
+    *next += 1;
+}
+
+#[inline]
+fn dense_integer_slot(key: Int, min: Int) -> usize {
+    key.abs_diff(min) as usize
+}
+
 /// Build groups in first-seen order from validated slots in 0..span.
 fn dense_groups<T>(keys: &[T], span: usize, slot_of: impl Fn(&T) -> usize) -> Result<Value> {
     let n = keys.len();
@@ -449,12 +470,7 @@ fn dense_groups<T>(keys: &[T], span: usize, slot_of: impl Fn(&T) -> usize) -> Re
     let mut clustered = true;
     for run in keys.chunk_by(|a, b| slot_of(a) == slot_of(b)) {
         let slot = slot_of(&run[0]);
-        if counts[slot] == 0 {
-            order.push(slot);
-        } else {
-            clustered = false;
-        }
-        counts[slot] += run.len();
+        clustered &= account_dense_run(&mut counts[slot], &mut order, slot, run.len());
     }
 
     let width = counts[order[0]];
@@ -471,8 +487,7 @@ fn dense_groups<T>(keys: &[T], span: usize, slot_of: impl Fn(&T) -> usize) -> Re
             }
             for (i, key) in keys.iter().enumerate() {
                 let next = &mut counts[slot_of(key)];
-                indices[*next] = i as Int;
-                *next += 1;
+                write_dense_position(&mut indices, next, i);
             }
         }
         let shape = [order.len() as u32, width as u32];
@@ -548,7 +563,7 @@ pub(crate) fn group(a: &Value) -> Result<Option<Value>> {
     }
     if n < u32::MAX as usize {
         if let Some((min, span)) = dense_int_range(&x.data) {
-            return dense_groups(&x.data, span, |key| key.abs_diff(min) as usize).map(Some);
+            return dense_groups(&x.data, span, |&key| dense_integer_slot(key, min)).map(Some);
         }
     }
     let Some(p) = runs_of(x.data.iter().copied(), n)? else { return Ok(None) };
@@ -643,4 +658,148 @@ pub(crate) fn take_cycle(k: Int, b: &Value) -> Result<Option<Value>> {
         Value::Flts(x) if x.rank() == 1 => rep(&x.data, k)?.map(Value::flts),
         _ => None,
     })
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+    use crate::sym::SymId;
+
+    fn assert_groups(input: Value, keys: &[usize]) {
+        let groups = group(&input).expect("grouping small input").expect("optimized grouping");
+        let mut seen = Vec::new();
+        for &key in keys {
+            if !seen.contains(&key) {
+                seen.push(key);
+            }
+        }
+        assert_eq!(groups.len(), Some(seen.len()));
+        for (i, key) in seen.into_iter().enumerate() {
+            let row = groups.item(i);
+            let expected = keys.iter().enumerate().filter_map(|(j, &k)| (k == key).then_some(j as Int));
+            let mut count = 0;
+            for j in expected {
+                assert_eq!(row.item(count).as_int(), Some(j));
+                count += 1;
+            }
+            assert_eq!(row.len(), Some(count));
+        }
+    }
+
+    #[test]
+    fn group_all_short_three_key_histories() {
+        for len in 1..=6 {
+            for mut code in 0..3usize.pow(len) {
+                let mut keys = Vec::new();
+                for _ in 0..len {
+                    // Each expanded stream qualifies for the packed and label paths.
+                    keys.extend(core::iter::repeat_n(code % 3, 32));
+                    code /= 3;
+                }
+                for spacing in [1, 1024] {
+                    let ints = keys.iter().map(|&k| (k * spacing) as Int).collect();
+                    let symbols = keys.iter().map(|&k| Value::Sym(SymId((k * spacing + 4) as u32))).collect();
+                    assert_groups(Value::ints(ints), &keys);
+                    assert_groups(Value::raw_list(symbols).expect("symbol list"), &keys);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod gather_proofs {
+    use super::*;
+    use core::mem::ManuallyDrop;
+
+    #[kani::proof]
+    fn packed_float_gather_preserves_selected_bits() {
+        let prices = [(); 4].map(|_| Flt::from_bits(kani::any()));
+        let indices: [Int; 3] = kani::any();
+        let source = ManuallyDrop::new(Value::flts(prices.to_vec()));
+        let requested = ManuallyDrop::new(Value::ints(indices.to_vec()));
+        let result = ManuallyDrop::new(gather(&source, &requested));
+        if indices.iter().any(|i| !(-4..4).contains(i)) {
+            assert!(matches!(&*result, Ok(None)));
+        } else {
+            let Ok(Some(Value::Flts(selected))) = &*result else {
+                panic!("valid float gather must return a packed float vector")
+            };
+            assert_eq!(selected.rank(), 1);
+            assert_eq!(selected.data.len(), indices.len());
+            for (field, index) in indices.iter().enumerate() {
+                let original = index.rem_euclid(4) as usize;
+                assert_eq!(selected.data[field].to_bits(), prices[original].to_bits());
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod range_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn dense_integer_slot_exact_in_valid_span() {
+        let (min, key, max): (Int, Int, Int) = kani::any();
+        kani::assume(min <= key && key <= max);
+        let span = i128::from(max) - i128::from(min) + 1;
+        kani::assume(span <= usize::MAX as i128);
+        let slot = dense_integer_slot(key, min) as i128;
+        assert_eq!(slot, i128::from(key) - i128::from(min));
+        assert!(slot < span);
+    }
+
+    #[kani::proof]
+    fn dense_run_update_keeps_first_seen_order() {
+        let (before, len, slot, earlier): (usize, usize, usize, [usize; 2]) = kani::any();
+        kani::assume(len > 0 && len <= usize::MAX - before);
+        let mut count = before;
+        let mut order = Vec::with_capacity(3);
+        order.extend_from_slice(&earlier);
+        let first = account_dense_run(&mut count, &mut order, slot, len);
+        assert_eq!(count, before + len);
+        assert_eq!(first, before == 0);
+        assert_eq!(order.len(), earlier.len() + usize::from(first));
+        let i = usize::from(kani::any::<bool>());
+        assert_eq!(order[i], earlier[i]);
+        if first {
+            assert_eq!(order[earlier.len()], slot);
+        }
+        core::mem::forget(order);
+    }
+
+    #[kani::proof]
+    fn dense_row_update_writes_only_the_reserved_slot() {
+        let before: [Int; 3] = kani::any();
+        let (slot, position): (usize, Int) = kani::any();
+        kani::assume(slot < before.len() && position >= 0);
+        let mut indices = before;
+        let mut next = slot;
+        write_dense_position(&mut indices, &mut next, position as usize);
+        assert_eq!(next, slot + 1);
+        let i = usize::from(kani::any::<u8>() % 3);
+        assert_eq!(indices[i], if i == slot { position } else { before[i] });
+    }
+
+    #[kani::proof]
+    fn dense_integer_span_three_keys() {
+        let (a, b, c): (Int, Int, Int) = kani::any();
+        let mut keys = [a; 24];
+        keys[1] = b;
+        keys[23] = c;
+        let lo = i128::from(a).min(i128::from(b)).min(i128::from(c));
+        let hi = i128::from(a).max(i128::from(b)).max(i128::from(c));
+        let span = hi - lo + 1;
+        match dense_int_range(&keys) {
+            Some((min, slots)) => {
+                assert_eq!(lo, i128::from(min));
+                assert!(span <= 3 && slots as i128 == span);
+                for key in [a, b, c] {
+                    assert!((key.abs_diff(min) as usize) < slots);
+                }
+            }
+            None => assert!(span > 3),
+        }
+    }
 }

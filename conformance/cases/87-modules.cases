@@ -3505,3 +3505,19 @@
 > .df("/tmp/kgm87-extern-and-a-user-dictionary-of-the-same-name-do-not-interact-read.kg")
 > kgr
 = 5
+
+@ modules.function-updates-imported-classic-binding strings dicts sysio qualified modules
+# counter.kg: .module(:inner)
+# counter.kg: cnt::0
+# counter.kg: .module(0)
+# counter.kg: inc::{cnt::cnt+1}
+# counter.kg: get::{cnt}
+# counter.kg: export:::{;"inc";inc;"get";get}
+> kgw(p;t)::{[c];c::.oc(p);.tc(c);{.p(x)}'t;.tc(0);.cc(c)}
+> kgw("/tmp/kgm87-function-updates-imported-classic-binding-counter.kg";[".module(:inner)" "cnt::0" ".module(0)" "inc::{cnt::cnt+1}" "get::{cnt}" "export:::{;""inc"";inc;""get"";get}"])
+> .l("/tmp/kgm87-function-updates-imported-classic-binding-counter";:innerMod)
+> innerMod.inc()
+> kgr::innerMod.get()
+> .df("/tmp/kgm87-function-updates-imported-classic-binding-counter.kg")
+> kgr
+= 1

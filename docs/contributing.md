@@ -294,7 +294,7 @@ $ git branch -D mike-scratch
 
 ## What CI runs
 
-Two workflows in `.github/workflows/`.
+The test, correctness and publishing workflows live under `.github/workflows/`.
 
 `unittests.yml` runs on a push to `main`, on every pull request and by hand:
 
@@ -309,7 +309,7 @@ Because `tests/test_docs_examples.py` is part of `tests/`, these jobs also run t
 
 `gh-pages.yml` publishes the docs, as described above, on a push to `main` and by hand.
 
-CI does not build the Rust workspace, does not run `cargo test`, does not run `conformance/run.py` against the native binary or the console, and does not build the firmware. The native test files in `tests/` skip there because the binary is not built. CI does not run the PeachQ tests or any test on macOS or MPS.
+`correctness.yml` builds the checkout's release CLI, runs native conformance and exact-arithmetic comparisons, checks the 32- and 64-bit arithmetic profiles, and exercises journal recovery. Separate jobs audit Lean theorems and run the Kani checks for exact arithmetic, seeded traversal, indexing, bounded floating reduction and the binary journal codec. Board firmware, physical board tests and macOS/MPS qualification use their own release procedures. [Correctness coverage](correctness-coverage.md#proof-coverage)
 
 ## See also
 

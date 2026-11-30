@@ -1814,6 +1814,14 @@ corresponding column position as specified when the table was created.
 If the table is indexed, then the appropriate columns will be used as keys when
 inserting values.  If the table is unindexed, then the values are appended.
 
+An empty batch [] leaves a writable table unchanged. A mixture of scalars
+and lists at the top level is a single row, as in .insert(t;[[1 2] "value"]).
+When every top-level item is a list, a width-matching input can also be a
+single row if every cell in the first stored row is a list. A correctly
+shaped batch with list-valued cells is read as a batch. Wrap an all-list
+row in a one-row batch to specify it explicitly, as in
+.insert(t;,[[1 2] [3 4]]).
+
 Examples:
 
     t::.table(d)
@@ -1830,7 +1838,10 @@ Examples:
 
 ```text
 Creates an index on the table "x" as specified by the columns in array "y".
-An index may be one or more columns.
+An index may be one or more columns. If two existing rows have the same
+values across all index columns, the index creation fails. Indexed cells
+must be valid dictionary keys. Replacing a key column must preserve
+the uniqueness of the index.
 
 t::.table(d)
 .index(t;["a"])

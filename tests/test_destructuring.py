@@ -368,6 +368,7 @@ class TestRepositoryGate(unittest.TestCase):
         written on purpose (listed here) or a silent change of meaning.
         """
         allowed = {
+            "klongpy/lib/math.kg",  # cdiv unpacks each real/imaginary pair.
             "examples/stocks/options/black-scholes.kg",
             # the examples written with destructuring
             "examples/autograd/black_scholes_live.kg",

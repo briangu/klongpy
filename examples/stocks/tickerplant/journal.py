@@ -2,6 +2,7 @@
 import argparse
 from contextlib import closing
 import hmac
+import operator
 import os
 from pathlib import Path
 import socket
@@ -25,7 +26,17 @@ class TornTail(ValueError):
     """The writer stopped partway through the last record."""
 
 
+def coordinate(value):
+    n = operator.index(value)
+    if not 0 <= n <= (1 << 63) - 1:
+        raise ValueError("journal coordinate outside signed 64-bit range")
+    return n
+
+
 def read_record(stream, day, expected):
+    day = coordinate(day)
+    if expected is not None:
+        expected = coordinate(expected)
     header = stream.read(HEADER.size)
     if not header:
         return None
@@ -45,6 +56,7 @@ def read_record(stream, day, expected):
         raise ValueError("invalid journal header")
     if expected is not None and first != expected:
         raise ValueError(f"discontinuous journal at sequence {first}, expected {expected}")
+    coordinate(first + n)
     data = stream.read(n * 32)
     if len(data) != n * 32:
         if magic == LEGACY_MAGIC:
@@ -88,16 +100,17 @@ class Journal:
             if initial is None and any(p.name != "day-0.wal" or p.stat().st_size
                                        for p in directory.glob("day-*.wal")):
                 raise ValueError("existing WAL needs --initial-day and --first-sequence from the HDB")
-            day, first = initial or (0, 0)
-            if day < 0 or first < 0:
-                raise ValueError("day and first sequence must be nonnegative")
+            day, first = map(coordinate, initial or (0, 0))
             if any(int(p.stem[4:]) > day for p in directory.glob("day-*.wal")):
                 raise ValueError("journal contains a day beyond the supplied HDB checkpoint")
             self.ensure_day(day)
             state.execute("INSERT INTO session VALUES(1, ?, ?, NULL)", (day, first))
             row = (day, first, None)
+        self.day, self.first = map(coordinate, row[:2])
+        self.closing_end = None if row[2] is None else coordinate(row[2])
+        if self.closing_end is not None and self.closing_end <= self.first:
+            raise ValueError("invalid closing watermark")
         state.commit()
-        self.day, self.first, self.closing_end = row
         self.stream = None
         self.next = self.first
         self.ready = False
@@ -125,8 +138,15 @@ class Journal:
         return [self.day, self.first, int(self.closing_end is not None)]
 
     def read(self, cursor):
-        if self.stream is None or self.ready or cursor != self.next:
+        if self.stream is None or self.ready or coordinate(cursor) != self.next:
             raise ValueError("unexpected replay cursor")
+        try:
+            return self._read_batch()
+        except (ValueError, OSError):
+            self.close()
+            raise
+
+    def _read_batch(self):
         offset = self.stream.tell()
         try:
             record = read_record(self.stream, self.day, self.next)
@@ -150,6 +170,7 @@ class Journal:
         return [first, *cols]
 
     def append(self, day, first, columns):
+        day, first = coordinate(day), coordinate(first)
         if not self.ready or self.closing_end is not None or (day, first) != (self.day, self.next):
             raise ValueError("journal is closing, awaiting replay or at a different sequence")
         values = [np.asarray(col) for col in columns]
@@ -158,6 +179,7 @@ class Journal:
         n = len(values[0])
         if not 0 < n <= MAX_ROWS or any(len(col) != n for col in values):
             return -1
+        end = coordinate(first + n)
         blocks = [memoryview(np.ascontiguousarray(col, dtype="<i8")).cast("B") for col in values]
         checksum = 0
         for block in blocks:
@@ -174,12 +196,14 @@ class Journal:
             if count:
                 blocks[0] = blocks[0][count:]
         getattr(os, "fdatasync", os.fsync)(fd)
-        self.next += n
-        return self.next
+        self.next = end
+        return end
 
     def rollover(self, action, day, end):
+        day, end = coordinate(day), coordinate(end)
         if not self.ready or (day, end) != (self.day, self.next) or end <= self.first:
             raise ValueError("unexpected rollover watermark")
+        next_day = coordinate(day + 1)
         if action == "beginClose":
             self.state.execute("UPDATE session SET closing_end=?", (end,))
             self.state.commit()
@@ -187,12 +211,12 @@ class Journal:
         else:
             if self.closing_end != end:
                 raise ValueError("no matching close intent")
-            self.ensure_day(day + 1)
-            if self.path(day + 1).stat().st_size:
+            self.ensure_day(next_day)
+            if self.path(next_day).stat().st_size:
                 raise ValueError("next day already contains trades")
-            self.state.execute("UPDATE session SET day=?, first_seq=?, closing_end=NULL", (day + 1, end))
+            self.state.execute("UPDATE session SET day=?, first_seq=?, closing_end=NULL", (next_day, end))
             self.state.commit()
-            self.day, self.first, self.closing_end = day + 1, end, None
+            self.day, self.first, self.closing_end = next_day, end, None
             self.open()
             self.read(end)
         return end
@@ -203,15 +227,11 @@ class Journal:
         if action == "open" and args == [0]:
             return self.open()
         if action == "read" and len(args) == 1:
-            try:
-                return self.read(int(args[0]))
-            except ValueError:
-                self.close()
-                raise
+            return self.read(args[0])
         if action == "append" and len(args) == 6:
-            return self.append(int(args[0]), int(args[1]), args[2:])
+            return self.append(args[0], args[1], args[2:])
         if action in ("beginClose", "finishClose") and len(args) == 2:
-            return self.rollover(action, *map(int, args))
+            return self.rollover(action, *args)
         raise ValueError(f"unknown journal action {action!r} with {len(args)} arguments")
 
 

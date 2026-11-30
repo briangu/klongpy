@@ -1,0 +1,11 @@
+:" Arguments are the HDB source path and an existing trades schema."
+bootstrap::.db("history.duckdb")
+bootstrap(.a@1)
+bootstrap::0
+.l(.a@0)
+.mkdir("transfer")
+history("COPY (SELECT qty,px,sym,ts,seq FROM (VALUES (9007199254740994::BIGINT,11::BIGINT,7::SMALLINT,9007199254740995::BIGINT,5::UINTEGER),(9007199254740993::BIGINT,(-9223372036854775808)::BIGINT,-3::SMALLINT,9007199254740997::BIGINT,8::UINTEGER)) AS source(seq,ts,sym,px,qty)) TO 'transfer/day-12.parquet' (FORMAT PARQUET)")
+receipt::seal(12;9007199254740993;9007199254740995)
+.df("transfer/day-12.parquet")
+retry::seal(12;9007199254740993;9007199254740995)
+.p(.json([;receipt;retry;historyFrom(12;9007199254740993;8)]))

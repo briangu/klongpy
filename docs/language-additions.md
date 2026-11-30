@@ -172,7 +172,7 @@ With four inputs and classic Klong, pass a list and take it apart with a head [d
 
 The parameter names are local to the function. They shadow a global of the same name and leave it alone, and they need no locals list at strict level 1 or 2. The body may still start with a locals list, or with a head destructuring.
 
-A classic function (one written without named parameters) that is called from the body sees the parameters and locals, before the globals. A function with named parameters does not: it reads its own parameters and locals, then the globals, and never its caller's names. The tutorial shows it in [Dynamic scoping](tutorial.md#dynamic-scoping), and why to pass arguments instead.
+A function with named parameters starts a new lookup scope. It reads its own parameters and locals, then the globals. A classic function called from its body can see those parameters and locals. A classic callback passed to another named function can still read the local names of the function that created it while that invocation is active. See the tutorial on [dynamic scoping](tutorial.md#dynamic-scoping).
 
 <!-- check-docs: strict 2 -->
 ```kgpy
@@ -247,14 +247,14 @@ Leaving an argument empty, or leaving arguments off the end, makes a projection 
 error: g takes 4 arguments, got 1
 ```
 
-More arguments than parameters is an arity error at every strict level, since no classic program can depend on it. Fewer written arguments is a projection, and `f@list` with too few members is an arity error:
+More arguments than parameters raise an arity error at every strict level. A call with fewer arguments returns a projection, including when `f@list` supplies the arguments.
 
 <!-- check-docs: continue -->
 ```kgpy
 ?> g(1;2;3;4;5)
 error: g takes 4 arguments, got 5
-?> g@[1 2]
-error: the function takes 4 arguments, got 2
+?> (g@[1 2])@[3 4]
+14
 ```
 
 ### From Python

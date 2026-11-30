@@ -1,0 +1,197 @@
+name: Correctness
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.95.0"
+
+jobs:
+  lean:
+    name: Lean verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      LEAN_VERSION: "4.19.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - name: Install Lean
+        run: |
+          release="lean-${LEAN_VERSION}-linux"
+          curl --fail --show-error --silent --location --retry 3 \
+            "https://github.com/leanprover/lean4/releases/download/v${LEAN_VERSION}/${release}.tar.zst" \
+            --output "$RUNNER_TEMP/${release}.tar.zst"
+          tar --extract --zstd --file "$RUNNER_TEMP/${release}.tar.zst" --directory "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$release/bin" >> "$GITHUB_PATH"
+      - name: Check proofs and axiom dependencies
+        run: |
+          lean --version
+          bash .github/verification/check-lean.sh
+
+  exact-runtime:
+    name: Runtime correctness
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SETUPTOOLS_RUST_CARGO_PROFILE: release
+      KLONG_V2_RELEASE: "1"
+      KLONG_NATIVE: ${{ github.workspace }}/native/target/release/kg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            native
+            native/klong-py
+      - name: Build release kg
+        run: cargo build --locked --release --manifest-path native/Cargo.toml -p klong-cli
+      - name: Record the tested build
+        run: |
+          git rev-parse HEAD
+          rustc --version
+          sha256sum "$KLONG_NATIVE"
+          "$KLONG_NATIVE" --capabilities
+          "$KLONG_NATIVE" tests/v2/programs/exact_width.kg bigint
+      - name: Check argument isolation after an interrupted native call
+        run: >-
+          cargo test --locked --manifest-path native/Cargo.toml -p klong-core
+          --no-default-features --features wide-args --lib an_interrupted_wide_call
+      - name: Check deferred errors across std interpreter threads and callbacks
+        run: >-
+          cargo test --locked --manifest-path native/Cargo.toml -p klong-core
+          --no-default-features --features std --lib --test deferred_eval
+      - name: Check the evaluator metadata of the parsed notional program
+        run: cargo test --locked --manifest-path native/Cargo.toml -p klong-core --test exact_notional_ast
+      - name: Check literal and symbol operand routing in the notional evaluator
+        run: >-
+          cargo test --locked --manifest-path native/Cargo.toml -p klong-core
+          --no-default-features --features host,speed --lib exact_step_leaves_keep_literals_labels_and_row_allocation
+      - name: Check exact-call names and qualified symbol IDs in the production interner
+        run: >-
+          cargo test --locked --manifest-path native/Cargo.toml -p klong-core --lib
+          sym::tests
+      - name: Run native conformance
+        run: python conformance/run.py --cmd "\"$KLONG_NATIVE\" --conformance" --jobs 2
+      - name: Install the Python host and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Check Cargo lockfiles
+        run: git diff --exit-code -- native/Cargo.lock native/klong-py/Cargo.lock
+      - name: Run runtime audit regressions on both desktop hosts
+        run: python -m pytest -q tests/test_runtime_audit.py tests/test_reentrant_interpreters.py
+      - name: Compare exact arithmetic with the independent integer oracle
+        run: python -m pytest -q tests/v2/test_exact_contract.py
+      - name: Check native KGT2 decoding and sync failure recovery
+        run: >-
+          python -m pytest -q tests/v2/test_journal_frames.py
+          tests/v2/test_tickerplant.py::test_publish_sync_failure_recovery
+      - name: Check the locked portable CRC-32 tables and slicing
+        run: python .github/verification/check-crc32fast.py
+      - name: Check bigint carry chains, ordering and signed addition
+        run: python .github/verification/check-bigint-add.py
+      - name: Check portable bigint borrow chains
+        run: python .github/verification/check-bigint-sub.py
+      - name: Run the exact arithmetic Klong program on both hosts
+        run: python -m pytest -q tests/v2/test_aoc.py::test_aoc_primitives -k aoc_exact
+      - name: Check overflow at 64 bits without bigint
+        run: >-
+          cargo test --locked --release --manifest-path native/Cargo.toml
+          -p klong-rt --no-default-features --lib
+      - name: Check overflow at 32 bits without bigint
+        run: >-
+          cargo test --locked --release --manifest-path native/Cargo.toml
+          -p klong-rt --no-default-features --features int32 --lib
+      - name: Run the parsed notional step at signed boundaries
+        run: |
+          for features in "" float32 int32 int32,float32; do
+            cargo test --locked --release --manifest-path native/Cargo.toml -p klong-rt --no-default-features --features "$features" --test exact_notional_eval
+          done
+      - name: Check bigint promotion, normalization and types at 64 bits
+        run: >-
+          cargo test --locked --release --manifest-path native/Cargo.toml
+          -p klong-rt --no-default-features --features bigint --lib
+      - name: Check bigint promotion, normalization and types at 32 bits
+        run: >-
+          cargo test --locked --release --manifest-path native/Cargo.toml
+          -p klong-rt --no-default-features --features bigint,int32 --lib
+      - name: Check dense and sparse grouping for short key histories
+        run: |
+          for features in speed speed,int32; do
+            cargo test --locked --release --manifest-path native/Cargo.toml -p klong-core --no-default-features --features "$features" --lib group_all_short_three_key_histories
+          done
+      - name: Replay mixed-width verifier counterexamples
+        run: |
+          cargo test --locked --manifest-path native/Cargo.toml -p klong-core --no-default-features --features int32,bigint --lib big::tests::normalize_mixed_width_counterexamples
+          cargo test --locked --manifest-path native/Cargo.toml -p klong-core --no-default-features --features int32 --test eval -- lists --exact
+      - name: Test journal recovery
+        run: >-
+          python -m pytest -q
+          tests/v2/test_tickerplant.py::test_native_ticker_wal
+          tests/v2/test_tickerplant.py::test_external_writer_preserves_exact_coordinates
+          tests/v2/test_tickerplant.py::test_external_writer_rejects_unrepresentable_roll
+          tests/v2/test_tickerplant.py::test_head_rejects_roll_beyond_last_day
+          tests/v2/test_tickerplant.py::test_archive_reconciles_sequence_before_receipt
+          tests/v2/test_tickerplant.py::test_archive_transfer_preserves_source_payload
+          tests/v2/test_tickerplant.py::test_tickerplant_ack_restart_and_roll
+          tests/v2/test_tickerplant.py::test_publish_reply_recovery
+          tests/v2/test_tickerplant.py::test_replay_open_day_after_roll_with_torn_tail
+          tests/v2/test_tickerplant.py::test_corrupt_wal_recovers_verified_prefix_and_resumes
+          tests/v2/test_tickerplant.py::test_native_partial_wal_write_recovers_only_committed_batch
+          tests/v2/test_tickerplant.py::test_restart_after_hdb_commit_and_wal_advance
+
+  kani:
+    name: Implementation verification (${{ matrix.check }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [static-integers, exact-rust, named-frame-rust, runtime-rust]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Kani
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          cargo "+$RUST_VERSION" install --locked kani-verifier --version '=0.68.0'
+          cargo kani setup
+          cargo kani --version
+      - name: Install Z3 for signed division
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Verify generated C integer operations on four width profiles
+        if: matrix.check == 'static-integers'
+        run: |
+          cargo build --locked --release --manifest-path native/Cargo.toml -p klong-cli --no-default-features
+          native/target/release/kg tests/v2/programs/exact_width.kg fixed
+          CBMC="$HOME/.kani/kani-0.68.0/bin/cbmc" bash .github/verification/check-static-integers.sh
+          cargo build --locked --release --manifest-path native/Cargo.toml -p klong-cli --no-default-features --features int32,float32
+          native/target/release/kg tests/v2/programs/exact_width.kg fixed
+          cargo build --locked --release --manifest-path native/Cargo.toml -p klong-cli --no-default-features --features int32,float32,bigint
+          native/target/release/kg tests/v2/programs/exact_width.kg bigint
+      - name: Run Rust implementation proofs
+        if: matrix.check != 'static-integers'
+        env:
+          CHECK: ${{ matrix.check }}
+        run: bash ".github/verification/check-$CHECK.sh"
+      - name: Verify the locked bigint addition and ordering paths
+        if: matrix.check == 'runtime-rust'
+        run: python3 .github/verification/check-bigint-add.py --kani
+      - name: Verify the locked portable bigint borrow step
+        if: matrix.check == 'runtime-rust'
+        run: python3 .github/verification/check-bigint-sub.py --kani
+      - name: Check Cargo lockfile
+        run: git diff --exit-code -- native/Cargo.lock

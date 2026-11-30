@@ -7,6 +7,7 @@ from pathlib import Path
 
 from klongpy import KlongInterpreter
 from klongpy.core import KLONG_UNDEFINED
+from klongpy.errors import KlongTypeError
 from klongpy.types import KlongException
 from tests.backend_compat import dtype_kind, is_torch_backend, plain
 
@@ -77,8 +78,9 @@ class TestOperatorEdgeCases(unittest.TestCase):
 
     # 6
     def test_over_min_max_string(self):
-        self.assertEqual(self.kg('&/"abc"'), "a")
-        self.assertEqual(self.kg('|/"cab"'), "c")
+        for src in ('&/"abc"', '|/"cab"'):
+            with self.assertRaises(KlongTypeError, msg=src):
+                self.kg(src)
 
     def test_over_plus_empty(self):
         self.assertEqual(py(self.kg('+/[]')), [])

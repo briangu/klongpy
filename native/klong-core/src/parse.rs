@@ -17,7 +17,7 @@ use crate::lex::{Lexer, Tok, K, TV};
 use crate::ops;
 use crate::sym::{self, Interner, SymId};
 use crate::tree::{Node, NodeId, Range, Tree, NONE, SEMI};
-use crate::value::{Dict, Value};
+use crate::value::{Dict, Int, Value};
 
 pub struct Parsed {
     pub tree: Rc<Tree>,
@@ -189,8 +189,19 @@ pub fn parse_next(
 ) -> Result<Next> {
     let _tag = crate::htag::Scope::new(crate::htag::TREE);
     let full: &str = &source.text[..limit];
-    if let Some(end) = skip_comment(full, start) {
-        return Ok(Next { skipped: true, parsed: None, end, last: false, stmt_end: end, stmt_span: (end, end) });
+    let mut start = start;
+    let mut comments = 0;
+    while let Some(end) = skip_comment(full, start) {
+        comments += 1;
+        if comments >= max_depth {
+            return Err(Error::range("expression nested too deeply"));
+        }
+        let rest = full[end..].trim_start_matches([' ', '\t', '\r']);
+        if rest.is_empty() || rest.starts_with([';', '\n']) {
+            return Ok(Next { skipped: true, parsed: None, end, last: false, stmt_end: end, stmt_span: (end, end) });
+        }
+        // An adjacent comment or expression is still part of this statement.
+        start = end;
     }
     #[cfg(feature = "diag")]
     let warned = syms.warnings.len();
@@ -209,7 +220,7 @@ pub fn parse_next(
             strict,
             last_list: None,
             dicts_read: 0,
-            depth: 0,
+            depth: comments,
             max_depth,
             stack,
             last_sp: (0, 0),
@@ -304,11 +315,17 @@ fn skip_comment(full: &str, start: usize) -> Option<usize> {
         return None;
     }
     let i = s + ".comment(\"".len() + q + 2;
-    let mut j = full[i..].find(marker)?;
-    while full.is_char_boundary(i + j + 1) && full[i + j + 1..].starts_with(marker) {
-        j += 1;
+    marker_end(full, i, marker)
+}
+
+/// End of the first marker, extended while the marker repeats at the next character.
+fn marker_end(text: &str, start: usize, marker: &str) -> Option<usize> {
+    let stride = marker.chars().next()?.len_utf8();
+    let mut i = start + text[start..].find(marker)?;
+    while text[i + stride..].starts_with(marker) {
+        i += stride;
     }
-    Some(i + j + marker.len())
+    Some(i + marker.len())
 }
 
 /// One data object from the start of `text` (`Interp::read_datum`).
@@ -341,7 +358,9 @@ pub fn read_datum_ex(text: &str, syms: &mut Interner, module: &mut Option<String
                 TV::Char(c) => Value::Char(*c),
                 _ => Value::Undefined,
             };
-            Ok(Some((tok.end as usize, v, tok.k != K::Num || (tok.end as usize) < text.len())))
+            // A closing quote at the end of a chunk may be the first of a doubled quote.
+            let whole = tok.k == K::Char || (!tok.unterminated && (tok.end as usize) < text.len());
+            Ok(Some((tok.end as usize, v, whole)))
         }
         K::Name | K::QName => {
             let s = p.sym_for(p.lx.text_of(&tok));
@@ -349,13 +368,9 @@ pub fn read_datum_ex(text: &str, syms: &mut Interner, module: &mut Option<String
         }
         K::Op if p.lx.text_of(&tok) == "-" => {
             let nt = p.tok(j + 1).clone();
-            match (nt.k, &nt.v, nt.ws) {
-                (K::Num, TV::Int(i), false) => Ok(Some((nt.end as usize, Value::Int(i.wrapping_neg()), (nt.end as usize) < text.len()))),
-                (K::Num, TV::Flt(f), false) => Ok(Some((nt.end as usize, Value::Flt(-*f), (nt.end as usize) < text.len()))),
-                #[cfg(feature = "bigint")]
-                (K::Num, TV::Big(b), false) => Ok(Some((nt.end as usize, crate::big::negate(b), (nt.end as usize) < text.len()))),
-                _ => Err(Error::syntax("not a data object").with_span((tok.start, tok.end))),
-            }
+            p.negative_datum(&tok, &nt)
+                .map(|v| Some((nt.end as usize, v, (nt.end as usize) < text.len())))
+                .ok_or_else(|| Error::syntax("not a data object").with_span((tok.start, tok.end)))
         }
         K::Error => Err(p.raise_tok(&tok, false)),
         _ => Err(Error::syntax("not a data object").with_span((tok.start, tok.end))),
@@ -377,6 +392,16 @@ impl<'a> Parser<'a> {
             Some((base, limit)) => base.abs_diff(crate::interp::stack_here()) > limit,
             None => false,
         }
+    }
+
+    fn descend<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        if self.depth >= self.max_depth || self.out_of_stack() {
+            return Err(Error::range("expression nested too deeply"));
+        }
+        self.depth += 1;
+        let r = f(self);
+        self.depth -= 1;
+        r
     }
 
     /// Append to a list the parser builds whose length the program decides (arguments,
@@ -450,6 +475,10 @@ impl<'a> Parser<'a> {
     }
 
     fn sym_for(&mut self, v: &str) -> SymId {
+        if v.len() > sym::MAX_NAME {
+            self.syms.long = true;
+            return sym::X;
+        }
         if let Some(Ok(segs)) = sym::qual_segments(v) {
             return self.qual_sym(v, &segs);
         }
@@ -465,10 +494,6 @@ impl<'a> Parser<'a> {
             _ => match &*self.module {
                 Some(m) if !v.starts_with('.') => {
                     // (two names: under the size the allocator treats as sized by data)
-                    if v.len() > crate::sym::MAX_NAME {
-                        self.syms.long = true;
-                        return sym::X;
-                    }
                     let q = format!("{}`{}", v, m);
                     self.syms.intern(&q)
                 }
@@ -486,9 +511,7 @@ impl<'a> Parser<'a> {
             full.push_str(m);
         }
         let s = self.syms.intern(&full);
-        if self.syms.qual_base(s).is_none() {
-            self.syms.set_qual(s, base, segs.len() - 1);
-        }
+        self.syms.set_qual(s, base, segs.len() - 1);
         s
     }
 
@@ -507,6 +530,9 @@ impl<'a> Parser<'a> {
 
     /// A qualified name written as an expression: its segments must be names.
     fn check_qualified(&self, v: &str, span: Span) -> Result<()> {
+        if v.len() > sym::MAX_NAME {
+            return Err(Error::syntax("a name is longer than 255 bytes").with_span(span));
+        }
         if let Some(Err(why)) = sym::qual_segments(v) {
             let e = Error::syntax(crate::msg!("{}: {}", v, why)).with_span(span);
             #[cfg(feature = "diag")]
@@ -658,7 +684,11 @@ impl<'a> Parser<'a> {
             } else {
                 colon + rest[colon..].chars().next().map(|c| c.len_utf8()).unwrap_or(0)
             };
-            let lexeme = &rest[..len.min(rest.len())];
+            let mut len = len.min(rest.len());
+            while !rest.is_char_boundary(len) {
+                len -= 1;
+            }
+            let lexeme = &rest[..len];
             if j > i && lexeme.starts_with(want) {
                 ("whitespace".to_string(), (i as u32, j as u32))
             } else {
@@ -846,6 +876,9 @@ impl<'a> Parser<'a> {
         let tok = self.tok(self.lx.pos);
         if tok.k != K::RParen || tok.ws {
             return Err(self.unexpected(self.lx.offset(), ')', false));
+        }
+        if arr.len() > u8::MAX as usize && arr.iter().filter(|&&q| q == NONE.0).count() > u8::MAX as usize {
+            return Err(Error::arity("a projection has more than 255 holes").with_span((tok.start, tok.end)));
         }
         self.lx.pos += 1;
         Ok(arr)
@@ -1079,6 +1112,7 @@ impl<'a> Parser<'a> {
                 }
                 K::Name => {
                     let v = self.lx.text_of(tok);
+                    self.check_qualified(v, (tok.start, tok.end))?;
                     if why.is_none() {
                         if matches!(v, "x" | "y" | "z") {
                             why = Some("x, y and z are the arguments of a function and cannot be assigned".to_string());
@@ -1146,6 +1180,9 @@ impl<'a> Parser<'a> {
             if q == NONE.0 || !matches!(self.tree.node(NodeId(q)), Node::Sym(_)) {
                 return Ok(None);
             }
+        }
+        if params.len() > u8::MAX as usize {
+            return Err(Error::arity("a named function has more than 255 parameters").with_span((st, lend)));
         }
         let ids: Vec<u32> = params
             .iter()
@@ -1230,7 +1267,7 @@ impl<'a> Parser<'a> {
     /// (ending before token `end`) itself: a nested literal has its own, and in a data list a
     /// name is a symbol.
     fn direct_arg(&self, mut i: usize, end: usize) -> Option<Tok> {
-        let mut stack: Vec<u8> = Vec::new();
+        let mut stack: Vec<(K, bool)> = Vec::new();
         let mut data = 0;
         let mut fnd = 0;
         i += 1;
@@ -1243,12 +1280,12 @@ impl<'a> Parser<'a> {
             let k = tok.k;
             if data > 0 {
                 if k == K::LBrack {
-                    stack.push(b'l');
+                    stack.push((K::RBrack, false));
                     data += 1;
                 } else if k == K::Dict {
-                    stack.push(b'd');
+                    stack.push((K::RBrace, false));
                     data += 1;
-                } else if (k == K::RBrack && stack.last() == Some(&b'l')) || (k == K::RBrace && stack.last() == Some(&b'd')) {
+                } else if stack.last().is_some_and(|&(close, _)| k == close) {
                     stack.pop();
                     data -= 1;
                 }
@@ -1257,20 +1294,23 @@ impl<'a> Parser<'a> {
                     return Some(tok.clone());
                 }
             } else if k == K::LBrace {
-                stack.push(b'f');
+                stack.push((K::RBrace, true));
                 fnd += 1;
             } else if k == K::LBrack || k == K::Dict {
                 let nt = self.tok(i + 1);
-                if nt.k == K::Semi && !nt.ws {
-                    stack.push(b'c');
-                } else {
-                    stack.push(if k == K::LBrack { b'l' } else { b'd' });
+                stack.push((if k == K::LBrack { K::RBrack } else { K::RBrace }, false));
+                if nt.k != K::Semi || nt.ws {
                     data += 1;
                 }
-            } else if matches!(k, K::LParen | K::CallP | K::Cond) {
-                stack.push(b'c');
-            } else if matches!(k, K::RParen | K::RBrack | K::RBrace) && stack.pop() == Some(b'f') {
-                fnd -= 1;
+            } else if matches!(k, K::LParen | K::CallP) {
+                stack.push((K::RParen, false));
+            } else if k == K::Cond {
+                stack.push((K::RBrack, false));
+            } else if let Some(&(close, function)) = stack.last() {
+                if k == close {
+                    stack.pop();
+                    fnd -= usize::from(function);
+                }
             }
             i += 1;
         }
@@ -1369,6 +1409,23 @@ impl<'a> Parser<'a> {
 
     // ----- data mode: list and dictionary literals -----------------------------------------
 
+    /// Read a sign joined to a number in data mode. The signed minimum fits even when the
+    /// lexer cannot represent its unsigned magnitude in the machine integer width.
+    fn negative_datum(&self, sign: &Tok, number: &Tok) -> Option<Value> {
+        if number.ws {
+            return None;
+        }
+        match (&number.k, &number.v) {
+            (K::Num, TV::Int(i)) => Some(Value::Int(i.wrapping_neg())),
+            (K::Num, TV::Flt(f)) => Some(Value::Flt(-*f)),
+            #[cfg(feature = "bigint")]
+            (K::Num, TV::Big(b)) => Some(crate::big::negate(b)),
+            (K::Error, TV::BadNum) => self.lx.text[sign.start as usize..number.end as usize]
+                .parse::<Int>().ok().map(Value::Int),
+            _ => None,
+        }
+    }
+
     /// Read the body of a list (`close` is `RBrack`) or of a dictionary literal (`RBrace`) in
     /// data mode, starting at token `j` (just after the opener). Returns the index after the
     /// closer and the elements. Nothing is consumed.
@@ -1428,16 +1485,15 @@ impl<'a> Parser<'a> {
                     let colon = self.lx.text.as_bytes().get(nt.start as usize) == Some(&b':');
                     if self.lx.text_of(&tok) == "-" && !nt.ws && matches!(nt.k, K::Num | K::Error | K::Char) && !colon {
                         // legacy: '-' and the digits after it are one number
-                        match (&nt.k, &nt.v) {
-                            (K::Num, TV::Int(i)) => self.keep(&mut arr, Value::Int(i.wrapping_neg())),
-                            (K::Num, TV::Flt(f)) => self.keep(&mut arr, Value::Flt(-*f)),
-                            #[cfg(feature = "bigint")]
-                            (K::Num, TV::Big(b)) => self.keep(&mut arr, crate::big::negate(b)),
-                            (K::Error, TV::BadNum) => return Err(self.raise_tok(&nt, true)),
+                        let v = self.negative_datum(&tok, &nt).ok_or_else(|| {
+                            if nt.v == TV::BadNum {
+                                return self.raise_tok(&nt, true);
+                            }
                             // "-0cx" is the number -0 and the name cx in KlongPy (its number
                             // reader does not know the 0c prefix). Not reproduced.
-                            _ => return Err(Error::syntax("a negative sign before a character literal").with_span((tok.start, nt.end))),
-                        }
+                            Error::syntax("a negative sign before a character literal").with_span((tok.start, nt.end))
+                        })?;
+                        self.keep(&mut arr, v);
                         j += 2;
                     } else {
                         let v = Value::Prim(self.syms.intern(self.lx.text_of(&tok)));
@@ -1581,7 +1637,7 @@ impl<'a> Parser<'a> {
         let e;
         if tok.k == K::Elif {
             self.lx.pos = j + 1;
-            e = self.read_cond(tok.start)?;
+            e = self.descend(|p| p.read_cond(tok.start))?;
             #[cfg(feature = "diag")]
             csp.push(self.tree.span(e).unwrap_or((0, 0)));
         } else {
@@ -1625,7 +1681,11 @@ impl<'a> Parser<'a> {
                 break;
             }
             if k == K::Newline {
-                self.lx.pos += 1;
+                j = self.skip_nl(j + 1);
+                self.lx.pos = j;
+                if matches!(self.kind(j), K::RBrack | K::Eof) {
+                    continue;
+                }
             }
             let expr = self.expr(true)?;
             if expr != NONE {
@@ -1635,8 +1695,11 @@ impl<'a> Parser<'a> {
                 esp.push(self.last_sp);
             }
             j = self.skip_nl(self.lx.pos);
-            if self.kind(j) == K::Semi {
-                j = self.skip_nl(j + 1);
+            match self.kind(j) {
+                K::Semi | K::Newline => j = self.skip_nl(j + 1),
+                K::RBrack | K::Eof => {}
+                _ if self.strict > 0 => return Err(self.unexpected(self.tok(j).start, ';', false)),
+                _ => {}
             }
             self.lx.pos = j;
         }
@@ -1730,21 +1793,17 @@ impl<'a> Parser<'a> {
         };
         let i = self.lx.offset() as usize;
         let t = self.lx.text;
-        let mut j = match t[i..].find(marker.as_str()) {
-            Some(j) => j,
+        let end = match marker_end(t, i, marker.as_str()) {
+            Some(end) => end,
             None => {
                 self.lx.touched.set(self.lx.truncated);
                 return Err(Error::syntax("end of comment not found").with_span((st, self.lx.end())));
             }
         };
-        // legacy: extend while the marker repeats
-        while t.is_char_boundary(i + j + 1) && t[i + j + 1..].starts_with(marker.as_str()) {
-            j += 1;
-        }
-        if i + j + marker.len() >= t.len() {
+        if t.len() - end < marker.len() {
             self.lx.touched.set(self.lx.truncated); // (the marker may go on past the window)
         }
-        Ok(i + j + marker.as_str().len())
+        Ok(end)
     }
 
     fn parse_module(&mut self, args: &[u32]) {
@@ -1789,7 +1848,7 @@ impl<'a> Parser<'a> {
                     if v == ".comment" {
                         let end = self.comment_end(st, &fa)?;
                         self.lx.seek(end);
-                        return self.factor(ign);
+                        return self.descend(|p| p.factor(ign));
                     } else if v == ".module" {
                         self.parse_module(&fa);
                     }
@@ -1921,12 +1980,7 @@ impl<'a> Parser<'a> {
     }
 
     fn expr(&mut self, ign: bool) -> Result<NodeId> {
-        self.depth += 1;
-        if self.depth > self.max_depth || self.out_of_stack() {
-            return Err(Error::range("expression nested too deeply"));
-        }
-        let r = self.expr_inner(ign);
-        self.depth -= 1;
+        let r = self.descend(|p| p.expr_inner(ign));
         self.last_sp = (self.lx.start, self.lx.end());
         r
     }
@@ -1937,6 +1991,9 @@ impl<'a> Parser<'a> {
             return Ok(a);
         }
         let st = self.lx.start;
+        // Operators continued on a newline can wrap the left operand repeatedly
+        // in this loop without nesting another parser call.
+        let mut left_depth = self.depth;
         loop {
             let mut j = self.lx.pos;
             let lend = self.lx.end();
@@ -1999,6 +2056,10 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
+            if left_depth >= self.max_depth {
+                return Err(Error::range("expression nested too deeply").with_span((tok.start, tok.end)));
+            }
+            left_depth += 1;
             let ost = tok.start;
             if let Some(adv) = self.peek_adverb() {
                 if target && self.strict > 0 {

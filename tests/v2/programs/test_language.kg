@@ -1,5 +1,16 @@
 .l("./expect.kg")
 .l("./arrays.kg")
+.l("./global_eval_module.kg";:globalEvalModule)
+evalScopeState::23
+expect("direct reads in a loaded module keep its private binding";globalEvalModule.direct();11)
+expect("evaluate inside a module reads the program global";globalEvalModule.read();23)
+expect("evaluate restores the calling module after writing globals";globalEvalModule.write();11)
+expect("evaluate creates and updates program globals";[;evalScopeState;evalScopeCreated];[29 37])
+expect("evaluate restores the calling module after an error";globalEvalModule.fail();[;"name";11])
+unboundRead::.try({globalEvalModule.readUnbound()};[])
+missingRead::.try({[;evalScopeMissingControl]};[])
+expect("a private module miss follows the active strict level";unboundRead@0;missingRead@0)
+expect("an ordinary file module read cannot see a program global";:[unboundRead@0;":evalScopeCreated"~$(unboundRead@1);"name"~(unboundRead@1)@"kind"];1)
 expect("sum of squares";energy([2 3 4]);29)
 expect("named function destructures its input";window([3 5]);[8 15])
 scale(factor;values)::{factor*values}
@@ -8,6 +19,12 @@ expect("projection applied to a vector";double([1 2 3]);[2 4 6])
 cfg:::{;"limit";12}
 expect("required dictionary field";cfg.limit;12)
 expect("optional dictionary field";:_cfg@"missing";1)
+.module(:auditQualified)
+auditFields:::{;"nested";:{;"value";17}}
+auditFields.nested.value::23
+auditField::auditFields.nested.value
+.module(0)
+expect("qualified dictionary field inside a classic module";auditField;23)
 expect("missing required field";(.try({cfg.missing};[])@1)@"kind";"name")
 expect("name errors can be caught";(.try({.err("name";"missing column")};[])@1)@"kind";"name")
 .l("checks")
@@ -16,4 +33,59 @@ failure::.try({checks.require(0;"range";"bad width")};[])
 expect("shared assertion preserves diagnostics";[;failure@0;(failure@1)@"kind";(failure@1)@"message"];[0 "range" "bad width"])
 .l("math")
 expect("math loads in a fresh strict interpreter";gcd(12;18);6)
+expect("first of text is a character";@*"abc";1)
+expect("first of reversed text is the last character";*|"hello";0co)
+expect("a real list index raises type";(.try({[1 2 3]@1.0};[])@1)@"kind";"type")
+expect("reciprocal of text raises type";(.try({%"a"};[])@1)@"kind";"type")
+expect("where of text raises type";(.try({&"a"};[])@1)@"kind";"type")
+expect("round half toward zero for both signs";rnd'[2.5 -2.5];[2 -2])
+expect("round a scaled decimal half toward zero";rndn(1.25;1);1.2)
+auditName::0
+auditOuter(auditName)::{auditInner(10);auditName}
+auditInner(n)::{ {auditName::99+x}@0 }
+expect("classic calls respect the named caller's scope";auditOuter(5);5)
+expect("write through a named caller's scope reaches the global";auditName;99)
+auditRead(auditName)::{ {auditName+x}@0 }
+expect("classic calls can read the nearest named caller";auditRead(9);9)
+auditOffset::7
+auditApply(fn)::{fn(1)}
+auditLive(auditOffset)::{auditApply({x+auditOffset})}
+expect("callback reads the named caller that created it";auditLive(42);43)
+auditMake()::{ {x+auditOffset} }
+auditSaved::auditMake()
+auditReuse(auditOffset)::{auditApply(auditSaved)}
+expect("a returned callback uses the current scope after its creator exits";auditReuse(42);8)
+.module(:auditClassic)
+auditCount::10
+.module(0)
+auditBump()::{[oldCount];oldCount::auditCount;auditCount::20;[;oldCount;auditCount]}
+expect("classic module global is reassigned in place";[;auditBump();auditCount];[[10 20] 20])
+expect("evaluate follows ordinary classic module lookup";.E("auditCount");20)
+auditAdd(a;b;c;d)::{a+b+c+d}
+expect("a named at projection fills remaining arguments";((auditAdd@[1 2])@3)@4;10)
+auditProjection::{x,y,z}
+auditProjectionArg::1
+auditProjectionA::auditProjection()
+auditProjectionB::auditProjectionA(auditProjectionArg)
+auditProjectionC::auditProjectionB(2)
+auditProjectionD::auditProjectionC()
+auditProjectionArg::9
+expect("empty call keeps the projection identity";auditProjectionC~auditProjectionD;1)
+expect("a deep projection still evaluates top-level argument expressions when completed";auditProjectionD(3);[9 2 3])
+auditFields(a;b;c)::{a,b,c}
+auditProjectCall::{auditFields(x;y;z)}
+auditCapture(v)::{[a b c];a::auditProjectCall();b::a(v);c::b(2);c()}
+auditCaptured::auditCapture(7)
+expect("a deep projection retains local argument values";auditCaptured(3);[7 2 3])
+expect("index-in-depth applies a function";{y+x*x}:@[2 3];7)
+expect("reshape rejects a matrix as the shape";(.try({[[2 2] [2 2]]:^[1 2 3 4]};[])@1)@"kind";"type")
+expect("grade uses a nonempty list member after an empty one";<[[[] 5] [3]];[1 0])
+auditNaN::0.0*1e308*10.0
+expect("grade puts a row with NaN after finite rows";<[2 2]:^(auditNaN,2.0,1.0,3.0);[1 0])
+auditMixed::[;[9007199254740993];[9007199254740992.0 0.0];[9007199254740992 0 0]]
+expect("grade compares mixed row maxima exactly";[;<auditMixed;>auditMixed];[[1 2 0] [0 2 1]])
+expect("amend-in-depth rejects a nonfinite index";(.try({[[1 2]]:-(5.5,(1e308*10.0))};[])@1)@"kind";"type")
+expect("minimum over a string raises type";(.try({&/"cba"};[])@1)@"kind";"type")
+expect("maximum over a string raises type";(.try({|/"cba"};[])@1)@"kind";"type")
+expect("reciprocal of a zero list element is undefined";%[1 0];[;1.0;:undefined])
 .p("PASS language")

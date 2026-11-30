@@ -244,11 +244,12 @@ class TestRegistryAndRelay(NativeManagement):
         # once n3 is done waiting it answers again
         self.assertEqual(self.m.value('mgmt.timeout("n3";10);mgmt.call("n3";[:sq]@0;[5])'), "25")
 
-    @unittest.expectedFailure   # engine needs: .E("node") inside a module function does not see the global node that the program defined
     def test_hooks_a_board_may_provide(self):
         e = self.native_error(self.m, 'mgmt.reset("n1")', "name")
         self.assertEqual(e.message, "mgmt: this board has no node.reset")
         self.native_error(self.m, 'mgmt.power("n1";0)', "name", "this board has no node.power")
+        self.m.run('node::"reset"')
+        self.native_error(self.m, 'mgmt.reset("n1")', "name", "this board has no node.reset")
         self.m.run("did::[];node:::{};node.reset::{did::did,,x;1};node.power::{did::did,,x,,y;y}")
         self.assertEqual(self.m.value('mgmt.reset("n1")'), "1")
         self.assertEqual(self.m.value('mgmt.power("n2";0)'), "0")

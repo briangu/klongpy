@@ -82,6 +82,25 @@ class TestSinNegative(unittest.TestCase):
                     self.assertAlmostEqual(float(k(f"cos({x})")), math.cos(x), places=4)
 
 
+class TestComplexDivision(unittest.TestCase):
+
+    @requires_object_dtype
+    def test_real_and_imaginary_components(self):
+        cases = [
+            ("[3 4]", "[1 -2]", [-1.0, 2.0]),
+            ("[0 1]", "[0 1]", [1.0, 0.0]),
+            ("[4 -6]", "[2 0]", [2.0, -3.0]),
+            ("[1.0e200 1.0e200]", "[1.0e200 -1.0e200]", [0.0, 1.0]),
+            ("[1.0e-200 1.0e-200]", "[1.0e-200 -1.0e-200]", [0.0, 1.0]),
+        ]
+        for level in LEVELS:
+            k = load("math.kg", level=level)
+            for numerator, divisor, expected in cases:
+                with self.subTest(level=level, numerator=numerator, divisor=divisor):
+                    np.testing.assert_allclose(k(f"cdiv({numerator};{divisor})"), expected)
+            self.assertEqual(list(k(":_'cdiv([1 0];[0 0])")), [1, 1])
+
+
 class TestFft(unittest.TestCase):
 
     @requires_object_dtype

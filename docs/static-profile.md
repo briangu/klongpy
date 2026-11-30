@@ -431,6 +431,9 @@ Inference is forward and monomorphic. Every expression gets one type from the ty
 - Lists need brackets (`[1 2 3]`, not `1 2 3`), and a name inside brackets is a symbol, not the variable: write `[;a;b]`.
 - `a!b` and `a:%b` are C's `%` and `/`: `(-7):%2` is -3, `(-7)!2` is -1 and `7!-2` is 1. Float remainder is `fmod` (`7.5!2` is 1.5). `_` rounds toward minus infinity (`_(-3.5)` is -4).
 - Evaluation order: the right operand of a dyad is evaluated before the left; call arguments and the elements of `[;a;b]` left to right. Compiled code keeps this order.
+- Scalar `~` compares two integers exactly at the static integer width. Real scalar match uses the usual absolute and relative tolerances at the static float width. Equal-shaped arrays match element by element without a tolerance.
+- Compiled float `&` and `|` propagate a NaN from either operand and order negative zero below positive zero. The native interpreter keeps the left operand when the comparison is unordered or tied.
+- The default compiled float `+/` adds from the first element in input order. The native interpreter adds the first element to a separate reduction of the remaining packed values, so cancellation can give different results even at the same float width. Use `{x+y}/a` for an explicit left fold. HLS `--reassociate` can select a different reduction tree.
 - Names contain letters, digits and `.` but no underscore. A Klong name maps to a C identifier by replacing `.` with `_`. An extern's C name is not derived from its Klong name: it is the C symbol given to `.extern`, which may contain underscores.
 - A function reads its parameters, its locals and the globals. It does not see the locals of its caller (KlongPy's scoping is dynamic; the profile's is not). A function literal used as a verb may read the locals of the function it is written in, but not assign them.
 

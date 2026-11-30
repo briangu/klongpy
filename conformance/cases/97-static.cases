@@ -415,3 +415,7 @@
 @ static.param-too-many-arguments strings static
 > .param("n";"int";1;2)
 ! arity
+
+@ static.param-applied-too-many-arguments strings static
+> .param@["n" "int" 1 2]
+! arity

@@ -243,7 +243,7 @@ fn c_expansion(op: &str) -> Option<(Option<&'static str>, Option<&'static str>)>
         "lt" => (Some("kg_ilt({a}, {b})"), Some("kg_flt({a}, {b})")),
         "gt" => (Some("kg_igt({a}, {b})"), Some("kg_fgt({a}, {b})")),
         "eq" => (Some("kg_ieq({a}, {b})"), Some("kg_feq({a}, {b})")),
-        "match" => (Some("kg_match((kg_float){a}, (kg_float){b})"), Some("kg_match({a}, {b})")),
+        "match" => (Some("kg_ieq({a}, {b})"), Some("kg_match({a}, {b})")),
         "neg" => (Some("kg_ineg({a})"), Some("(-{a})")),
         "floor" => (None, Some("kg_floor({a})")),
         "recip" => (None, Some("kg_fdiv((kg_float)1, {a}, {line})")),

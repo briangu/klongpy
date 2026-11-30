@@ -11,7 +11,30 @@
 //! Depth, interrupts and memory: every nested evaluation counts against `Config::max_depth`
 //! (a `range` error, never a native stack overflow); every call and every adverb iteration
 //! ticks, and every 4096 ticks the embedder's [`Hooks::tick`] runs.
+#[macro_use]
+mod body_call;
+#[macro_use]
+mod expression;
+#[cfg(kani)]
+mod eval_result_proofs;
+#[cfg(all(test, feature = "host", feature = "speed"))]
+mod leaf_operand_proofs;
+mod chain_call;
+mod function_runner;
+mod written_call;
+mod local_scope;
 mod module_refs;
+mod native_call;
+#[cfg(feature = "speed")]
+#[macro_use]
+mod operand_leaf;
+#[macro_use]
+mod ready_apply;
+#[macro_use]
+mod resident_resolve;
+mod resolver;
+#[cfg(kani)]
+mod step_sequence_proofs;
 
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -20,12 +43,15 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use crate::adverbs::dispatch as adverb_dispatch;
 use crate::error::{Error, Kind, Result};
 use crate::ops;
 use crate::parse::{self, Parsed};
-use crate::sym::{self, Interner, SymId};
+use crate::sym::{self, Interner, SymId, NO_SYMBOL as NO_LINK};
 use crate::tree::{Node, NodeId, Range, Tree, NONE};
-use crate::value::{try_push, try_vec, Dict, Func, NativeFn, Slot, Value, WILDCARD};
+use crate::value::{try_push, try_vec, CallbackScope, Dict, Func, NativeFn, Slot, Value, WILDCARD};
+
+use local_scope::FrameRef;
 
 /// What the embedder gives the core. `tick` is called every 4096 calls or adverb iterations;
 /// returning true interrupts the evaluation (Ctrl-C on a console).
@@ -136,15 +162,6 @@ enum Scope {
 }
 
 const JOURNALED: u16 = 0x8000;
-const NO_LINK: u32 = u32::MAX;
-
-/// The bindings of one running function (its arguments, `.f`, its locals, what it assigns): `len` entries of `Interp::slots` from `start`.
-/// A frame is the last one registered while it runs, so it grows at the end of the array.
-#[derive(Clone, Copy)]
-struct FrameRef {
-    start: u32,
-    len: u32,
-}
 
 /// One list of arguments on its way to a function: the arguments of a call or of a
 /// projection (expressions of a tree, `NONE` for a hole), or values that are already
@@ -187,6 +204,7 @@ enum Prog<'a> {
 
 pub struct Interp {
     pub syms: Interner,
+    evaluation_state: crate::value::EvaluationState,
     pub cfg: Config,
     /// Native dot implementation for equal-length, nonempty packed float vectors.
     #[cfg(feature = "speed")]
@@ -251,8 +269,8 @@ pub struct Interp {
     frames: Vec<FrameRef>,
     /// The first frame a name is looked for in by the code that is running: when it is the body of a function with named parameters
     /// (`f(a;b)::{...}`), the frame of that function, which sees its own locals and then the globals of its module and never the locals
-    /// of whatever called it (docs/design-principles.md, principle 4). 0 for any other code: a function without a parameter list
-    /// (`{x+y}`) sees every frame, as in Klong, so a callback written in a function still reads that function's locals.
+    /// of whatever called it. Classic calls inherit this boundary. A callback with a live author
+    /// frame can resume the boundary in which it was created.
     lex_base: usize,
     /// The module scope each frame belongs to (parallel to `frames`): a function sees the frames of its own module only.
     fmods: Vec<u16>,
@@ -323,9 +341,9 @@ pub(crate) struct Chain<'a> {
 
 impl Interp {
     pub fn new(cfg: Config, hooks: Box<dyn Hooks>) -> Interp {
-        crate::value::set_max_nest(cfg.max_nest);
         Interp {
             syms: Interner::new(),
+            evaluation_state: crate::value::EvaluationState::new(cfg.max_nest),
             cfg,
             #[cfg(feature = "speed")]
             dot_kernel: crate::reduce::dot,
@@ -725,13 +743,9 @@ impl Interp {
     }
 
     fn run_prog_mode(&mut self, prog: Prog, name: &str, streamed: bool) -> Result<Option<Value>> {
+        let _scope = self.evaluation_state.enter(self.cfg.max_nest, self.running != 0);
         if self.running == 0 {
-            // the nesting bound is one value for the process (see `value::set_max_nest`): the
-            // interpreter that runs asserts its own, whichever was created last
-            crate::value::set_max_nest(self.cfg.max_nest);
             self.stack_base = stack_here();
-            // a failure deferred by something outside an evaluation is not this program's
-            let _ = crate::value::take_deferred();
         }
         self.running += 1;
         let r = if streamed { self.run_streamed(prog, name) } else { self.run_parsed(prog, name) };
@@ -918,7 +932,7 @@ impl Interp {
         };
         info.arity = crate::fmt::func_arity(&func);
         let (tree, node) = match &*func {
-            Func::Code { tree, node } => (tree.clone(), *node),
+            Func::Code { tree, node, .. } => (tree.clone(), *node),
             Func::Lazy(l) => match self.materialize(l) {
                 Ok(t) => t,
                 Err(_) => {
@@ -1026,14 +1040,16 @@ impl Interp {
         parse::read_datum_ex(text, &mut self.syms, &mut self.module, self.cfg.max_depth, stack)
     }
 
-    /// Run a program at global scope, whatever function is running (`.E`): the frames of the
-    /// callers are set aside, so a definition lands in the globals.
+    /// Run at program-global scope (`.E`), outside the caller's frames and private file module.
+    /// Classic `.module` blocks still follow the normal program-global lookup rules.
     pub fn run_global(&mut self, text: &str, name: &str) -> Result<Option<Value>> {
         let frames = core::mem::take(&mut self.frames);
         let fmods = core::mem::take(&mut self.fmods);
         let shadow = core::mem::take(&mut self.shadow);
         let base = core::mem::take(&mut self.lex_base);
+        let module = core::mem::take(&mut self.cur_mod);
         let r = self.run(text, name);
+        self.cur_mod = module;
         self.lex_base = base;
         self.frames = frames;
         self.fmods = fmods;
@@ -1286,13 +1302,6 @@ impl Interp {
         Ok(())
     }
 
-    /// Give back the `k` arguments on top of the slots (a call that fails before it runs).
-    #[cold]
-    fn drop_args(&mut self, k: usize) {
-        let n = self.slots.len().saturating_sub(k);
-        self.slots.truncate(n);
-    }
-
     /// `r`, with the `k` arguments of the call being made given back when it is an error.
     #[inline(always)]
     fn args_or<T>(&mut self, k: usize, r: Result<T>) -> Result<T> {
@@ -1324,11 +1333,8 @@ impl Interp {
         let start = self.slots.len() - n;
         let top = self.slots[start..].iter().map(|(s, _)| s.0 as usize).max().unwrap_or(0);
         self.grow_shadow(top)?;
-        for (s, _) in &self.slots[start..] {
-            self.shadow[s.0 as usize] += 1;
-        }
         // (the room was made above)
-        self.frames.push(FrameRef { start: start as u32, len: n as u32 });
+        self.frames.push(FrameRef::enter(&self.slots, &mut self.shadow, n, self.ticks));
         if !self.modules.is_empty() {
             self.fmods.push(self.cur_mod);
         }
@@ -1340,10 +1346,7 @@ impl Interp {
     fn frame_add(&mut self, s: SymId, v: Option<Value>) -> Result<()> {
         self.grow_shadow(s.0 as usize)?;
         try_push(&mut self.slots, (s, v))?;
-        self.shadow[s.0 as usize] += 1;
-        if let Some(f) = self.frames.last_mut() {
-            f.len += 1;
-        }
+        FrameRef::include_slot(self.frames.last_mut(), &mut self.shadow, s);
         Ok(())
     }
 
@@ -1370,8 +1373,7 @@ impl Interp {
     /// The entries of frame `i`, as a range of the slots.
     #[inline]
     fn frame_range(&self, i: usize) -> core::ops::Range<usize> {
-        let f = self.frames[i];
-        f.start as usize..(f.start + f.len) as usize
+        self.frames[i].range()
     }
 
     /// Create or replace the global `s` itself (no module rule: that is for reads).
@@ -1430,36 +1432,27 @@ impl Interp {
             if !self.modules.is_empty() {
                 self.fmods.pop();
             }
-            let start = f.start as usize;
-            debug_assert_eq!(self.slots.len(), start + f.len as usize, "a frame is released from the top");
-            for (s, _) in &self.slots[start..] {
-                if let Some(c) = self.shadow.get_mut(s.0 as usize) {
-                    *c = c.saturating_sub(1);
-                }
-            }
+            let start = f.release(&self.slots, &mut self.shadow);
             self.slots.truncate(start);
         }
+    }
+
+    /// The slot this scope can see, including a declared but uninitialized local.
+    #[inline]
+    fn local_slot(&self, s: SymId) -> Option<usize> {
+        let module_tags = (!self.modules.is_empty()).then_some((self.fmods.as_slice(), self.cur_mod));
+        local_scope::find(&self.frames, &self.slots, &self.shadow, self.lex_base, module_tags, s)
     }
 
     /// The value of a name: the innermost frame of the running module that binds it, else the module's global, else (a name that starts
     /// with a dot) the system's; `a.b` is `a@"b"` (design point 4).
     #[cfg_attr(feature = "ram-hot", allow(unsafe_code), link_section = ".time_critical.klong_lookup")]
     pub fn lookup(&mut self, s: SymId) -> Result<Option<Value>> {
-        if self.shadow.get(s.0 as usize).copied().unwrap_or(0) > 0 {
-            let tagged = !self.modules.is_empty();
-            for i in (self.lex_base..self.frames.len()).rev() {
-                if tagged && self.fmods[i] != self.cur_mod {
-                    continue;
-                }
-                for (k, v) in self.slots[self.frame_range(i)].iter() {
-                    if *k == s {
-                        return match v {
-                            Some(v) => Ok(Some(v.dup())),
-                            None => Err(Error::name(crate::msg!("local '{}' read before assignment", self.syms.name(s)))),
-                        };
-                    }
-                }
-            }
+        if let Some(index) = self.local_slot(s) {
+            return match &self.slots[index].1 {
+                Some(v) => Ok(Some(v.dup())),
+                None => Err(Error::name(crate::msg!("local '{}' read before assignment", self.syms.name(s)))),
+            };
         }
         if self.cur_mod == 0 {
             if let Some(v) = self.global_ref(s) {
@@ -1477,9 +1470,20 @@ impl Interp {
     /// The global `s` of the running module (no frames, no qualified names): the module's own, then, for a name that starts with a dot,
     /// the system's.
     fn module_var(&self, s: SymId) -> Option<Value> {
+        if let Some((_, v)) = self.module_binding(s) {
+            return Some(v.clone());
+        }
+        if self.syms.name(s).starts_with('.') {
+            return self.global_ref(s).cloned();
+        }
+        None
+    }
+
+    /// The actual private binding, including names written in a classic module block.
+    fn module_binding(&self, s: SymId) -> Option<(SymId, &Value)> {
         let m = self.mslot(self.cur_mod).and_then(|i| self.modules.get(i))?;
         if let Ok(i) = m.vars.binary_search_by_key(&s, |e| e.0) {
-            return Some(m.vars[i].1.clone());
+            return Some((s, &m.vars[i].1));
         }
         // A classic `.module(:x)` block inside this module: a plain name finds the names the block defined (`gauss` finds `gauss`math`), and
         // a name the block wrote (`gauss`spline`) that the block does not define is the module's own plain name, as it is in the globals.
@@ -1489,12 +1493,9 @@ impl Interp {
             for (k, v) in &m.vars {
                 let kn = self.syms.name(*k);
                 if kn == base || kn.split_once('`').is_some_and(|(b, _)| b == base) {
-                    return Some(v.clone());
+                    return Some((*k, v));
                 }
             }
-        }
-        if self.syms.name(s).starts_with('.') {
-            return self.global_ref(s).cloned();
         }
         None
     }
@@ -1519,14 +1520,6 @@ impl Interp {
             m.classic = true;
         }
         Ok(())
-    }
-
-    /// Is `s` a global of the running scope (the module's own for a module, any name of the system's for the program)?
-    fn scope_has(&self, s: SymId) -> bool {
-        if self.cur_mod == 0 {
-            return self.has_global(s);
-        }
-        self.mslot(self.cur_mod).and_then(|i| self.modules.get(i)).is_some_and(|m| m.vars.binary_search_by_key(&s, |e| e.0).is_ok())
     }
 
     /// The running code is in a function of its own module (so a new name is that function's local), not at the top level of a file.
@@ -1770,33 +1763,32 @@ impl Interp {
             return self.qual_set(s, base, v, batch);
         }
         if !sym::is_arg(s) {
-            if self.shadow.get(s.0 as usize).copied().unwrap_or(0) > 0 {
-                let cm = self.cur_mod;
-                let tagged = !self.modules.is_empty();
-                let base = self.lex_base;
-                for i in (base..self.frames.len()).rev() {
-                    if tagged && self.fmods[i] != cm {
-                        continue;
-                    }
-                    let r = self.frame_range(i);
-                    let start = r.start;
-                    for (j, (k, slot)) in self.slots[r].iter_mut().enumerate() {
-                        if *k == s {
-                            if let Some(b) = batch { b.prior.push(PriorBinding::Slot(start + j, slot.take())); }
-                            *slot = Some(v);
-                            return Ok(());
-                        }
-                    }
-                }
+            if let Some(index) = self.local_slot(s) {
+                let slot = &mut self.slots[index].1;
+                if let Some(b) = batch { b.prior.push(PriorBinding::Slot(index, slot.take())); }
+                *slot = Some(v);
+                return Ok(());
             }
             if self.cur_mod == 0 {
-                if self.has_global(s) {
+                // A function writes the classic module binding it would read.
+                // Top-level assignment still defines a name in its current scope.
+                let target = if self.scopes.len() > 1 && self.in_fn() {
+                    self.resolve_global(s)
+                } else {
+                    self.has_global(s).then_some(s)
+                };
+                if let Some(target) = target {
+                    return self.assign_global_slot(target, v, false, batch);
+                }
+            } else {
+                if let Some((target, _)) = self.module_binding(s) {
+                    if target == s || self.in_fn() {
+                        return self.assign_global_slot(target, v, true, batch);
+                    }
+                }
+                if self.syms.name(s).starts_with('.') && self.has_global(s) {
                     return self.assign_global_slot(s, v, false, batch);
                 }
-            } else if self.scope_has(s) {
-                return self.assign_global_slot(s, v, true, batch);
-            } else if self.syms.name(s).starts_with('.') && self.has_global(s) {
-                return self.assign_global_slot(s, v, false, batch);
             }
         }
         // x, y and z are the arguments of the running function and are assignable like its
@@ -1844,7 +1836,7 @@ impl Interp {
     }
 
     fn is_defined(&self, s: SymId) -> bool {
-        self.shadow.get(s.0 as usize).copied().unwrap_or(0) > 0
+        self.local_slot(s).is_some()
             || if self.cur_mod == 0 { self.global_ref(s).is_some() } else { self.module_var(s).is_some() }
             // (a qualified name is looked up when it is used, and says what is missing then)
             || self.syms.qual_base(s).is_some()
@@ -1941,6 +1933,12 @@ impl Interp {
 
     // ----- evaluation --------------------------------------------------------------------------
 
+    // Isolate displacement of an old entry from the cache lookup and insertion logic.
+    #[inline(always)]
+    fn store_body_cache_entry(slot: &mut Option<(usize, NodeId, Value)>, entry: (usize, NodeId, Value)) {
+        *slot = Some(entry);
+    }
+
     /// A tree node as a value in function position: a leaf is its value, a name is the symbol,
     /// anything else is the node itself.
     #[cfg_attr(feature = "ram-hot", allow(unsafe_code), link_section = ".time_critical.klong_node_value")]
@@ -1955,13 +1953,13 @@ impl Interp {
                     if let Some((_, _, v)) = c.iter().flatten().find(|(t, n, _)| *t == key && *n == id) {
                         return v.clone();
                     }
-                    let v = Value::Fn(Rc::new(Func::Code { tree: tree.clone(), node: id }));
+                    let v = Value::Fn(Rc::new(Func::code(tree.clone(), id)));
                     let k = self.body_next.get() as usize % 8;
                     self.body_next.set(self.body_next.get().wrapping_add(1));
-                    c[k] = Some((key, id, v.clone()));
+                    Self::store_body_cache_entry(&mut c[k], (key, id, v.clone()));
                     return v;
                 }
-                Value::Fn(Rc::new(Func::Code { tree: tree.clone(), node: id }))
+                Value::Fn(Rc::new(Func::code(tree.clone(), id)))
             }
         }
     }
@@ -1984,10 +1982,27 @@ impl Interp {
 
     #[inline(never)]
     fn literal_value(&self, tree: &Rc<Tree>, id: NodeId) -> Value {
+        if matches!(tree.node(id), Node::Fn { has_args: false, .. }) {
+            if let Some(callback) = self.current_callback_scope() {
+                return Value::Fn(Rc::new(Func::Code { tree: tree.clone(), node: id, callback: Some(callback) }));
+            }
+        }
         if let Some((ctx, src, start, end, arity)) = Self::lazy_literal(tree, id) {
             return Value::Fn(Rc::new(Func::Lazy(crate::value::Lazy { source: src.clone(), start, end, ctx: ctx.clone(), arity, kgfn: tree.is_kgfn(id), has_params: false })));
         }
-        Value::Fn(Rc::new(Func::Code { tree: tree.clone(), node: id }))
+        Value::Fn(Rc::new(Func::code(tree.clone(), id)))
+    }
+
+    fn current_callback_scope(&self) -> Option<CallbackScope> {
+        let (frame, author) = self.frames.iter().enumerate().next_back()?;
+        Some(CallbackScope { frame, stamp: author.stamp, base: self.lex_base })
+    }
+
+    fn callback_base(&self, callback: Option<CallbackScope>) -> usize {
+        match callback {
+            Some(scope) if self.frames.get(scope.frame).is_some_and(|f| f.stamp == scope.stamp) => scope.base,
+            _ => self.lex_base,
+        }
     }
 
     /// What `resolve` makes of a function kept as text: its body, parsed now, and its arity (apart, so that the frame of `resolve`, which is
@@ -2012,7 +2027,6 @@ impl Interp {
             }
         };
         let saved = core::mem::replace(&mut self.cur_mod, tree.module.get());
-        let base = core::mem::replace(&mut self.lex_base, 0);
         let r = match self.open_fn_frame(n, f.clone(), &[]) {
             Ok(()) => {
                 let r = self.eval(&tree, node, true);
@@ -2021,7 +2035,6 @@ impl Interp {
             }
             Err(e) => Err(e),
         };
-        self.lex_base = base;
         self.cur_mod = saved;
         r
     }
@@ -2069,7 +2082,7 @@ impl Interp {
     fn is_fn_value(v: &Value) -> bool {
         match v {
             Value::Fn(f) => match &**f {
-                Func::Code { tree, node } => tree.is_kgfn(*node),
+                Func::Code { tree, node, .. } => tree.is_kgfn(*node),
                 Func::Lazy(l) => l.kgfn,
                 _ => true,
             },
@@ -2210,7 +2223,10 @@ impl Interp {
         self.eval_value(tree, id, call, false)
     }
 
-    #[inline(always)]
+    // An unoptimized host caller may evaluate several operands. Keeping the
+    // evaluator's temporaries in their own frame lets those calls reuse it.
+    #[cfg_attr(all(feature = "std", debug_assertions), inline(never))]
+    #[cfg_attr(not(all(feature = "std", debug_assertions)), inline(always))]
     fn eval_value(&mut self, tree: &Rc<Tree>, id: NodeId, call: bool, forward_float: bool) -> Result<Value> {
         self.eval_with(tree, id, forward_float, |ip| ip.eval_node(tree, id, call))
     }
@@ -2272,34 +2288,7 @@ impl Interp {
     #[cfg(feature = "speed")]
     #[inline(always)]
     fn eval_op(&mut self, tree: &Rc<Tree>, id: NodeId, call: bool) -> Result<Value> {
-        #[cfg(feature = "host")]
-        let plain = !self.post;
-        #[cfg(not(feature = "host"))]
-        let plain = true;
-        // (only where `eval` would record nothing: no new deepest evaluation, no new deepest stack; the statistics and the place where a
-        // limit is met are what they are without this)
-        if plain
-            && self.depth < self.cfg.max_depth
-            && self.depth < self.max_depth_seen
-            && self.stack_base.abs_diff(stack_here()) <= self.checked_stack_window()
-            && Tree::is_real(id)
-        {
-            match tree.node(id) {
-                Node::Lit(v) => return Ok(v.dup()),
-                Node::Sym(s) => {
-                    if let Ok(Some(v)) = self.lookup(*s) {
-                        return Ok(v);
-                    }
-                }
-                Node::Dyad { op, l, r, missing: false } => {
-                    if let Some(v) = self.leaf_dyad(tree, *op, *l, *r) {
-                        return Ok(v);
-                    }
-                }
-                _ => {}
-            }
-        }
-        self.eval(tree, id, call)
+        eval_operand_leaf!(self, tree, id, call)
     }
 
     /// An arithmetic or comparison dyad whose operands are literals and names holding numbers, such as `x<2` and `n-1`: its value without the
@@ -2592,6 +2581,9 @@ impl Interp {
             return e.0.host_dyad(self, glyph, x, y);
         }
         if let Value::Ext(e) = y {
+            if matches!(glyph, "@" | ":@") && matches!(x, Value::Fn(_) | Value::Sym(_)) {
+                return Some(self.apply_at(x, y.clone()));
+            }
             return e.0.host_dyad(self, glyph, x, y);
         }
         None
@@ -2641,63 +2633,69 @@ impl Interp {
         if def.glyph == "::" {
             return self.eval_define(tree, id, l, r);
         }
-        // right to left
-        // a right operand that is missing (strict level 0 warned of it): nothing, which is `:undefined` here, as KlongPy has None
+        // In legacy mode a missing right operand is read as undefined.
         let nothing = !Tree::is_real(r);
-        let y = if nothing { Value::Undefined } else { self.eval_op(tree, r, false)? };
-        #[cfg(not(any(feature = "speed", feature = "heap-tags")))]
-        if def.glyph == "::" {
-            let v = self.define(tree, l, y).map_err(|e| self.at_operator(tree, id, e));
-            if nothing {
-                self.void = true;
-            }
-            return v;
-        }
-        #[cfg(feature = "host")]
-        if self.host_op.is_some() && matches!(def.glyph, "\u{2207}" | ":>") {
-            return self.eval_gradient_dyad(tree, id, def.glyph, l, r, y);
-        }
-        let x = self.eval_op(tree, l, false)?;
-        #[cfg(feature = "host")]
-        if let Some(r) = self.host_numeric.as_ref().and_then(|h| h(def.glyph, &x, Some(&y))) {
-            return r.map_err(|e| self.at_operator(tree, id, e));
-        }
-        #[cfg(feature = "speed")]
-        if SUM_PRODUCT {
-            // A provider may want to adopt the intermediate array or handle +/ itself.
-            #[cfg(feature = "host")]
-            let native = !self.post && self.host_numeric.is_none();
-            #[cfg(not(feature = "host"))]
-            let native = true;
-            if let (true, Value::Flts(a), Value::Flts(b)) = (native, &x, &y) {
-                if a.rank() == 1 && b.rank() == 1 && !a.data.is_empty() && a.len() == b.len() {
-                    return Ok(Value::Flt((self.dot_kernel)(&a.data, &b.data)));
+        eval_dyad_operands!(
+            right y = self.eval_op(tree, r, false),
+            missing nothing => Value::Undefined,
+            after_right {
+                #[cfg(not(any(feature = "speed", feature = "heap-tags")))]
+                if def.glyph == "::" {
+                    let result = self.define(tree, l, y).map_err(|e| self.at_operator(tree, id, e));
+                    if nothing {
+                        self.void = true;
+                    }
+                    return result;
                 }
-            }
-        }
-        // two numbers (the call-heavy programs): the arithmetic and the comparisons without the pairing routine
-        #[cfg(feature = "speed")]
-        if let Some(v) = ops::scalar_pair(def.atomic, &x, &y) {
-            // (both are numbers: nothing to release)
-            core::mem::forget(x);
-            core::mem::forget(y);
-            return Ok(v);
-        }
-        // an operand that is a temporary array is the result's buffer
-        #[cfg(feature = "speed")]
-        let (x, y) = match crate::fast::array_owned(def.atomic, x, y) {
-            Ok(v) => return Ok(v),
-            Err(p) => p,
-        };
-        #[cfg(feature = "host")]
-        if let Some(r) = self.ext_dyad(def.glyph, &x, &y) {
-            return r.map_err(|e| self.at_operator(tree, id, e));
-        }
-        match def.atomic {
-            Some(a) => ops::atomic(&self.syms, a, &x, &y),
-            None => f(self, x, y),
-        }
-        .map_err(|e| self.at_operator(tree, id, e))
+                #[cfg(feature = "host")]
+                if self.host_op.is_some() && matches!(def.glyph, "\u{2207}" | ":>") {
+                    return self.eval_gradient_dyad(tree, id, def.glyph, l, r, y);
+                }
+            },
+            left x = self.eval_op(tree, l, false),
+            apply {
+                #[cfg(feature = "host")]
+                if let Some(r) = self.host_numeric.as_ref().and_then(|h| h(def.glyph, &x, Some(&y))) {
+                    return r.map_err(|e| self.at_operator(tree, id, e));
+                }
+                #[cfg(feature = "speed")]
+                if SUM_PRODUCT {
+                    // A provider may want to adopt the intermediate array or handle +/ itself.
+                    #[cfg(feature = "host")]
+                    let native = !self.post && self.host_numeric.is_none();
+                    #[cfg(not(feature = "host"))]
+                    let native = true;
+                    if let (true, Value::Flts(a), Value::Flts(b)) = (native, &x, &y) {
+                        if a.rank() == 1 && b.rank() == 1 && !a.data.is_empty() && a.len() == b.len() {
+                            return Ok(Value::Flt((self.dot_kernel)(&a.data, &b.data)));
+                        }
+                    }
+                }
+                // two numbers (the call-heavy programs): the arithmetic and the comparisons without the pairing routine
+                #[cfg(feature = "speed")]
+                if let Some(v) = ops::scalar_pair(def.atomic, &x, &y) {
+                    // (both are numbers: nothing to release)
+                    core::mem::forget(x);
+                    core::mem::forget(y);
+                    return Ok(v);
+                }
+                // an operand that is a temporary array is the result's buffer
+                #[cfg(feature = "speed")]
+                let (x, y) = match crate::fast::array_owned(def.atomic, x, y) {
+                    Ok(v) => return Ok(v),
+                    Err(p) => p,
+                };
+                #[cfg(feature = "host")]
+                if let Some(r) = self.ext_dyad(def.glyph, &x, &y) {
+                    return r.map_err(|e| self.at_operator(tree, id, e));
+                }
+                match def.atomic {
+                    Some(a) => ops::atomic(&self.syms, a, &x, &y),
+                    None => f(self, x, y),
+                }
+                .map_err(|e| self.at_operator(tree, id, e))
+            },
+        )
     }
 
     /// For `v::v,y` and `v::v:=y`, update unique storage when the primitive
@@ -2784,23 +2782,12 @@ impl Interp {
         if self.syms.qual_base(s).is_some() {
             return None;
         }
-        if self.shadow.get(s.0 as usize).copied().unwrap_or(0) > 0 {
-            let cm = self.cur_mod;
-            let tagged = !self.modules.is_empty();
-            let base = self.lex_base;
-            for i in (base..self.frames.len()).rev() {
-                if tagged && self.fmods[i] != cm {
-                    continue;
-                }
-                let r = self.frame_range(i);
-                if let Some(p) = self.slots[r.clone()].iter().position(|(k, _)| *k == s) {
-                    return self.slots[r.start + p].1.as_mut();
-                }
-            }
+        if let Some(index) = self.local_slot(s) {
+            return self.slots[index].1.as_mut();
         }
         // Module globals have their own lookup rules (including classic module
         // names and system fallbacks). Leave them to lookup and assign.
-        if self.cur_mod != 0 {
+        if self.cur_mod != 0 || self.scopes.len() > 1 {
             return None;
         }
         self.globals.get_mut(s.0 as usize)?.as_mut()
@@ -2964,121 +2951,6 @@ impl Interp {
 
     // ----- calls ---------------------------------------------------------------------------------
 
-    /// One pass of KlongPy's `_resolve_fn`: a name becomes the function it names; a function
-    /// node becomes its callee, and the arguments a projection holds join the layers.
-    #[inline(never)]
-    #[cfg_attr(feature = "ram-hot", allow(unsafe_code), link_section = ".time_critical.klong_resolve")]
-    fn resolve(&mut self, f: &mut Value, layers: &mut Vec<Layer>, arity: &mut u8, node: &mut bool, calling: bool) -> Result<()> {
-        if let Value::Sym(s) = *f {
-            // (`x.a` as the body of a function names an entry of its argument, which is bound only when the body runs: like `x`)
-            let found = match self.lookup(s) {
-                Err(e) if e.kind == Kind::Name && self.syms.qual_base(s).is_some_and(sym::is_arg) => None,
-                r => r?,
-            };
-            match found {
-                Some(v) => {
-                    // a call of a name whose value is not a function (KlongPy `_resolve_fn`)
-                    if calling && !*node && s != sym::DOT_F && !Self::is_callable(&v) && !self.names_function(&v, s)? {
-                        return Err(self.not_a_function(s, &v));
-                    }
-                    if Self::is_fn_value(&v) || !sym::is_arg(s) {
-                        *f = v;
-                        *node = false;
-                    } else {
-                        // x, y or z holds a value that is not a function. If it is a symbol
-                        // naming a function, call the function it names.
-                        let mut g = None;
-                        if let Value::Sym(t) = v {
-                            if !sym::is_arg(t) {
-                                if let Ok(Some(w)) = self.lookup(t) {
-                                    if Self::is_fn_value(&w) {
-                                        g = Some(w);
-                                    }
-                                }
-                            }
-                        }
-                        match g {
-                            Some(w) => {
-                                *f = w;
-                                *node = false;
-                            }
-                            None => {
-                                if calling && !*node && !Self::is_callable(&v) {
-                                    return Err(self.not_a_function(s, &v));
-                                }
-                                return Ok(());
-                            }
-                        }
-                    }
-                }
-                None => {
-                    if !sym::is_arg(s) && !self.syms.qual_base(s).is_some_and(sym::is_arg) {
-                        let name = self.syms.name(s);
-                        #[cfg(feature = "kgpy-only")]
-                        if let Some(e) = self.needs_kgpy(s) {
-                            return Err(e);
-                        }
-                        let e = Error::name(crate::msg!("undefined function: {}", name));
-                        // a system function this build does not have (docs/native/index.md)
-                        return Err(if name.starts_with('.') && cfg!(not(feature = "host")) { e.with_hint(crate::msg!("{} is not available on this build", name)) } else { e });
-                    }
-                }
-            }
-        }
-        if *arity > 0 {
-            let mut next = None;
-            if let Value::Fn(func) = &*f {
-                match &**func {
-                    Func::Code { tree, node: id } => {
-                        if let Node::Fn { a, args, has_args, arity: fa, .. } = tree.node(*id) {
-                            if !*has_args {
-                                // ({:x} at level 2 is a function whose body is the symbol, not a function that is the symbol's value)
-                                if !(self.cfg.strict == 2 && matches!(tree.node(*a), Node::QSym(_))) {
-                                    next = Some((self.node_value(tree, *a), *fa));
-                                }
-                            } else if tree.ids(*args).contains(&NONE.0) {
-                                try_push(layers, Layer::Tree(tree.clone(), *args))?;
-                                next = Some((self.node_value(tree, *a), *fa));
-                            }
-                        }
-                    }
-                    Func::Lazy(l) => next = self.lazy_next(l)?,
-                    Func::Proj { f: callee, args, .. } => {
-                        if args.iter().any(|q| matches!(q, Slot::Hole)) {
-                            let mut held = try_vec(args.len())?;
-                            held.extend(args.iter().cloned());
-                            try_push(layers, Layer::Slots(held))?;
-                            next = Some((callee.clone(), args.len().min(255) as u8));
-                        }
-                    }
-                    Func::Native { .. } => {}
-                }
-            }
-            if let Some((g, fa)) = next {
-                *f = g;
-                *arity = fa;
-                *node = true;
-            }
-        }
-        Ok(())
-    }
-
-    /// Whether a pass of `resolve` could change `f`: a name, a function literal or projection or a function kept as text. Native functions and
-    /// code whose node is not a call node are what it leaves as they are.
-    #[cfg(feature = "speed")]
-    #[inline(always)]
-    fn resolves_further(f: &Value) -> bool {
-        match f {
-            Value::Sym(_) => true,
-            Value::Fn(func) => match &**func {
-                Func::Code { tree, node } => matches!(tree.node(*node), Node::Fn { .. }),
-                Func::Native { .. } => false,
-                _ => true,
-            },
-            _ => false,
-        }
-    }
-
     /// (The lists are as long as a call has arguments, which the program decides.)
     fn layer_args(layer: Layer) -> Result<Vec<Option<Arg>>> {
         Ok(match layer {
@@ -3182,7 +3054,7 @@ impl Interp {
     #[cfg_attr(feature = "ram-hot", allow(unsafe_code), link_section = ".time_critical.klong_params_of")]
     fn params_of(f: &Value) -> Option<(Rc<Tree>, Range)> {
         if let Value::Fn(func) = f {
-            if let Func::Code { tree, node } = &**func {
+            if let Func::Code { tree, node, .. } = &**func {
                 if let Node::Body { params, has_params: true, .. } = tree.node(*node) {
                     return Some((tree.clone(), *params));
                 }
@@ -3194,7 +3066,7 @@ impl Interp {
     /// The arity of a function written as a literal (`{x+y}`): how many arguments it takes; 0 for anything else.
     fn literal_arity(f: &Value) -> u8 {
         if let Value::Fn(func) = f {
-            if let Func::Code { tree, node } = &**func {
+            if let Func::Code { tree, node, .. } = &**func {
                 if let Node::Fn { has_args: false, arity, .. } = tree.node(*node) {
                     return *arity;
                 }
@@ -3205,9 +3077,15 @@ impl Interp {
         0
     }
 
-    #[cfg(feature = "wide-args")]
     fn is_wild(f: &Value) -> bool {
         matches!(f, Value::Fn(func) if matches!(&**func, Func::Native { arity, .. } if *arity == WILDCARD))
+    }
+
+    fn check_wild_width(f: &Value, n: usize) -> Result<()> {
+        if !cfg!(feature = "wide-args") && n > 3 && Self::is_wild(f) {
+            return Err(Error::arity(crate::msg!("system calls support at most 3 arguments on this build, got {}", n)));
+        }
+        Ok(())
     }
 
     /// Argument `k` (written as node `q`) of a call of `f` is a function literal with no parameters, and `f` is a system function that
@@ -3250,37 +3128,38 @@ impl Interp {
         }
     }
 
-    /// KlongPy `_resolve_deeper`: more than three projections; the result stands only if it
-    /// is a function with named parameters.
+    /// Resolve the remaining callee after the initial passes have collected three
+    /// projection layers. Commit a completed lookup and its additional layers together.
     #[inline(never)]
     fn resolve_deeper(&mut self, f: &mut Value, layers: &mut Vec<Layer>, arity: &mut u8, node: &mut bool) -> Result<()> {
         let mut g = f.clone();
         let mut g_arity = *arity;
         let mut g_node = *node;
         let before = layers.len();
+        let mut settled = false;
         for _ in 0..256 {
             let n = layers.len();
             let was = g_arity;
             let prev = g.clone();
             self.resolve(&mut g, layers, &mut g_arity, &mut g_node, false)?;
             if layers.len() == n && was == g_arity && same_value(&prev, &g) {
+                settled = true;
                 break;
             }
         }
-        // A function with named parameters, or the body of a function of x, y and z under more
-        // projections than three passes go through (a short call is one).
+        // A settled code node can be an operator or call expression in the
+        // body of a classic function.
         let reached_body = !same_value(f, &g)
             && match &g {
                 Value::Sym(_) => false,
                 Value::Fn(func) => match &**func {
-                    Func::Code { tree, node } => !tree.is_kgfn(*node),
+                    Func::Code { .. } | Func::Native { .. } => true,
                     Func::Lazy(l) => !l.kgfn,
                     Func::Proj { .. } => false,
-                    Func::Native { .. } => true,
                 },
                 _ => true,
             };
-        if Self::params_of(&g).is_some() || reached_body {
+        if settled && reached_body {
             *f = g;
             *arity = g_arity;
             *node = g_node;
@@ -3288,190 +3167,6 @@ impl Interp {
             layers.truncate(before);
         }
         Ok(())
-    }
-
-    /// The call `f(a;b)` of a name that holds a function literal, with as many arguments as the function takes: the same call as `eval_call_in`
-    /// makes, without the layers and the passes of `resolve` (what they would do here is to find the body of the literal). `None`, with
-    /// nothing evaluated, for every other call, and for a short or long one, which `eval_call_in` answers.
-    #[cfg(feature = "speed")]
-    #[inline(never)]
-    fn call_named(&mut self, tree: &Rc<Tree>, id: NodeId) -> Option<Result<Value>> {
-        let (a, args) = match tree.node(id) {
-            Node::Fn { a, args, has_args: true, arity, literal: false, .. } if *arity > 0 => (*a, *args),
-            _ => return None,
-        };
-        let s = match tree.node(a) {
-            Node::Sym(s) if !sym::is_arg(*s) && self.syms.qual_base(*s).is_none() => *s,
-            _ => return None,
-        };
-        let f = match self.lookup(s) {
-            Ok(Some(f @ Value::Fn(_))) => f,
-            _ => return None,
-        };
-        let Value::Fn(func) = &f else { return None };
-        let Func::Code { tree: ft, node: fnode } = &**func else { return None };
-        let (body, fa) = match ft.node(*fnode) {
-            // (a body that is a name, a constant or a function literal is resolved further: not here)
-            Node::Fn { a: body, has_args: false, arity: fa, .. }
-                if Tree::is_real(*body) && !matches!(ft.node(*body), Node::Lit(_) | Node::Sym(_) | Node::QSym(_) | Node::OpVal { .. } | Node::Fn { .. }) =>
-            {
-                (*body, *fa)
-            }
-            _ => return None,
-        };
-        let ids = tree.ids(args);
-        let n = ids.len();
-        if ids.contains(&NONE.0) {
-            return None;
-        }
-        let g = self.node_value(ft, body);
-        if let Some((ptree, params)) = Self::params_of(&g) {
-            if n != params.len as usize {
-                return None;
-            }
-            for (k, &q) in ids.iter().enumerate() {
-                let v = self.eval_op(tree, NodeId(q), true);
-                let v = match self.args_or(k, v) {
-                    Ok(v) => v,
-                    Err(e) => return Some(Err(e)),
-                };
-                if let Err(e) = self.arg(k, SymId(ptree.ids(params)[k]), v) {
-                    return Some(Err(e));
-                }
-            }
-            return Some(self.run_fn(g, n));
-        }
-        #[cfg(feature = "wide-args")]
-        if n > 3 {
-            return None;
-        }
-        if n != fa as usize {
-            return None;
-        }
-        for (k, &q) in ids.iter().take(3).enumerate() {
-            let v = self.eval_op(tree, NodeId(q), true);
-            let v = match self.args_or(k, v) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
-            if let Err(e) = self.arg(k, SymId(k as u32), v) {
-                return Some(Err(e));
-            }
-        }
-        Some(self.run_fn(g, n.min(3)))
-    }
-
-    /// Evaluate a call node (KlongPy `_eval_fn`). The arguments are expressions; they are
-    /// evaluated here, once, after projections are merged.
-    #[inline(never)]
-    #[cfg_attr(feature = "ram-hot", allow(unsafe_code), link_section = ".time_critical.klong_eval_call")]
-    fn eval_call(&mut self, tree: &Rc<Tree>, id: NodeId) -> Result<Value> {
-        #[cfg(feature = "speed")]
-        if let Some(r) = self.call_named(tree, id) {
-            return r;
-        }
-        let mut layers = self.layer_pool.pop().unwrap_or_default();
-        let r = self.eval_call_in(tree, id, &mut layers);
-        layers.clear();
-        if self.layer_pool.len() < 16 && layers.capacity() <= 8 {
-            self.layer_pool.push(layers);
-        }
-        r
-    }
-
-    #[inline(never)]
-    #[cfg_attr(feature = "ram-hot", allow(unsafe_code), link_section = ".time_critical.klong_eval_call_in")]
-    fn eval_call_in(&mut self, tree: &Rc<Tree>, id: NodeId, layers: &mut Vec<Layer>) -> Result<Value> {
-        let (a, args, has_args, arity0, calling, literal) = match tree.node(id) {
-            // (a written call, not the evaluation of a body that is a bare name, and not the call of a literal)
-            Node::Fn { a, args, has_args, arity, literal, .. } => (*a, *args, *has_args, *arity, *has_args && !*literal, *literal),
-            _ => return Err(Error::internal("not a call")),
-        };
-        if !has_args && self.cfg.strict == 2 {
-            if let Node::QSym(s) = tree.node(a) {
-                // {:foo}: the body is a quoted symbol, and this is its evaluation
-                return Ok(Value::Sym(*s));
-            }
-        }
-        if literal && self.cfg.strict == 2 {
-            if let Node::QSym(s) = tree.node(a) {
-                // {:x}(1): a function whose body is the quoted symbol; it gives the symbol (the arguments are not read)
-                return Ok(Value::Sym(*s));
-            }
-        }
-        let mut f = self.node_value(tree, a);
-        let mut arity = arity0;
-        let mut node = false;
-        try_push(layers, if has_args { Layer::Tree(tree.clone(), args) } else { Layer::None })?;
-        // three passes as there are at most three arguments: x, y and z
-        self.resolve(&mut f, layers, &mut arity, &mut node, calling)?;
-        // (a pass over a function that is its own callee changes nothing: a native function, or code that is not a call node)
-        #[cfg(feature = "speed")]
-        for _ in 0..2 {
-            if !Self::resolves_further(&f) {
-                break;
-            }
-            self.resolve(&mut f, layers, &mut arity, &mut node, calling)?;
-        }
-        #[cfg(not(feature = "speed"))]
-        {
-            self.resolve(&mut f, layers, &mut arity, &mut node, calling)?;
-            self.resolve(&mut f, layers, &mut arity, &mut node, calling)?;
-        }
-
-        if layers.len() == 1 {
-            // the common case: no projection involved
-            let ids = if has_args { tree.ids(args) } else { &[] };
-            let n = ids.len();
-            if let Some((ptree, params)) = Self::params_of(&f) {
-                let m = params.len as usize;
-                let given = ids.iter().filter(|&&q| q != NONE.0).count();
-                if n != m {
-                    if n > m || !node {
-                        return Err(self.too_many(&self.node_value(tree, a), m, given));
-                    }
-                    return self.projection(tree, id, None, m);
-                }
-                if ids.contains(&NONE.0) {
-                    return self.projection(tree, id, None, m);
-                }
-                for (k, &q) in ids.iter().enumerate() {
-                    let v = self.eval_op(tree, NodeId(q), true);
-                    let v = self.args_or(k, v)?;
-                    self.arg(k, SymId(ptree.ids(params)[k]), v)?;
-                }
-                return self.run_fn(f, n);
-            }
-            // `f()`: written with no argument, a function of one to three arguments is called short, which is a projection
-            let arity = if n == 0 && calling { arity.max(Self::literal_arity(&f)) } else { arity };
-            if n < arity as usize || ids.contains(&NONE.0) {
-                // a short call (fewer arguments than the function takes, or an argument left
-                // empty): a projection, at every strict level
-                return self.projection(tree, id, None, arity as usize);
-            }
-            if n > arity as usize && self.cfg.strict == 2 && !Self::is_native(&f) {
-                return Err(self.too_many(&self.node_value(tree, a), arity as usize, n));
-            }
-            for (k, &q) in ids.iter().take(3).enumerate() {
-                let v = self.eval_op(tree, NodeId(q), !self.is_function_slot(tree, &f, k, q));
-                let v = self.args_or(k, v)?;
-                self.arg(k, SymId(k as u32), v)?;
-            }
-            #[cfg(feature = "wide-args")]
-            if n > 3 && Self::is_wild(&f) {
-                // HOST: a system function of any arity is given every argument written
-                let mut extra = Vec::new();
-                for &q in &ids[3..] {
-                    let v = self.eval(tree, NodeId(q), true);
-                    extra.push(self.args_or(3, v)?);
-                }
-                self.extra_args = extra;
-            }
-            return self.run_fn(f, n.min(3));
-        }
-
-        let callee = self.node_value(tree, a);
-        self.eval_call_slow(tree, id, layers, callee, f, arity, node)
     }
 
     /// A call that goes through projections: its layers merged. Apart from the common case, which is
@@ -3519,6 +3214,7 @@ impl Interp {
         if n > arity as usize && self.cfg.strict == 2 && !Self::is_native(&f) {
             return Err(self.too_many(&callee, arity as usize, n));
         }
+        Self::check_wild_width(&f, n)?;
         let mut c = 0;
         for (k, q) in merged.iter().take(3).enumerate() {
             if let Some(a) = q {
@@ -3540,12 +3236,12 @@ impl Interp {
         self.run_fn(f, c)
     }
 
-    /// The callee to store in a projection: as written, except that x, y, z and .f are
-    /// replaced by what they hold now (they mean something else when it is completed).
+    /// Preserve callees supplied by a local or module binding even when the
+    /// caller completing the projection cannot see that binding.
     fn projected_callee(&mut self, a: Value) -> Value {
         if let Value::Sym(s) = a {
             // (a projection made in a module, or of a qualified name, holds the function: it is completed wherever it was passed to)
-            if sym::is_arg(s) || s == sym::DOT_F || self.cur_mod != 0 || self.syms.qual_base(s).is_some() {
+            if sym::is_arg(s) || s == sym::DOT_F || self.cur_mod != 0 || self.syms.qual_base(s).is_some() || self.local_slot(s).is_some() {
                 if let Ok(Some(v)) = self.lookup(s) {
                     if sym::is_arg(s) || s == sym::DOT_F || Self::is_fn_value(&v) {
                         return v;
@@ -3569,11 +3265,10 @@ impl Interp {
     /// completed (legacy: a::1;g::f(a;);a::2 completes with 2).
     #[inline(never)]
     fn projection(&mut self, tree: &Rc<Tree>, id: NodeId, merged_holes: Option<usize>, need: usize) -> Result<Value> {
-        let as_written = Value::Fn(Rc::new(Func::Code { tree: tree.clone(), node: id }));
-        let (a, ids) = match tree.node(id) {
-            Node::Fn { a, args, has_args: true, .. } => (*a, tree.ids(*args)),
+        let (a, ids, inline_literal) = match tree.node(id) {
+            Node::Fn { a, args, has_args: true, literal, .. } => (*a, tree.ids(*args), *literal),
             // not a call: a function value
-            _ => return Ok(as_written),
+            _ => return Ok(self.literal_value(tree, id)),
         };
         let own_holes = ids.iter().filter(|&&q| q == NONE.0).count();
         let pad = match merged_holes {
@@ -3589,7 +3284,7 @@ impl Interp {
         } else {
             let callee_is_arg = matches!(tree.node(a), Node::Sym(s) if sym::is_arg(*s));
             if pad == 0 && !callee_is_arg {
-                return Ok(as_written);
+                return Ok(Value::Fn(Rc::new(Func::code(tree.clone(), id))));
             }
             for &q in ids {
                 try_push(&mut slots, if q == NONE.0 { Slot::Hole } else { Slot::Code(tree.clone(), NodeId(q)) })?;
@@ -3598,7 +3293,10 @@ impl Interp {
         for _ in 0..pad {
             try_push(&mut slots, Slot::Hole)?;
         }
-        let callee = self.projected_callee(self.node_value(tree, a));
+        let callee = match inline_literal.then(|| self.current_callback_scope()).flatten() {
+            Some(callback) => Value::Fn(Rc::new(Func::Code { tree: tree.clone(), node: a, callback: Some(callback) })),
+            None => self.projected_callee(self.node_value(tree, a)),
+        };
         self.make_projection(callee, slots)
     }
 
@@ -3631,13 +3329,28 @@ impl Interp {
     /// callbacks of the embedder) goes through here. With fewer values than the function takes,
     /// the unapplied call is the result.
     pub fn apply(&mut self, f: &Value, values: Vec<Value>, arity: Option<u8>) -> Result<Value> {
-        #[cfg(feature = "host")]
+        self.apply_values(f, values, arity, false)
+    }
+
+    pub(crate) fn apply_at(&mut self, f: &Value, args: Value) -> Result<Value> {
+        let args = match args.host_items() {
+            Some(items) => items?,
+            None => args,
+        };
+        let values = if args.is_list() { args.items()? } else { alloc::vec![args] };
+        self.apply_values(f, values, Some(1), true)
+    }
+
+    fn apply_values(&mut self, f: &Value, values: Vec<Value>, arity: Option<u8>, project_named: bool) -> Result<Value> {
+        #[cfg(feature = "std")]
+        let _scope = self.evaluation_state.enter(self.cfg.max_nest, self.running != 0);
+        #[cfg(feature = "std")]
         if self.running == 0 {
-            // HOST: a call made from outside an evaluation (another thread, Python) is a program of its own: it sets the stack
+            // A call outside an evaluation is a program of its own: it sets the stack
             // base as `run` does
-            return self.apply_top(f, values, arity);
+            return self.apply_top(f, values, arity, project_named);
         }
-        self.apply_in(f, values, arity)
+        self.apply_in(f, values, arity, project_named)
     }
 
     /// Apply a typed wire request, forwarding plain name results without
@@ -3650,15 +3363,13 @@ impl Interp {
         result
     }
 
-    #[cfg(feature = "host")]
+    #[cfg(feature = "std")]
     #[cold]
     #[inline(never)]
-    fn apply_top(&mut self, f: &Value, values: Vec<Value>, arity: Option<u8>) -> Result<Value> {
-        crate::value::set_max_nest(self.cfg.max_nest);
+    fn apply_top(&mut self, f: &Value, values: Vec<Value>, arity: Option<u8>, project_named: bool) -> Result<Value> {
         self.stack_base = stack_here();
-        let _ = crate::value::take_deferred();
         self.running += 1;
-        let r = self.apply_in(f, values, arity);
+        let r = self.apply_in(f, values, arity, project_named);
         self.running -= 1;
         if self.running == 0 {
             self.release_caches();
@@ -3672,7 +3383,10 @@ impl Interp {
     #[cfg(feature = "speed")]
     pub(crate) fn fast_body(&mut self, f: &Value, given: usize) -> Option<Value> {
         if let Value::Fn(func) = f {
-            if let Func::Code { tree, node: id } = &**func {
+            if let Func::Code { tree, node: id, callback } = &**func {
+                if self.callback_base(*callback) != self.lex_base {
+                    return None;
+                }
                 if let Node::Fn { a, has_args: false, arity, .. } = tree.node(*id) {
                     let plain = match tree.node(*a) {
                         Node::Fn { has_args, args, .. } => *has_args && !tree.ids(*args).contains(&NONE.0),
@@ -3728,7 +3442,16 @@ impl Interp {
         self.apply(f, v, None)
     }
 
-    fn apply_in(&mut self, f: &Value, values: Vec<Value>, arity: Option<u8>) -> Result<Value> {
+    /// Place already evaluated arguments in the named parameter slots. The caller checks the arity.
+    #[inline]
+    fn bind_named_values(&mut self, params: &[u32], values: Vec<Value>) -> Result<()> {
+        for (k, v) in values.into_iter().enumerate() {
+            self.arg(k, SymId(params[k]), v)?;
+        }
+        Ok(())
+    }
+
+    fn apply_in(&mut self, f: &Value, values: Vec<Value>, arity: Option<u8>, project_named: bool) -> Result<Value> {
         if let Value::Prim(op) = f {
             let mut it = values.into_iter();
             return match (it.next(), it.next()) {
@@ -3752,15 +3475,7 @@ impl Interp {
                 Some(Layer::Vals(v)) => v,
                 _ => Vec::new(),
             };
-            if let Some((ptree, params)) = Self::params_of(&g) {
-                if given != params.len as usize {
-                    return Err(self.too_many(f, params.len as usize, given));
-                }
-                for (k, v) in values.into_iter().enumerate() {
-                    self.arg(k, SymId(ptree.ids(params)[k]), v)?;
-                }
-                return self.run_fn(g, given);
-            }
+            apply_named_ready!(self, f, g, values, given, project_named);
             if given < f_arity as usize {
                 // a short call is a projection
                 return self.value_projection(f, values, f_arity as usize - given);
@@ -3768,6 +3483,7 @@ impl Interp {
             if given > f_arity as usize && self.cfg.strict == 2 && !Self::is_native(&g) {
                 return Err(self.too_many(f, f_arity as usize, given));
             }
+            Self::check_wild_width(&g, given)?;
             #[cfg(feature = "wide-args")]
             let mut values = values;
             #[cfg(feature = "wide-args")]
@@ -3802,7 +3518,11 @@ impl Interp {
                 return Err(self.too_many(f, m, n));
             }
             if holes > 0 {
-                return Err(self.too_many(f, given + holes, given));
+                return if project_named {
+                    self.value_projection(f, keep, holes)
+                } else {
+                    Err(self.too_many(f, given + holes, given))
+                };
             }
             let mut c = 0;
             for (k, q) in merged.iter().enumerate() {
@@ -3819,6 +3539,7 @@ impl Interp {
             // the values do not fill the projection: a projection over the slots that are left
             return self.value_projection(f, keep, holes);
         }
+        Self::check_wild_width(&g, n)?;
         let mut c = 0;
         for (k, q) in merged.iter().take(3).enumerate() {
             if let Some(a) = q {
@@ -3840,78 +3561,6 @@ impl Interp {
         self.run_fn(g, c)
     }
 
-    /// Run a resolved function with its arguments bound in `frame` (KlongPy `_run_fn`): declare
-    /// its locals, set `.f`, evaluate the body in a new frame.
-    #[inline(never)]
-    #[cfg_attr(feature = "ram-hot", allow(unsafe_code), link_section = ".time_critical.klong_run_fn")]
-    fn run_fn(&mut self, f: Value, n: usize) -> Result<Value> {
-        // (the `n` arguments are on top of the slots: every way out gives them back or makes them the frame, which `pop_frame` gives back)
-        if let Err(e) = self.tick() {
-            self.drop_args(n);
-            return Err(e);
-        }
-        let func = match &f {
-            Value::Fn(func) => func.clone(),
-            Value::Sym(s) => {
-                let s = *s;
-                return self.run_name(f, s, n);
-            }
-            _ => {
-                self.drop_args(n);
-                return Ok(f);
-            }
-        };
-        match &*func {
-            Func::Code { tree, node } => match tree.node(*node) {
-                Node::Body { stmts, locals, has_params, .. } => {
-                    let locals = tree.ids(*locals);
-                    let saved = core::mem::replace(&mut self.cur_mod, tree.module.get());
-                    // (a function with named parameters sees its own frame and not the callers': nothing between here and the restore returns early)
-                    if let Err(e) = self.open_fn_frame(n, f, locals) {
-                        self.cur_mod = saved;
-                        return Err(e);
-                    }
-                    let base = core::mem::replace(&mut self.lex_base, if *has_params { self.frames.len() - 1 } else { 0 });
-                    let r = self.eval_seq(tree, *stmts);
-                    self.lex_base = base;
-                    self.pop_frame();
-                    self.cur_mod = saved;
-                    r
-                }
-                _ => {
-                    let saved = core::mem::replace(&mut self.cur_mod, tree.module.get());
-                    if let Err(e) = self.open_fn_frame(n, f, &[]) {
-                        self.cur_mod = saved;
-                        return Err(e);
-                    }
-                    let base = core::mem::replace(&mut self.lex_base, 0);
-                    #[cfg(feature = "host")]
-                    let r = if self.forward_ipc_float(tree, *node) {
-                        self.eval_value(tree, *node, true, true)
-                    } else {
-                        self.eval(tree, *node, true)
-                    };
-                    #[cfg(not(feature = "host"))]
-                    let r = self.eval(tree, *node, true);
-                    self.lex_base = base;
-                    self.pop_frame();
-                    self.cur_mod = saved;
-                    r
-                }
-            },
-            Func::Lazy(l) => self.run_lazy(l, &f, n),
-            Func::Native { arity, f: native, name, .. } => {
-                let (arity, native, name) = (*arity, native.clone(), *name);
-                self.run_native(n, arity, native, name)
-            }
-            // a projection that was given nothing more is the value it is
-            Func::Proj { .. } => {
-                self.drop_args(n);
-                Ok(f)
-            }
-        }
-    }
-
     /// The arms of `run_fn` that are not on the way of a recursion of Klong code, apart (see `eval_monad`).
     /// A symbol in call position that names no function: its value as a name.
     #[inline(never)]
@@ -3924,34 +3573,6 @@ impl Interp {
         };
         self.pop_frame();
         r
-    }
-
-    /// A native function called with the `n` arguments on top of the slots (which are given back when it returns).
-    #[inline(never)]
-    fn run_native(&mut self, n: usize, arity: u8, native: NativeFn, name: SymId) -> Result<Value> {
-        let r = self.run_native_in(n, arity, native, name);
-        self.drop_args(n);
-        r
-    }
-
-    fn run_native_in(&mut self, n: usize, arity: u8, native: NativeFn, name: SymId) -> Result<Value> {
-        let mut args: Vec<Value> = Vec::new();
-        let start = self.slots.len() - n;
-        for (k, v) in self.slots[start..].iter() {
-            if sym::is_arg(*k) {
-                if let Some(v) = v {
-                    try_push(&mut args, v.clone())?;
-                }
-            }
-        }
-        #[cfg(feature = "wide-args")]
-        if !self.extra_args.is_empty() {
-            args.append(&mut self.extra_args);
-        }
-        if self.cfg.strict == 2 && arity != WILDCARD && args.len() > arity as usize {
-            return Err(self.too_many(&Value::Sym(name), arity as usize, args.len()));
-        }
-        native(self, &args)
     }
 
     // ----- adverb chains --------------------------------------------------------------------------
@@ -3967,35 +3588,36 @@ impl Interp {
         #[cfg(feature = "speed")]
         let body = if matches!(tree.node(verb), Node::OpVal { .. }) { None } else { self.fast_body(&verb_val, verb_arity as usize) };
         let ch = Chain { tree, verb, verb_arity, verb_val, #[cfg(feature = "speed")] body, advs, first_arity };
-        let last_arity = if advs.len() == 1 { first_arity } else { 1 };
-        if last_arity == 1 {
-            #[cfg(feature = "speed")]
-            if !dyad && ch.verb_arity == 2 && advs.len() == 1 && self.syms.name(SymId(advs[0])) == "/"
-                && matches!(tree.node(verb), Node::OpVal { op, .. } if self.syms.name(*op) == "+")
-                && Tree::is_real(r)
-            {
-                if let Node::Dyad { op, l: left, r: right, missing: false } = *tree.node(r) {
-                    if self.syms.name(op) == "*" {
-                        // Evaluate both operands exactly once, in ordinary dyad order. When
-                        // fusion applies the product sum is a scalar and Over is the identity.
-                        let x = self.eval_with(tree, r, false, |ip| ip.eval_dyad::<true>(tree, r, op, left, right))?;
-                        return self.chain_call(&ch, 1, x, None).map_err(|e| self.at_operator(tree, id, e));
+        adverb_dispatch::eval_adverb_operands!(
+            arity adverb_dispatch::last_arity(advs.len(), first_arity),
+            monadic {
+                #[cfg(feature = "speed")]
+                if !dyad && ch.verb_arity == 2 && advs.len() == 1 && self.syms.name(SymId(advs[0])) == "/"
+                    && matches!(tree.node(verb), Node::OpVal { op, .. } if self.syms.name(*op) == "+")
+                    && Tree::is_real(r)
+                {
+                    if let Node::Dyad { op, l: left, r: right, missing: false } = *tree.node(r) {
+                        if self.syms.name(op) == "*" {
+                            // Evaluate both operands exactly once, in ordinary dyad order. When
+                            // fusion applies the product sum is a scalar and Over is the identity.
+                            let x = self.eval_with(tree, r, false, |ip| ip.eval_dyad::<true>(tree, r, op, left, right))?;
+                            return self.chain_call(&ch, 1, x, None).map_err(|e| self.at_operator(tree, id, e));
+                        }
                     }
                 }
-            }
-            let x = if dyad {
-                // legacy: the pair of operands is evaluated as a statement list
-                self.eval(tree, l, true)?;
-                self.eval(tree, r, true)?
-            } else {
-                self.eval(tree, r, false)?
-            };
-            self.chain_call(&ch, advs.len(), x, None).map_err(|e| self.at_operator(tree, id, e))
-        } else {
-            let x = self.eval(tree, l, false)?;
-            let y = self.eval(tree, r, false)?;
-            self.chain_call(&ch, advs.len(), x, Some(y)).map_err(|e| self.at_operator(tree, id, e))
-        }
+                let x = if dyad {
+                    // legacy: the pair of operands is evaluated as a statement list
+                    self.eval(tree, l, true)?;
+                    self.eval(tree, r, true)?
+                } else {
+                    self.eval(tree, r, false)?
+                };
+                self.chain_call(&ch, advs.len(), x, None).map_err(|e| self.at_operator(tree, id, e))
+            },
+            left x = self.eval(tree, l, false),
+            right y = self.eval(tree, r, false),
+            dyadic self.chain_call(&ch, advs.len(), x, Some(y)).map_err(|e| self.at_operator(tree, id, e)),
+        )
     }
 
     /// The error of an adverb chain (KlongPy `_chain_error`): an operator error that came without a position of its own (the verb
@@ -4065,51 +3687,8 @@ impl Interp {
         Ok(())
     }
 
-    /// Call level `level` of a chain. Level zero is the verb and level i applies the first i adverbs.
-    pub(crate) fn chain_call(&mut self, ch: &Chain, level: usize, x: Value, y: Option<Value>) -> Result<Value> {
-        // a chain of adverbs recurses once per adverb without a nested evaluation
-        self.check_stack()?;
-        if (level as u64) + (self.depth as u64) > self.cfg.max_depth as u64 {
-            return Err(Error::range("expression nested too deeply").with_hint("the evaluation depth limit was reached"));
-        }
-        if level == 0 {
-            return match ch.tree.node(ch.verb) {
-                Node::OpVal { op, .. } if ops::by_id(*op).is_some() || self.syms.name(*op) == ops::TRACK => match (ch.verb_arity, y) {
-                    (1, None) => self.monad(*op, x),
-                    (2, Some(y)) => {
-                        let def = self.op_def(*op)?;
-                        #[cfg(feature = "host")]
-                        if let Some(r) = self.ext_dyad(def.glyph, &x, &y) {
-                            return r;
-                        }
-                        match def.atomic {
-                            Some(a) => ops::atomic(&self.syms, a, &x, &y),
-                            None => self.dyad(*op, x, y),
-                        }
-                    }
-                    _ => Err(Error::typ("the verb of an adverb was given the wrong number of operands")),
-                },
-                Node::OpVal { op, .. } => Err(self.unknown_op(*op)),
-                _ => match (ch.verb_arity, y) {
-                    #[cfg(feature = "speed")]
-                    (1, None) if ch.body.is_some() => self.run_body(ch.body.clone().unwrap_or(Value::Undefined), x, None),
-                    #[cfg(feature = "speed")]
-                    (2, Some(y)) if ch.body.is_some() => self.run_body(ch.body.clone().unwrap_or(Value::Undefined), x, Some(y)),
-                    (1, None) => self.apply_fast(&ch.verb_val, x, None),
-                    (2, Some(y)) => self.apply_fast(&ch.verb_val, x, Some(y)),
-                    _ => Err(Error::typ("the verb of an adverb was given the wrong number of operands")),
-                },
-            };
-        }
-        let glyph = SymId(ch.advs[level - 1]);
-        let arity = if level == 1 { ch.first_arity } else { 1 };
-        match (arity, y) {
-            (1, None) => self.adverb1(ch, level, glyph, x),
-            (2, Some(y)) => self.adverb2(ch, level, glyph, x, y),
-            _ => Err(Error::typ("an adverb was given the wrong number of operands")),
-        }
-    }
 }
+
 
 /// What is known of a function value (`Interp::fn_info`).
 #[cfg(feature = "diag")]
@@ -4169,3 +3748,257 @@ mod stack_tests {
         assert_eq!(ip.checked_stack_window(), 256);
     }
 }
+
+#[cfg(kani)]
+mod native_call_proofs {
+    use super::*;
+    use core::mem::ManuallyDrop;
+
+    // Model the startup interner as a consistent map of fixed names. The
+    // global registry itself uses its real storage and lookup.
+    fn registry_symbol(name: &str) -> Option<SymId> {
+        match name {
+            ".a" => Some(SymId(0)),
+            ".b" => Some(SymId(2)),
+            ".c" => Some(SymId(1)),
+            _ => None,
+        }
+    }
+
+    fn intern_registry_symbol(_: &mut Interner, name: &str) -> SymId {
+        registry_symbol(name).expect("the harness registers only known symbols")
+    }
+
+    fn lookup_registry_symbol(_: &Interner, name: &str) -> Option<SymId> {
+        registry_symbol(name)
+    }
+
+    #[kani::proof]
+    #[kani::stub(Interner::new, Interner::empty)]
+    #[kani::stub(Interner::intern, intern_registry_symbol)]
+    #[kani::stub(Interner::lookup, lookup_registry_symbol)]
+    fn registered_native_dyad_survives_global_lookup() {
+        let (left, right, answer): (crate::Int, crate::Int, crate::Int) = kani::any();
+        let f: ManuallyDrop<NativeFn> = ManuallyDrop::new(Rc::new(move |_, args| {
+            assert!(matches!(args, [Value::Int(a), Value::Int(b)] if *a == left && *b == right));
+            Ok(Value::Int(answer))
+        }));
+        let other: ManuallyDrop<NativeFn> = ManuallyDrop::new(Rc::new(|_, _| Ok(Value::Undefined)));
+        let mut ip = ManuallyDrop::new(Interp::new(Config::default(), Box::new(NoHooks)));
+        ip.register(".a", 2, Rc::clone(&f));
+        ip.register(".b", 1, Rc::clone(&other));
+
+        assert!(ip.global(".c").is_none());
+        let loaded = ManuallyDrop::new(ip.global(".a"));
+        let Some(Value::Fn(stored)) = &*loaded else { panic!("expected a registered function") };
+        let Func::Native { name, arity, f: callable, .. } = &**stored else { panic!("expected a native dyad") };
+        assert_eq!((*name, *arity), (SymId(0), 2));
+        assert!(Rc::ptr_eq(callable, &f));
+        let args = ManuallyDrop::new([Value::Int(left), Value::Int(right)]);
+        let result = ManuallyDrop::new(callable(&mut ip, &args[..]));
+        assert!(matches!(&*result, Ok(Value::Int(v)) if *v == answer));
+
+        let loaded_other = ManuallyDrop::new(ip.global(".b"));
+        let Some(Value::Fn(stored_other)) = &*loaded_other else { panic!("expected the second registered function") };
+        let Func::Native { name, arity, f: callable, .. } = &**stored_other else { panic!("expected a native monad") };
+        assert_eq!((*name, *arity), (SymId(2), 1));
+        assert!(Rc::ptr_eq(callable, &other));
+    }
+
+    #[kani::proof]
+    fn collect_two_machine_arguments_in_order() {
+        let (outer, left, right): (crate::Int, crate::Int, crate::Int) = kani::any();
+        let slots = [
+            (SymId(0), Some(Value::Int(outer))),
+            (SymId(0), Some(Value::Int(left))),
+            (SymId(1), Some(Value::Int(right))),
+        ];
+        let actual = Interp::native_args(&slots, 2).expect("two positional arguments");
+        assert!(matches!(actual.as_slice(), [Value::Int(a), Value::Int(b)] if *a == left && *b == right));
+        core::mem::forget((slots, actual));
+    }
+}
+
+#[cfg(all(kani, feature = "speed"))]
+mod seeded_dispatch_proofs {
+    use super::*;
+    use core::mem::ManuallyDrop;
+
+    #[kani::proof]
+    #[kani::stub(Interner::new, Interner::empty)]
+    fn named_fold_verb_has_no_literal_body_fast_path() {
+        let step = SymId(kani::any());
+        let mut tree = Tree::new(None);
+        tree.nodes.push(Node::Sym(step));
+        let tree = ManuallyDrop::new(Rc::new(tree));
+        let mut ip = ManuallyDrop::new(Interp::new(Config::default(), Box::new(NoHooks)));
+        let verb = ManuallyDrop::new(ip.node_value(&tree, NodeId(0)));
+        assert!(matches!(&*verb, Value::Sym(actual) if *actual == step));
+        assert!(ip.fast_body(&verb, 2).is_none());
+    }
+
+    fn observe_apply(ip: &mut Interp, f: &Value, values: Vec<Value>, arity: Option<u8>) -> Result<Value> {
+        let values = ManuallyDrop::new(values);
+        assert!(arity.is_none());
+        let [(expected_step, Some(Value::Int(expected_total))), (_, Some(Value::Ints(expected_row)))] = ip.slots.as_slice()
+        else { panic!("expected the proof's comparison values") };
+        assert!(matches!(f, Value::Sym(step) if step == expected_step));
+        let [Value::Int(total), Value::Ints(row)] = values.as_slice()
+        else { panic!("expected the total followed by the row") };
+        assert!(*total == *expected_total && Rc::ptr_eq(row, expected_row));
+        assert_eq!(ip.depth, 0);
+        ip.depth = 1;
+        Ok(Value::Int(*total))
+    }
+
+    fn unexpected_literal_call(_: &mut Interp, _: Value, _: Value, _: Option<Value>) -> Result<Value> {
+        panic!("a symbol cannot use the literal-body short path")
+    }
+
+    #[kani::proof]
+    #[kani::stub(Interner::new, Interner::empty)]
+    #[kani::stub(Interp::apply, observe_apply)]
+    #[kani::stub(Interp::run_body, unexpected_literal_call)]
+    fn named_verb_fast_fallback_preserves_two_ready_arguments() {
+        let (total, price, quantity): (crate::Int, crate::Int, crate::Int) = kani::any();
+        let step = SymId(kani::any());
+        let mut ip = ManuallyDrop::new(Interp::new(Config::default(), Box::new(NoHooks)));
+        let row = Value::ints(alloc::vec![price, quantity]);
+        ip.slots = alloc::vec![(step, Some(Value::Int(total))), (step, Some(row.clone()))];
+        let result = ManuallyDrop::new(ip.apply_fast(&Value::Sym(step), Value::Int(total), Some(row)));
+        assert_eq!(ip.depth, 1);
+        assert!(matches!(&*result, Ok(Value::Int(actual)) if *actual == total));
+    }
+}
+
+#[cfg(test)]
+mod named_frame_tests {
+    use super::*;
+
+    // Opening and closing a named call must release its copies of the row and
+    // function, leave the caller's slot in place and restore its shadow count.
+    #[test]
+    fn named_step_frame_releases_ready_values() {
+        let mut ip = Interp::new(Config::default(), Box::new(NoHooks));
+        let outer = crate::Int::MIN;
+        let total = crate::Int::MAX;
+        let row = Rc::new(crate::value::Arr::vec(alloc::vec![13, -7]));
+        let mut tree = Tree::new(None);
+        let total_name = ip.syms.intern("total");
+        let row_name = ip.syms.intern("row");
+        tree.extra = alloc::vec![total_name.0, row_name.0];
+        let empty = Range { start: 0, len: 0 };
+        let params = Range { start: 0, len: 2 };
+        tree.nodes.push(Node::Body { stmts: empty, locals: empty, params, has_params: true });
+        let body = Rc::new(Func::code(Rc::new(tree), NodeId(0)));
+        ip.slots = Vec::with_capacity(4);
+        ip.frames = Vec::with_capacity(2);
+        ip.slots.push((total_name, Some(Value::Int(outer))));
+        assert!(ip.open_frame(1, 0).is_ok());
+        ip.slots.push((total_name, Some(Value::Int(total))));
+        ip.slots.push((row_name, Some(Value::Ints(Rc::clone(&row)))));
+        assert!(ip.open_fn_frame(2, Value::Fn(Rc::clone(&body)), &[]).is_ok());
+        assert_eq!(ip.frames.len(), 2);
+        assert!(ip.frame_range(1) == (1..4));
+        assert_eq!(ip.shadow[total_name.0 as usize], 2);
+        assert!(matches!(&ip.slots[1], (id, Some(Value::Int(value))) if *id == total_name && *value == total));
+        assert!(matches!(&ip.slots[2], (id, Some(Value::Ints(value))) if *id == row_name && Rc::ptr_eq(value, &row)));
+        assert!(matches!(&ip.slots[3], (id, Some(Value::Fn(value))) if *id == sym::DOT_F && Rc::ptr_eq(value, &body)));
+        ip.pop_frame();
+        assert_eq!(ip.frames.len(), 1);
+        assert!(ip.frame_range(0) == (0..1));
+        assert!(matches!(ip.slots.as_slice(), [(id, Some(Value::Int(value)))] if *id == total_name && *value == outer));
+        assert_eq!(ip.shadow[total_name.0 as usize], 1);
+        assert_eq!(ip.shadow[row_name.0 as usize], 0);
+        assert_eq!(ip.shadow[sym::DOT_F.0 as usize], 0);
+        assert_eq!(Rc::strong_count(&row), 1);
+        assert_eq!(Rc::strong_count(&body), 1);
+        ip.pop_frame();
+        assert!(ip.slots.is_empty() && ip.frames.is_empty());
+    }
+}
+
+#[cfg(kani)]
+mod named_frame_proofs {
+    use super::*;
+    use core::mem::ManuallyDrop;
+
+    const TOTAL: SymId = SymId(5);
+    const ROW: SymId = SymId(6);
+
+    #[kani::proof]
+    fn named_body_exposes_two_parameter_ids_in_order() {
+        let (total, row): (u32, u32) = kani::any();
+        let mut tree = Tree::new(None);
+        let empty = Range { start: 0, len: 0 };
+        let params = Range { start: 1, len: 2 };
+        tree.extra = alloc::vec![0, total, row];
+        tree.nodes.push(Node::Body { stmts: empty, locals: empty, params, has_params: true });
+        let tree = ManuallyDrop::new(Rc::new(tree));
+        let body = ManuallyDrop::new(Value::Fn(Rc::new(Func::code(Rc::clone(&tree), NodeId(0)))));
+        let actual = ManuallyDrop::new(Interp::params_of(&body));
+        let Some((body_tree, range)) = &*actual else { panic!("expected named parameters") };
+        assert!(Rc::ptr_eq(body_tree, &tree));
+        assert!(matches!(body_tree.ids(*range), [a, b] if *a == total && *b == row));
+    }
+
+    #[kani::proof]
+    #[kani::stub(Interner::new, Interner::empty)]
+    fn bind_two_named_step_arguments() {
+        let (outer, total, quantity, price): (crate::Int, crate::Int, crate::Int, crate::Int) = kani::any();
+        let mut ip = ManuallyDrop::new(Interp::new(Config::default(), Box::new(NoHooks)));
+        ip.slots = Vec::with_capacity(3);
+        ip.slots.push((TOTAL, Some(Value::Int(outer))));
+        let row = Value::ints(alloc::vec![quantity, price]);
+        assert!(ip.bind_named_values(&[TOTAL.0, ROW.0], alloc::vec![Value::Int(total), row]).is_ok());
+
+        let [(before_name, Some(Value::Int(before))), (total_name, Some(Value::Int(bound_total))), (row_name, Some(Value::Ints(bound_row)))] = ip.slots.as_slice()
+        else { panic!("expected an outer slot followed by the named arguments") };
+        assert!(*before_name == TOTAL && *before == outer);
+        assert!(*total_name == TOTAL && *bound_total == total);
+        assert!(*row_name == ROW && bound_row.rank() == 1);
+        let [bound_quantity, bound_price] = bound_row.data.as_slice() else { panic!("expected two row elements") };
+        assert!(*bound_quantity == quantity && *bound_price == price);
+    }
+
+    #[kani::proof]
+    fn release_of_two_argument_frame_restores_shadow_counts() {
+        let (caller, total, row): (u32, u32, u32) = kani::any();
+        let stamp: u64 = kani::any();
+        let before: [u32; 4] = kani::any();
+        kani::assume(caller < 4 && total < 4 && row < 4);
+        for count in before {
+            kani::assume(count <= u32::MAX - 3);
+        }
+        // Payloads stay outside bookkeeping, including their destructors.
+        let slots = [(SymId(caller), ()), (SymId(total), ()), (SymId(row), ()), (sym::DOT_F, ())];
+        let mut shadow = before;
+        let mut frame = FrameRef::enter(&slots[..3], &mut shadow, 2, stamp);
+        let range = frame.range();
+        assert!(range.start == 1 && range.end == 3 && frame.stamp == stamp);
+        for i in 0..shadow.len() {
+            let occurrences = u32::from(total as usize == i) + u32::from(row as usize == i);
+            assert!(shadow[i] == before[i] + occurrences);
+        }
+
+        FrameRef::include_slot(Some(&mut frame), &mut shadow, sym::DOT_F);
+        let range = frame.range();
+        assert!(range.start == 1 && range.end == 4 && frame.stamp == stamp);
+        for i in 0..shadow.len() {
+            let occurrences = u32::from(total as usize == i)
+                + u32::from(row as usize == i)
+                + u32::from(sym::DOT_F.0 as usize == i);
+            assert!(shadow[i] == before[i] + occurrences);
+        }
+
+        let truncate_at = frame.release(&slots, &mut shadow);
+        assert!(truncate_at == 1);
+        for i in 0..shadow.len() {
+            assert!(shadow[i] == before[i]);
+        }
+    }
+}
+
+#[cfg(kani)]
+#[path = "interp/named_resolution_proofs.rs"]
+mod named_resolution_proofs;

@@ -391,16 +391,16 @@ A compiled program gives the interpreter's answers except in the ways below. Eac
 | Case | KlongPy | Compiled |
 |---|---|---|
 | Integer overflow | 64-bit integers wrap, as numpy int64 does; `2147483647+1` is 2147483648 | wraps at the width of `kg_int`: `-2147483648` with `int32_t` |
-| Float width | doubles | `kg_float`: `float` by default. The tests compare a float32 result bit for bit when every operation is exact, and to 1e-5 otherwise. `--float64` is bit for bit except `^` (1e-15) |
+| Float width | doubles | `kg_float` is `float` by default. The tests compare a float32 result bit for bit when every operation is exact and to 1e-5 otherwise. At `--float64`, operations with the same order and IEEE rules can be compared bit for bit, with a tolerance of 1e-15 for `^`. |
 | `x%0` | `:undefined`, per element for arrays | IEEE (inf or nan) by default, `kg_trap` under `KG_DIV0=trap` |
 | Integer `:%` or `!` by zero | `:undefined` | `kg_trap` always; a constant zero divisor is a compile error |
 | Index out of range | a range error; a negative index counts from the end | `kg_trap(KG_TRAP_BOUNDS, line)`; negative indices count from the end as in KlongPy; undefined behaviour with `KG_BOUNDS=0`; a constant index out of range is a compile error |
-| `_x` beyond the range of `kg_int`, or of nan | saturates to the int64 range | saturates to the range of `kg_int`; nan gives 0 |
-| `x~y` of one nan with itself | 1 | 0 |
-| `+/` of floats | numpy adds pairwise from eight items and answers `+0.0` for a sum of negative zeros | adds left to right from the first item. `{x+y}/a` and `+\a` agree in both |
+| Floor of an out-of-range real | the bigint desktop returns the exact floor of a finite real and raises a range error for a nonfinite real | clamps to the bounds of `kg_int`, with zero for NaN |
+| Float `&` or `\|` with NaN or tied signed zeros | keeps the left operand for an unordered or tied comparison | propagates either NaN and orders negative zero below positive zero |
+| `+/` of floats | adds the first item to a separate reduction of the packed tail | adds left to right from the first item by default. `{x+y}/a` and `+\a` agree in both at matching widths. |
 | `n{f}:*x` with a negative `n` | an error | zero iterations |
 | `kg_pow` freestanding | libm | about 1e-6 relative (float), 1e-13 (double) |
-| Comparison `~` of two scalars | tolerant (relative 1e-5, absolute 1e-8); exact for two arrays | the same |
+| Comparison `~` | exact for two integer scalars or equal-shaped arrays, tolerant for real scalars (relative 1e-5, absolute 1e-8). NaN never matches. | the same rules at the configured widths |
 | `^` result type | int when the result is whole (`2.0^2` is the int 4) | int only for int operands and a non-negative constant exponent, else float |
 | `:%` of floats | accepted (`7.0:%2` is 3) | compile error: floor the operands first |
 | `a~b` with different shapes | 0 | compile error |
@@ -420,7 +420,7 @@ Some of the rows, run in the interpreter:
 ?> 1.0%0.0
 :undefined
 ?> _1e30
-9223372036854775807
+1000000000000000019884624838656
 ?> n::-3
 -3
 ?> n{x+1}:*0

@@ -10,8 +10,12 @@
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
+#[cfg(feature = "std")]
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
+#[cfg(feature = "std")]
+use core::mem::ManuallyDrop;
 use core::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 
 use crate::error::{Error, Result};
@@ -95,6 +99,13 @@ impl<T: Copy> Arr<T> {
     pub fn row_size(&self) -> usize {
         self.row_dims().iter().map(|&d| d as usize).product()
     }
+    fn row_range(&self, index: usize) -> core::ops::Range<usize> {
+        let width = self.row_size();
+        index * width..(index + 1) * width
+    }
+    fn row(&self, index: usize) -> &[T] {
+        &self.data[self.row_range(index)]
+    }
     pub fn same_shape(&self, o_rank: usize, o_len: usize, o_row: &[u32]) -> bool {
         self.rank() == o_rank && self.len() == o_len && self.row_dims() == o_row
     }
@@ -104,32 +115,222 @@ impl<T: Copy> Arr<T> {
 // Limits and deferred failures
 // ---------------------------------------------------------------------------------------
 
-/// How deep lists (and projections) may nest. Every walk over data (drop, print, match, shape,
-/// the atomic pairing) recurses once per level on the native stack, so the constructors refuse
-/// to build anything deeper: a `range` error instead of a stack overflow. Set from
-/// `Config::max_nest` when an interpreter is created (one value for the process).
-static MAX_NEST: AtomicU32 = AtomicU32::new(DEFAULT_MAX_NEST);
+/// How deep lists (and projections) may nest by default. Their recursive walks use the native stack.
 pub const DEFAULT_MAX_NEST: u32 = 128;
 
-pub fn set_max_nest(n: u32) {
-    MAX_NEST.store(n.clamp(4, 4096), Ordering::Relaxed);
-}
-pub fn max_nest() -> u32 {
-    MAX_NEST.load(Ordering::Relaxed)
+#[cfg(feature = "std")]
+struct DeferredState {
+    max_nest: AtomicU32,
+    pending: AtomicU8,
 }
 
-/// A failure met where no `Result` can be returned (an allocation inside `Value::item`, a
-/// walk that met data nested too deeply). The place leaves a harmless value behind and records
-/// the failure here; the evaluator raises it before the value of the expression is used
-/// (`Interp::eval` asks after every node). Load and store only: no compare-and-swap.
+#[cfg(feature = "std")]
+impl DeferredState {
+    const fn new(max_nest: u32) -> Self {
+        Self { max_nest: AtomicU32::new(max_nest), pending: AtomicU8::new(0) }
+    }
+}
+
+#[cfg(feature = "std")]
+std::thread_local! {
+    // EvaluationScope takes the active handle out again before the thread
+    // returns. There is no state to destroy when an idle thread exits.
+    static ACTIVE: RefCell<ManuallyDrop<Option<Arc<DeferredState>>>> = const {
+        RefCell::new(ManuallyDrop::new(None))
+    };
+    static IDLE: DeferredState = const { DeferredState::new(DEFAULT_MAX_NEST) };
+}
+
+#[cfg(feature = "std")]
+#[inline]
+fn with_deferred_state<R>(f: impl FnOnce(&DeferredState) -> R) -> R {
+    ACTIVE.with(|active| match active.borrow().as_deref() {
+        Some(state) => f(state),
+        None => IDLE.with(f),
+    })
+}
+
+// Bare-metal embedders drive evaluation on one thread. Use only loads and
+// stores so targets without compare-and-swap retain their existing support.
+#[cfg(not(feature = "std"))]
+static MAX_NEST: AtomicU32 = AtomicU32::new(DEFAULT_MAX_NEST);
+#[cfg(not(feature = "std"))]
 static PENDING: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_max_nest(n: u32) {
+    let n = n.clamp(4, 4096);
+    #[cfg(feature = "std")]
+    with_deferred_state(|state| state.max_nest.store(n, Ordering::Relaxed));
+    #[cfg(not(feature = "std"))]
+    MAX_NEST.store(n, Ordering::Relaxed);
+}
+
+pub fn max_nest() -> u32 {
+    #[cfg(feature = "std")]
+    return with_deferred_state(|state| state.max_nest.load(Ordering::Relaxed));
+    #[cfg(not(feature = "std"))]
+    return MAX_NEST.load(Ordering::Relaxed);
+}
+
+/// Evaluation state owned by an interpreter. Only this state handle may be
+/// lent across threads by an embedder that serializes access to its interpreter.
+pub(crate) struct EvaluationState {
+    #[cfg(feature = "std")]
+    state: Arc<DeferredState>,
+}
+
+impl EvaluationState {
+    pub(crate) fn new(max_nest: u32) -> Self {
+        #[cfg(feature = "std")]
+        {
+            let n = max_nest.clamp(4, 4096);
+            if ACTIVE.with(|active| active.borrow().is_none()) {
+                IDLE.with(|idle| idle.max_nest.store(n, Ordering::Relaxed));
+            }
+            Self { state: Arc::new(DeferredState::new(n)) }
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            set_max_nest(max_nest);
+            Self {}
+        }
+    }
+
+    pub(crate) fn enter(&self, max_nest: u32, running: bool) -> EvaluationScope {
+        #[cfg(feature = "std")]
+        {
+            ACTIVE.with(|active| {
+                let mut active = active.borrow_mut();
+                if active.as_ref().is_some_and(|current| Arc::ptr_eq(current, &self.state)) {
+                    return EvaluationScope::new(ScopeChange::Same);
+                }
+                if !running {
+                    self.state.max_nest.store(max_nest.clamp(4, 4096), Ordering::Relaxed);
+                    self.state.pending.store(0, Ordering::Relaxed);
+                }
+                let previous = active.replace(self.state.clone());
+                let publish_idle = previous.is_none() && !running;
+                EvaluationScope::new(ScopeChange::Switch { previous, publish_idle })
+            })
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            if !running {
+                set_max_nest(max_nest);
+                PENDING.store(0, Ordering::Relaxed);
+            }
+            EvaluationScope {}
+        }
+    }
+}
+
+pub(crate) struct EvaluationScope {
+    #[cfg(feature = "std")]
+    change: ScopeChange,
+    #[cfg(feature = "std")]
+    _thread: core::marker::PhantomData<Rc<()>>,
+}
+
+#[cfg(feature = "std")]
+enum ScopeChange {
+    Same,
+    Switch { previous: Option<Arc<DeferredState>>, publish_idle: bool },
+}
+
+#[cfg(feature = "std")]
+impl EvaluationScope {
+    fn new(change: ScopeChange) -> Self {
+        Self { change, _thread: core::marker::PhantomData }
+    }
+}
+
+#[cfg(feature = "std")]
+impl Drop for EvaluationScope {
+    fn drop(&mut self) {
+        let ScopeChange::Switch { previous, publish_idle } = &mut self.change else { return };
+        let departing = ACTIVE.with(|active| core::mem::replace(&mut **active.borrow_mut(), previous.take()));
+        if let Some(departing) = departing.filter(|_| *publish_idle) {
+            IDLE.with(|idle| {
+                idle.max_nest.store(departing.max_nest.load(Ordering::Relaxed), Ordering::Relaxed);
+                idle.pending.store(departing.pending.load(Ordering::Relaxed), Ordering::Relaxed);
+            });
+        }
+    }
+}
+
+#[cfg(all(feature = "std", kani))]
+#[path = "value/evaluation_scope_proofs.rs"]
+mod evaluation_scope_proofs;
+
+#[cfg(all(feature = "std", test))]
+mod evaluation_scope_tests {
+    use super::*;
+
+    #[test]
+    fn sequential_thread_lending_preserves_the_active_interpreter_state() {
+        let owner = EvaluationState::new(8);
+        let _outer = owner.enter(8, false);
+        defer_memory();
+        let borrower = EvaluationState { state: owner.state.clone() };
+        let observed = std::thread::spawn(move || {
+            set_max_nest(29);
+            defer_memory();
+            let incoming = {
+                let _borrowed = borrower.enter(8, true);
+                assert_eq!(max_nest(), 8);
+                let pending = take_deferred().map(|e| e.kind);
+                set_max_nest(13);
+                defer_depth();
+                pending
+            };
+            assert_eq!(max_nest(), 29);
+            assert_eq!(take_deferred().map(|e| e.kind), Some(crate::Kind::Memory));
+            incoming
+        }).join().unwrap();
+        assert_eq!(observed, Some(crate::Kind::Memory));
+        assert_eq!(max_nest(), 13);
+        assert_eq!(take_deferred().map(|e| e.kind), Some(crate::Kind::Range));
+    }
+
+    #[test]
+    fn switching_back_to_a_suspended_owner_resumes_its_pending_state() {
+        let a = EvaluationState::new(8);
+        let b = EvaluationState::new(20);
+        let _outer = a.enter(8, false);
+        defer_memory();
+        {
+            let _inner = b.enter(20, false);
+            defer_depth();
+            {
+                let _reentrant = a.enter(8, true);
+                assert_eq!(max_nest(), 8);
+                assert_eq!(take_deferred().map(|error| error.kind), Some(crate::Kind::Memory));
+            }
+            assert_eq!(max_nest(), 20);
+            assert_eq!(take_deferred().map(|error| error.kind), Some(crate::Kind::Range));
+        }
+        assert_eq!(max_nest(), 8);
+        assert!(take_deferred().is_none());
+    }
+}
+
+// A value operation unable to return a Result leaves a placeholder and defers
+// the failure. The evaluator checks before using the expression's value.
 const PENDING_MEMORY: u8 = 1;
 const PENDING_DEPTH: u8 = 2;
 
 pub fn defer_memory() {
+    #[cfg(feature = "std")]
+    with_deferred_state(|state| state.pending.store(PENDING_MEMORY, Ordering::Relaxed));
+    #[cfg(not(feature = "std"))]
     PENDING.store(PENDING_MEMORY, Ordering::Relaxed);
 }
 pub fn defer_depth() {
+    #[cfg(feature = "std")]
+    with_deferred_state(|state| {
+        let _ = state.pending.compare_exchange(0, PENDING_DEPTH, Ordering::Relaxed, Ordering::Relaxed);
+    });
+    #[cfg(not(feature = "std"))]
     if PENDING.load(Ordering::Relaxed) == 0 {
         PENDING.store(PENDING_DEPTH, Ordering::Relaxed);
     }
@@ -138,12 +339,26 @@ pub fn defer_depth() {
 #[cfg_attr(feature = "speed", inline(always))]
 #[cfg_attr(not(feature = "speed"), inline)]
 pub fn take_deferred() -> Option<Error> {
-    match PENDING.load(Ordering::Relaxed) {
-        0 => None,
-        k => {
-            PENDING.store(0, Ordering::Relaxed);
-            Some(if k == PENDING_MEMORY { Error::memory() } else { too_deep() })
+    #[cfg(feature = "std")]
+    let pending = with_deferred_state(|state| {
+        if state.pending.load(Ordering::Relaxed) == 0 {
+            0
+        } else {
+            state.pending.swap(0, Ordering::Relaxed)
         }
+    });
+    #[cfg(not(feature = "std"))]
+    let pending = {
+        let pending = PENDING.load(Ordering::Relaxed);
+        if pending != 0 {
+            PENDING.store(0, Ordering::Relaxed);
+        }
+        pending
+    };
+    match pending {
+        0 => None,
+        PENDING_MEMORY => Some(Error::memory()),
+        _ => Some(too_deep()),
     }
 }
 
@@ -464,26 +679,33 @@ fn hash_bytes(b: &[u8]) -> u32 {
     mix(h)
 }
 
+// Casting 2^63 to i64 saturates, so the upper bound is exclusive.
+fn exact_i64(f: f64) -> Option<i64> {
+    let n = f as i64;
+    (f < -(i64::MIN as f64) && f >= i64::MIN as f64 && n as f64 == f).then_some(n)
+}
+
+fn hash_float(f: f64) -> u32 {
+    if let Some(n) = exact_i64(f) {
+        hash_int(n)
+    } else {
+        let bits = f.to_bits();
+        mix(bits as u32 ^ mix((bits >> 32) as u32))
+    }
+}
+
 /// The hash of a key, or `None` for a value that cannot be one (a list, a dictionary, a
 /// function). Agrees with `key_eq`: 1 and 1.0 hash alike, and so do 0ca and "a".
 pub fn key_hash(k: &Value) -> Option<u32> {
     Some(match k {
         Value::Int(i) => hash_int(*i as i64),
-        Value::Flt(f) => {
-            let f = *f as f64;
-            if f == (f as i64) as f64 {
-                hash_int(f as i64)
-            } else {
-                let b = f.to_bits();
-                mix(b as u32 ^ mix((b >> 32) as u32))
-            }
-        }
+        Value::Flt(f) if f.is_nan() => return None,
+        Value::Flt(f) => hash_float(*f as f64),
         #[cfg(feature = "bigint")]
         Value::Big(b) => {
             let f = crate::big::to_f64(b);
             if crate::big::cmp_flt(b, f) == Some(core::cmp::Ordering::Equal) {
-                let bits = f.to_bits();
-                mix(bits as u32 ^ mix((bits >> 32) as u32))
+                hash_float(f)
             } else {
                 hash_bytes(&b.to_signed_bytes_le())
             }
@@ -503,6 +725,9 @@ pub fn key_hash(k: &Value) -> Option<u32> {
 }
 
 pub fn bad_key(k: &Value) -> Error {
+    if matches!(k, Value::Flt(f) if f.is_nan()) {
+        return Error::range("NaN cannot be a dictionary key");
+    }
     Error::typ(crate::msg!("a {} cannot be a dictionary key", k.describe())).with_hint("a key is a number, a string, a char or a symbol")
 }
 
@@ -743,7 +968,7 @@ impl Drop for Dict {
 pub fn key_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => x == y,
-        (Value::Int(x), Value::Flt(y)) | (Value::Flt(y), Value::Int(x)) => *x as Flt == *y,
+        (Value::Int(x), Value::Flt(y)) | (Value::Flt(y), Value::Int(x)) => exact_i64(*y as f64) == Some(i64::from(*x)),
         (Value::Flt(x), Value::Flt(y)) => x == y,
         (Value::Char(x), Value::Char(y)) => x == y,
         (Value::Sym(x), Value::Sym(y)) => x == y,
@@ -779,7 +1004,7 @@ pub enum Slot {
 /// and the conformance suite depends on the consequences, so the native core keeps that model.
 pub enum Func {
     /// A tree node used as a value.
-    Code { tree: Rc<Tree>, node: NodeId },
+    Code { tree: Rc<Tree>, node: NodeId, callback: Option<CallbackScope> },
     /// A function literal defined by a load, kept as where its text is, not as a tree: the tree is parsed again, from that text, when the
     /// function is called, and let go at the end of the program (`Interp::materialize`). A library of 6 KB of source was 75 KB of trees.
     Lazy(Lazy),
@@ -796,6 +1021,15 @@ pub enum Func {
         #[cfg(feature = "host")]
         captures: Option<Box<[Value]>>,
     },
+}
+
+/// A literal can see the dynamic scope in which it was produced while its author is active.
+/// The invocation stamp prevents reusing a frame at the same depth after that call returns.
+#[derive(Clone, Copy)]
+pub struct CallbackScope {
+    pub(crate) frame: usize,
+    pub(crate) stamp: u64,
+    pub(crate) base: usize,
 }
 
 /// A function literal of a loaded program, by its text (see `Func::Lazy`): the text, where the literal lies in it, what parsing it needs
@@ -820,6 +1054,10 @@ pub struct LazyCtx {
 }
 
 impl Func {
+    pub fn code(tree: Rc<Tree>, node: NodeId) -> Self {
+        Self::Code { tree, node, callback: None }
+    }
+
     pub fn native(name: SymId, arity: u8, f: NativeFn) -> Self {
         Self::native_with_captures(name, arity, f, Vec::new())
     }
@@ -943,6 +1181,7 @@ pub struct ExtBox(pub Box<dyn Ext>);
 #[derive(Clone)]
 pub enum Value {
     Int(Int),
+    #[cfg(any(not(feature = "int32"), feature = "float32"))]
     Flt(Flt),
     /// A character: one code point.
     Char(char),
@@ -962,6 +1201,10 @@ pub enum Value {
     /// An integer beyond the build width (feature `bigint`); never one that fits `Int`.
     #[cfg(feature = "bigint")]
     Big(crate::big::Big),
+    // Kani 0.68 loses pointer payloads when a wider float precedes them on i32/f64.
+    // The standalone mixed_layout_repro.rs reproduces this with safe Rust alone.
+    #[cfg(all(feature = "int32", not(feature = "float32")))]
+    Flt(Flt),
 }
 
 fn try_copy<T: Copy>(xs: &[T]) -> Option<Vec<T>> {
@@ -972,6 +1215,13 @@ fn try_copy<T: Copy>(xs: &[T]) -> Option<Vec<T>> {
     }
     v.extend_from_slice(xs);
     Some(v)
+}
+
+fn copied_int_row(cells: &[Int], dims: &[u32]) -> Value {
+    match try_copy(cells) {
+        Some(data) => Value::Ints(Rc::new(Arr::shaped(data, dims))),
+        None => Value::Undefined,
+    }
 }
 
 /// A vector with room for `n` elements, or a `memory` error. Every allocation whose size
@@ -1269,19 +1519,14 @@ impl Value {
                 if a.rank() <= 1 {
                     Value::Int(a.data[i])
                 } else {
-                    let n = a.row_size();
-                    match try_copy(&a.data[i * n..(i + 1) * n]) {
-                        Some(v) => Value::Ints(Rc::new(Arr::shaped(v, a.row_dims()))),
-                        None => Value::Undefined,
-                    }
+                    copied_int_row(a.row(i), a.row_dims())
                 }
             }
             Value::Flts(a) => {
                 if a.rank() <= 1 {
                     Value::Flt(a.data[i])
                 } else {
-                    let n = a.row_size();
-                    match try_copy(&a.data[i * n..(i + 1) * n]) {
+                    match try_copy(a.row(i)) {
                         Some(v) => Value::Flts(Rc::new(Arr::shaped(v, a.row_dims()))),
                         None => Value::Undefined,
                     }
@@ -1331,6 +1576,15 @@ impl Value {
     #[cfg(feature = "bigint")]
     pub fn is_big(&self) -> bool {
         matches!(self, Value::Big(_))
+    }
+    /// Integer literal for the static checker, clamped to its signed 128-bit range.
+    pub fn saturating_i128(&self) -> Option<i128> {
+        match self {
+            Value::Int(i) => Some(i128::from(*i)),
+            #[cfg(feature = "bigint")]
+            Value::Big(n) => Some(crate::big::saturating_i128(n)),
+            _ => None,
+        }
     }
     pub fn as_flt(&self) -> Option<Flt> {
         match self {
@@ -1483,22 +1737,31 @@ fn is_close(a: Flt, b: Flt) -> bool {
 /// match when they are equal; lists match element by element; dictionaries match when they
 /// hold the same keys with matching values, in any order.
 pub fn matches(a: &Value, b: &Value) -> bool {
-    matches_at(a, b, 0)
+    matches_at(a, b, 0, false)
 }
 
 fn same_dims<T: Copy, U: Copy>(x: &Arr<T>, y: &Arr<U>) -> bool {
     x.rank() == y.rank() && x.len() == y.len() && x.row_dims() == y.row_dims()
 }
 
-fn matches_at(a: &Value, b: &Value, depth: u32) -> bool {
+pub(crate) fn matches_for_convergence(a: &Value, b: &Value) -> bool {
+    matches_at(a, b, 0, true)
+}
+
+fn matches_at(a: &Value, b: &Value, depth: u32, nan_equal: bool) -> bool {
     match (a, b) {
         (Value::Ints(x), Value::Ints(y)) => same_dims(x, y) && x.data == y.data,
-        (Value::Flts(x), Value::Flts(y)) => same_dims(x, y) && x.data == y.data,
+        (Value::Flts(x), Value::Flts(y)) => same_dims(x, y) && if nan_equal {
+            x.data.iter().zip(&y.data).all(|(a, b)| a == b || (a.is_nan() && b.is_nan()))
+        } else {
+            x.data == y.data
+        },
+        (Value::Flt(x), Value::Flt(y)) if nan_equal && x.is_nan() && y.is_nan() => true,
         (Value::Ints(x), Value::Flts(y)) | (Value::Flts(y), Value::Ints(x)) => same_dims(x, y) && x.data.iter().zip(y.data.iter()).all(|(&i, &f)| i as Flt == f),
         // an array of the host (a tensor) inside a list matches by what it holds, as it does on its own
         #[cfg(feature = "host")]
         (Value::Ext(e), _) | (_, Value::Ext(e)) if e.0.host_shape().is_some() => match (a.unhost("match"), b.unhost("match")) {
-            (Ok(x), Ok(y)) => !matches!(x, Value::Ext(_)) && !matches!(y, Value::Ext(_)) && matches_at(&x, &y, depth + 1),
+            (Ok(x), Ok(y)) => !matches!(x, Value::Ext(_)) && !matches!(y, Value::Ext(_)) && matches_at(&x, &y, depth + 1, nan_equal),
             _ => false,
         },
         (Value::Dict(x), Value::Dict(y)) => {
@@ -1516,7 +1779,7 @@ fn matches_at(a: &Value, b: &Value, depth: u32) -> bool {
             };
             x.len() == y.len()
                 && x.keys.iter().zip(x.vals.iter()).all(|(k, v)| match y.get(k) {
-                    Some(w) => matches_at(v, w, depth + 1),
+                    Some(w) => matches_at(v, w, depth + 1, nan_equal),
                     None => false,
                 })
         }
@@ -1533,10 +1796,16 @@ fn matches_at(a: &Value, b: &Value, depth: u32) -> bool {
                     defer_depth();
                     return false;
                 }
-                return (0..n).all(|i| matches_at(&a.item(i), &b.item(i), depth + 1));
+                return (0..n).all(|i| matches_at(&a.item(i), &b.item(i), depth + 1, nan_equal));
             }
             #[cfg(feature = "bigint")]
             if (a.is_big() || b.is_big()) && matches!(a, Value::Int(_) | Value::Flt(_) | Value::Big(_)) && matches!(b, Value::Int(_) | Value::Flt(_) | Value::Big(_)) {
+                if !matches!(a, Value::Flt(_)) && !matches!(b, Value::Flt(_)) {
+                    return crate::big::cmp_num(a, b) == Some(core::cmp::Ordering::Equal);
+                }
+                if matches!(a, Value::Flt(f) if !f.is_finite()) || matches!(b, Value::Flt(f) if !f.is_finite()) {
+                    return false;
+                }
                 return is_close(crate::big::to_flt(a) as Flt, crate::big::to_flt(b) as Flt);
             }
             match (a.as_flt(), b.as_flt()) {
@@ -1547,5 +1816,115 @@ fn matches_at(a: &Value, b: &Value, depth: u32) -> bool {
                 _ => atom_eq(a, b),
             }
         }
+    }
+}
+
+#[cfg(kani)]
+mod numeric_key_proofs {
+    use super::*;
+    use core::mem::ManuallyDrop;
+
+    use core::sync::atomic::{AtomicBool, AtomicI64, Ordering::Relaxed};
+    static CLASSIFIED: AtomicBool = AtomicBool::new(false);
+    static INTEGER: AtomicI64 = AtomicI64::new(0);
+
+    // Hashing and equality consult the same pure classifier. Use any
+    // classification consistent with its separately checked NaN behavior.
+    fn classification(f: f64) -> Option<i64> {
+        (!f.is_nan() && CLASSIFIED.load(Relaxed)).then(|| INTEGER.load(Relaxed))
+    }
+
+    #[kani::proof]
+    fn nan_has_no_integer_classification() {
+        let f: f64 = kani::any();
+        kani::assume(f.is_nan());
+        assert!(exact_i64(f).is_none());
+    }
+
+    fn integer_from_ieee_fields(bits: u64) -> Option<i64> {
+        let negative = bits >> 63 != 0;
+        let encoded_exponent = ((bits >> 52) & 0x7ff) as i32;
+        let fraction = bits & ((1 << 52) - 1);
+        if encoded_exponent == 0 && fraction == 0 {
+            return Some(0);
+        }
+        let exponent = encoded_exponent - 1023;
+        if exponent == 63 && negative && fraction == 0 {
+            return Some(i64::MIN);
+        }
+        if !(0..63).contains(&exponent) {
+            return None;
+        }
+        // The remaining patterns are normal numbers with an implicit leading one.
+        let significand = (1 << 52) | fraction;
+        let magnitude = if exponent >= 52 {
+            significand << (exponent - 52)
+        } else {
+            let shift = 52 - exponent;
+            if significand & ((1 << shift) - 1) != 0 {
+                return None;
+            }
+            significand >> shift
+        };
+        let integer = magnitude as i64;
+        Some(if negative { -integer } else { integer })
+    }
+
+    #[kani::proof]
+    fn ieee_fields_classify_exact_signed_integer() {
+        let bits: u64 = kani::any();
+        assert_eq!(exact_i64(f64::from_bits(bits)), integer_from_ieee_fields(bits));
+    }
+
+    #[kani::proof]
+    #[kani::stub(exact_i64, classification)]
+    fn equal_machine_and_real_keys_share_hash() {
+        CLASSIFIED.store(kani::any(), Relaxed);
+        INTEGER.store(kani::any(), Relaxed);
+        let i = ManuallyDrop::new(Value::Int(kani::any()));
+        let f: Flt = kani::any();
+        let real = ManuallyDrop::new(Value::Flt(f));
+        assert_eq!(key_eq(&i, &real), key_eq(&real, &i));
+        if key_eq(&i, &real) {
+            assert!(key_hash(&i).is_some());
+            assert_eq!(key_hash(&i), key_hash(&real));
+        }
+        assert_eq!(key_hash(&real).is_none(), f.is_nan());
+    }
+}
+
+#[cfg(kani)]
+mod notional_layout_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn packed_pair_row_bounds() {
+        let rows: u32 = kani::any();
+        let ordinal: usize = kani::any();
+        kani::assume(ordinal < rows as usize);
+        kani::assume((rows as usize).checked_mul(2).is_some());
+        // A zero-sized element represents each physical cell position, so the
+        // symbolic matrix has its full logical length without allocating it.
+        let matrix = Arr::shaped(alloc::vec![(); 2 * rows as usize], &[rows, 2]);
+        let range = matrix.row_range(ordinal);
+        assert_eq!(matrix.rank(), 2);
+        assert_eq!(matrix.len(), rows as usize);
+        assert_eq!(matrix.row_dims(), &[2]);
+        assert_eq!(range.start as u128, 2 * ordinal as u128);
+        assert_eq!(range.end as u128, 2 * ordinal as u128 + 2);
+        assert!(range.end <= matrix.data.len());
+        assert_eq!(matrix.row(ordinal).len(), 2);
+    }
+
+    #[kani::proof]
+    fn copied_packed_integer_pair_retains_fields() {
+        let cells: [Int; 2] = kani::any();
+        let row = copied_int_row(&cells, &[2]);
+        let Value::Ints(fields) = &row else { panic!("expected a packed integer row") };
+        assert_eq!(fields.rank(), 1);
+        assert_eq!(fields.len(), 2);
+        assert!(fields.data[0] == cells[0], "copied price retains slot zero");
+        assert!(fields.data[1] == cells[1], "copied quantity retains slot one");
+        core::mem::forget(row);
     }
 }

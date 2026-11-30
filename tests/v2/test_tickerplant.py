@@ -1,9 +1,11 @@
 """Crash the live and historical servers on both sides of an end-of-day handoff."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 import json
+import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import struct
 import sys
@@ -18,7 +20,7 @@ import pytest
 from examples.stocks.tickerplant.native_bench import NativeClients, native_session
 from examples.stocks.tickerplant.profile_report import profile, subscriber_delivery
 from examples.stocks.tickerplant.sweep_head import profiled_head, profiled_subscriber, render
-from examples.stocks.tickerplant.journal import records
+from examples.stocks.tickerplant.journal import Journal, records
 from tests.ipc_helpers import free_port
 from .peer import connect
 from .runtime import ROOT, PROGRAMS
@@ -63,6 +65,121 @@ def test_native_ticker_wal(kg, tmp_path):
     subprocess.run([*kg, str(PROGRAMS / "tickerplant_native_wal.kg"), str(EXAMPLE / "journal.kg")], cwd=tmp_path, check=True, timeout=15)
 
 
+def test_archive_reconciles_sequence_before_receipt(kg, tmp_path):
+    parsed = subprocess.run([*kg, "--strict", "2", "--dump-ast", str(EXAMPLE / "hdb.kg")],
+                            cwd=tmp_path, check=True, capture_output=True, text=True, timeout=15).stdout
+    statements = parsed.splitlines(keepends=True)
+    admission = "".join(line for line in statements if line.startswith((
+        '(call (sym history) (str "CREATE TEMP MACRO archive_integer',
+        "(def (sym archiveCount)",
+        "(def (sym verifyArchive)",
+    )))
+    assert admission == (ROOT / "docs/assets/verification/ArchiveAdmission.ast").read_text()
+    seal = next(line for line in statements if line.startswith("(def (sym seal)"))
+    transfer = re.findall(r'\(str "(?:INSERT INTO trades |,archive_integer\(seq\))[^"]*"\)', seal)
+    storage = next(line for line in statements if line.startswith("(def (sym requireArchiveStorage)"))
+    assert storage + "".join(line + "\n" for line in transfer) == (
+        ROOT / "docs/assets/verification/ArchiveTransfer.ast"
+    ).read_text()
+    inserted = seal.index(transfer[0])
+    validated = seal.index("(call (sym verifyArchive) (sym day) (sym first) (sym stop))", inserted)
+    assert validated < seal.index('(call (sym history) (str "COMMIT"))')
+    subprocess.run([*kg, "--strict", "2", str(PROGRAMS / "tickerplant_seal.kg")],
+                   cwd=tmp_path, check=True, timeout=15)
+
+
+@pytest.mark.parametrize("variant", ["production", "swap-projection", "round-projection", "floating-destination"])
+def test_archive_transfer_preserves_source_payload(kg, tmp_path, variant):
+    hdb = EXAMPLE / "hdb.kg"
+    schema = "CREATE TABLE trades(dayno BIGINT,seq BIGINT,qty BIGINT,px BIGINT,sym BIGINT,ts BIGINT)"
+    if variant == "floating-destination":
+        schema = schema.replace("px BIGINT", "px DOUBLE")
+    elif variant in ("swap-projection", "round-projection"):
+        source = hdb.read_text()
+        if variant == "swap-projection":
+            before = "archive_integer(ts),archive_integer(sym)"
+            after = "archive_integer(sym),archive_integer(ts)"
+        else:
+            before = "archive_integer(px)"
+            after = "CAST(CAST(archive_integer(px) AS DOUBLE) AS BIGINT)"
+        assert source.count(before) == 1
+        hdb = tmp_path / "hdb.kg"
+        hdb.write_text(source.replace(before, after))
+    result = subprocess.run(
+        [*kg, "--strict", "2", str(PROGRAMS / "tickerplant_archive_payload.kg"), str(hdb), schema],
+        cwd=tmp_path, capture_output=True, text=True, timeout=15,
+    )
+    if variant == "floating-destination":
+        assert result.returncode == 1 and "archive requires BIGINT destination columns" in result.stderr
+        counts = ('db::.db("history.duckdb");.p(.json([;db("SELECT count(*) FROM trades");'
+                  'db("SELECT count(*) FROM closed_days");db("SELECT count(*) FROM closing_quotes")]))')
+        readback = subprocess.run(
+            [*kg, "-e", counts],
+            cwd=tmp_path, check=True, capture_output=True, text=True, timeout=15,
+        )
+        assert json.loads(readback.stdout.splitlines()[0]) == [0, 0, 0]
+        return
+    assert result.returncode == 0, result.stderr
+    receipt, retry, rows = json.loads(result.stdout)
+    assert receipt == retry == 9_007_199_254_740_995
+    expected = [
+        [9_007_199_254_740_993, -(1 << 63), -3, 9_007_199_254_740_997, 8],
+        [9_007_199_254_740_994, 11, 7, 9_007_199_254_740_995, 5],
+    ]
+    assert all(type(word) is int for row in rows for word in row)
+    if variant == "swap-projection":
+        assert rows == [[seq, sym, ts, px, qty] for seq, ts, sym, px, qty in expected]
+        assert rows != expected
+    elif variant == "round-projection":
+        assert rows == [[seq, ts, sym, int(float(px)), qty] for seq, ts, sym, px, qty in expected]
+        assert rows != expected
+    else:
+        assert rows == expected
+        reopen = subprocess.run(
+            [*kg, "--strict", "2", "-e",
+             f'.l("{hdb.as_posix()}");.p(.json(historyFrom(12;9007199254740993;8)))'],
+            cwd=tmp_path, check=True, capture_output=True, text=True, timeout=15,
+        )
+        assert json.loads(reopen.stdout.splitlines()[0]) == expected
+
+
+def test_external_writer_preserves_exact_coordinates(tmp_path):
+    maximum = (1 << 63) - 1
+    with closing(sqlite3.connect(tmp_path / "session.sqlite3")) as state, \
+            closing(Journal(tmp_path, state, initial=(2, maximum - 1))) as writer:
+        writer.request(["open", 0])
+        with pytest.raises((TypeError, ValueError)):
+            writer.request(["read", float(maximum - 1)])
+        assert writer.request(["read", maximum - 1]) == []
+        columns = [np.array([7])] * 4
+        with pytest.raises((TypeError, ValueError)):
+            writer.request(["append", 2.25, maximum - 1, *columns])
+        assert writer.request(["append", 2, np.int64(maximum - 1), *columns]) == maximum
+        wal = tmp_path / "day-2.wal"
+        committed = wal.read_bytes()
+        with pytest.raises((TypeError, ValueError)):
+            writer.request(["append", 2, maximum, *columns])
+        assert wal.read_bytes() == committed
+        with pytest.raises((TypeError, ValueError)):
+            writer.request(["beginClose", 2.25, maximum])
+        assert writer.closing_end is None
+        assert writer.request(["beginClose", 2, maximum]) == maximum
+
+
+def test_external_writer_rejects_unrepresentable_roll(tmp_path):
+    maximum = (1 << 63) - 1
+    with closing(sqlite3.connect(tmp_path / "session.sqlite3")) as state, \
+            closing(Journal(tmp_path, state, initial=(maximum, 0))) as writer:
+        writer.request(["open", 0])
+        writer.request(["read", 0])
+        columns = [np.array([7])] * 4
+        assert writer.request(["append", maximum, 0, *columns]) == 1
+        with pytest.raises(ValueError):
+            writer.request(["beginClose", maximum, 1])
+        assert state.execute("SELECT closing_end FROM session").fetchone() == (None,)
+        assert writer.request(["append", maximum, 1, *columns]) == 2
+
+
 def scan_wal(kg, path, day, first):
     result = subprocess.run([*kg, str(PROGRAMS / "tickerplant_scan.kg"), str(path), str(day), str(first),
                              str(EXAMPLE / "journal.kg")],
@@ -104,6 +221,134 @@ def running(kg, script, port, directory, *args):
             proc.stdin.close()
 
 
+def fault_script(tmp_path, original, boundary, replacement):
+    source = (EXAMPLE / original).read_text()
+    assert source.count(boundary) == 1
+    script = tmp_path / ("fault-" + original)
+    script.write_text(source.replace(boundary, replacement))
+    return str(script)
+
+
+def check_recovered_prefix(rows, expected, cursor):
+    rows = np.asarray(rows).reshape(-1, 5)
+    assert len(rows) >= cursor, f"recovered {len(rows)} rows below promised cursor {cursor}"
+    np.testing.assert_array_equal(rows[:cursor], expected[:cursor])
+
+
+@pytest.mark.parametrize("premature", [False, True], ids=["lost-reply", "premature-ack"])
+def test_publish_reply_recovery(kg, tmp_path, unused_tcp_port_factory, premature):
+    head = unused_tcp_port_factory()
+    archive = "127.0.0.1:1"
+    append = "logBatch(first;ts;sym;px;qty)"
+    boundary = append + ";1];"
+    # A test-only early acknowledgment bypasses the durable append. The other
+    # variant exits immediately after the actual journal sync and before reply.
+    # These runs exercise the premature-ack/crash and sync/lost-reply/crash
+    # paths from Recovery.lean with an earlier acknowledged prefix.
+    injection = (f":[first=0;{append};1];1];" if premature
+                 else boundary + ":[first=0;0;.x(1)];")
+    fault = fault_script(tmp_path, "head.kg", boundary, injection)
+    expected = [[0, 10, 7, 101, 2], [1, 9, 4, 105, 5], [2, 8, 7, 103, 3]]
+    with running(kg, fault, head, tmp_path, archive) as proc, connect(head) as writer:
+        received = writer.call("publish", 0, [10], [7], [101], [2])
+        assert received == 1
+        args = (1, [9, 8], [4, 7], [105, 103], [5, 3])
+        if premature:
+            received = writer.call("publish", *args)
+            assert received == 3
+            check_recovered_prefix(writer.call("ticksFrom", 0, 8), expected, received)
+        else:
+            with pytest.raises((AssertionError, ConnectionError)):
+                writer.call("publish", *args)
+            assert proc.wait(timeout=5) == 1
+    with running(kg, "head.kg", head, tmp_path, archive), connect(head) as reader:
+        rows = reader.call("ticksFrom", 0, 8)
+        if premature:
+            with pytest.raises(AssertionError, match="below promised cursor 3"):
+                check_recovered_prefix(rows, expected, received)
+            check_recovered_prefix(rows, expected, 1)
+            assert reader.request("nextSeq") == 1
+        else:
+            check_recovered_prefix(rows, expected, received)
+            np.testing.assert_array_equal(rows, expected)
+            assert reader.request("nextSeq") == 3
+
+
+@pytest.mark.parametrize(("ignore_error", "retained"), [
+    pytest.param(False, "none", id="lost-record"),
+    pytest.param(False, "partial", id="torn-record"),
+    pytest.param(False, "full", id="complete-record"),
+    pytest.param(True, "none", id="premature-receipt"),
+])
+def test_publish_sync_failure_recovery(kg, tmp_path, unused_tcp_port_factory, ignore_error, retained):
+    port = unused_tcp_port_factory()
+    archive = "127.0.0.1:1"
+    head_script = tmp_path / "sync-fault-head.kg"
+    shutil.copyfile(EXAMPLE / "head.kg", head_script)
+    journal_script = tmp_path / "journal.kg"
+    journal_source = journal_script.read_text()
+    sync = "        f(:sync);\n        s.next::end;"
+    assert journal_source.count(sync) == 1
+    failure = '.err("system";"injected WAL sync failure")'
+    if ignore_error:
+        failure = f'.try({{{failure}}};[])'
+    journal_script.write_text(journal_source.replace(
+        sync, f"        :[first=0;f(:sync);{failure}];\n        s.next::end;",
+    ))
+    path = tmp_path / "log/day-0.wal"
+    expected = [[0, 10, 7, 101, 2], [1, 9, 4, 105, 5], [2, 8, 7, 103, 3]]
+    pending = (1, [9, 8], [4, 7], [105, 103], [5, 3])
+
+    with running(kg, str(head_script), port, tmp_path, archive), connect(port) as writer:
+        received = writer.call("publish", 0, [10], [7], [101], [2])
+        assert received == 1
+        synced_prefix = path.read_bytes()
+        if ignore_error:
+            received = writer.call("publish", *pending)
+            assert received == 3
+            check_recovered_prefix(writer.call("ticksFrom", 0, 8), expected, received)
+        else:
+            with pytest.raises(AssertionError, match="injected WAL sync failure"):
+                writer.call("publish", *pending)
+            assert writer.request("nextSeq") == received
+            assert writer.request('live("SELECT count(*) FROM rdb.ticks")') == received
+            with pytest.raises(AssertionError, match="restart the head to replay the WAL"):
+                writer.call("ticksFrom", 0, 8)
+
+    # The writes completed and formed a valid record before the injected failure.
+    # A failed sync leaves the retained extent of the pending frame uncertain.
+    assert path.read_bytes().startswith(synced_prefix)
+    report, batches = scan_wal(kg, path, 0, 0)
+    assert report["status"] == "clean" and report["nextSeq"] == 3
+    assert batches == [[0, [10], [7], [101], [2]], list(pending)]
+    complete_size = path.stat().st_size
+    kept_size = {"none": len(synced_prefix), "partial": complete_size - 1, "full": complete_size}[retained]
+    with path.open("r+b") as wal_file:
+        wal_file.truncate(kept_size)
+    report, _ = scan_wal(kg, path, 0, 0)
+    assert report["status"] == ("torn" if retained == "partial" else "clean")
+    assert report["validBytes"] == (complete_size if retained == "full" else len(synced_prefix))
+    journal_script.write_text(journal_source)
+
+    with running(kg, "head.kg", port, tmp_path, archive), connect(port) as reader:
+        rows = reader.call("ticksFrom", 0, 8)
+        if ignore_error:
+            with pytest.raises(AssertionError, match="below promised cursor 3"):
+                check_recovered_prefix(rows, expected, received)
+        else:
+            check_recovered_prefix(rows, expected, received)
+        recovered = 3 if retained == "full" else 1
+        np.testing.assert_array_equal(np.asarray(rows).reshape(-1, 5), expected[:recovered])
+        assert reader.request("nextSeq") == recovered
+        if retained == "full":
+            with pytest.raises(AssertionError, match="unexpected first sequence"):
+                reader.call("publish", *pending)
+        else:
+            assert path.read_bytes() == synced_prefix
+            assert reader.call("publish", *pending) == 3
+        np.testing.assert_array_equal(reader.call("ticksFrom", 0, 8), expected)
+
+
 def test_tickerplant_ack_restart_and_roll(kg, tmp_path):
     (tmp_path / "transfer").mkdir()
     head, hdb = free_port(), free_port()
@@ -114,27 +359,35 @@ def test_tickerplant_ack_restart_and_roll(kg, tmp_path):
         writer.request(f'.l("{PROGRAMS / "tickerplant.kg"}");1')
         with pytest.raises(AssertionError):
             writer.call("roll", 0)
-    with ExitStack() as hosts:
-        hosts.enter_context(running(kg, "head.kg", head, tmp_path, peer))
-        with connect(head) as writer:
+    expected = [[0, 100, 4, 990, 2], [1, 102, 7, 800, 1], [2, 101, 4, 995, 3],
+                [3, 103, 7, 801, 1]]
+    with running(kg, "head.kg", head, tmp_path, peer), connect(head) as writer:
+        assert writer.request("[;dayNo;closing;nextSeq]").tolist() == [0, 1, 4]
+        with pytest.raises(AssertionError, match="pending rollover"):
+            writer.call("publish", 4, np.array([104]), np.array([4]), np.array([998]), np.array([1]))
+        boundary = 'history("COMMIT");stop'
+        fault = fault_script(tmp_path, "hdb.kg", boundary, 'history("COMMIT");.x(1);stop')
+        with running(kg, fault, hdb, tmp_path) as proc:
+            with pytest.raises(AssertionError):
+                writer.call("roll", 0)
+            assert proc.wait(timeout=5) == 1
             assert writer.request("[;dayNo;closing;nextSeq]").tolist() == [0, 1, 4]
-            with pytest.raises(AssertionError, match="pending rollover"):
-                writer.call("publish", 4, np.array([104]), np.array([4]), np.array([998]), np.array([1]))
-            # Recreate a loss of the reply after the HDB commit and kill the HDB.
-            with running(kg, "hdb.kg", hdb, tmp_path), connect(hdb) as hist:
-                assert hist.call("seal", 0, 0, 4) == 4
-            hosts.enter_context(running(kg, "hdb.kg", hdb, tmp_path))
+    with running(kg, "hdb.kg", hdb, tmp_path), connect(hdb) as hist:
+        np.testing.assert_array_equal(hist.call("historyFrom", 0, 0, 8), expected)
+        with running(kg, "head.kg", head, tmp_path, peer), connect(head) as writer:
+            assert writer.request("[;dayNo;closing;nextSeq]").tolist() == [0, 1, 4]
+            np.testing.assert_array_equal(writer.call("ticksFrom", 0, 8), expected)
             assert writer.call("roll", 0) == writer.call("roll", 0) == 4
+            with pytest.raises(AssertionError):
+                writer.call("roll", 1e-9)
             np.testing.assert_array_equal(writer.request("liveStats()"), [0, 0, 0, 0])
             assert writer.call("publish", 4, np.array([104]), np.array([4]), np.array([998]), np.array([1])) == 5
             assert writer.call("roll", 1) == 5
-        with connect(hdb) as hist:
-            np.testing.assert_array_equal(hist.call("historyStats", 0), [4, 6, 3586, 7])
-            np.testing.assert_array_equal(hist.call("historyStats", 1), [1, 4, 998, 1])
-            np.testing.assert_array_equal(hist.call("historyQuote", 0, 4), [2, 995])
-            np.testing.assert_array_equal(hist.request('history("SELECT * FROM trades ORDER BY seq")'),
-                [[0, 0, 100, 4, 990, 2], [0, 1, 102, 7, 800, 1], [0, 2, 101, 4, 995, 3],
-                 [0, 3, 103, 7, 801, 1], [1, 4, 104, 4, 998, 1]])
+        np.testing.assert_array_equal(hist.call("historyStats", 0), [4, 6, 3586, 7])
+        np.testing.assert_array_equal(hist.call("historyStats", 1), [1, 4, 998, 1])
+        np.testing.assert_array_equal(hist.call("historyQuote", 0, 4), [2, 995])
+        np.testing.assert_array_equal(hist.request('history("SELECT * FROM trades ORDER BY seq")'),
+                                      [[0, *row] for row in expected] + [[1, 4, 104, 4, 998, 1]])
 
 
 def test_tickerplant_subscriber_and_replay(kg, tmp_path):
@@ -364,6 +617,17 @@ def test_corrupt_wal_recovers_verified_prefix_and_resumes(kg, tmp_path, broken, 
     assert batches == feed
 
 
+def test_head_rejects_roll_beyond_last_day(kg, tmp_path):
+    maximum = (1 << 63) - 1
+    port = free_port()
+    directory = tmp_path / "log"
+    with running(kg, "head.kg", port, tmp_path, "127.0.0.1:1", str(directory), str(maximum), "0"), connect(port) as client:
+        assert client.call("publish", 0, [10], [1], [101], [2]) == 1
+        with pytest.raises(AssertionError, match="trading day overflow"):
+            client.call("roll", maximum)
+        assert client.call("publish", 1, [11], [1], [102], [2]) == 2
+
+
 def test_legacy_sweep_wal_resumes_at_hdb_checkpoint(kg, tmp_path):
     directory = tmp_path / "log"
     directory.mkdir()
@@ -443,22 +707,30 @@ def test_restart_after_hdb_commit_and_wal_advance(kg, tmp_path):
     while head == hdb:
         hdb = free_port()
     addresses = [f"127.0.0.1:{hdb}"]
-    fault = tmp_path / "crash-roll.kg"
-    source = (EXAMPLE / "head.kg").read_text()
     clear = 'live("DELETE FROM rdb.ticks")'
-    assert source.count(clear) == 1
-    fault.write_text(source.replace(clear, ".x(1);" + clear))
-    with running(kg, "hdb.kg", hdb, tmp_path), connect(hdb) as hist:
-        with running(kg, str(fault), head, tmp_path, *addresses) as proc, connect(head) as writer:
+    fault = fault_script(tmp_path, "head.kg", clear, ".x(1);" + clear)
+    expected = [[0, 10, 1, 101, 2], [1, 8, 3, 105, 7], [2, 9, 1, 102, 4],
+                [3, 16, 4, 104, 2], [4, 15, 3, 103, 1]]
+    with running(kg, "hdb.kg", hdb, tmp_path):
+        with running(kg, fault, head, tmp_path, *addresses) as proc, connect(head) as writer:
             assert writer.call("publish", 0, [10], [1], [101], [2]) == 1
+            assert writer.call("publish", 1, [8, 9], [3, 1], [105, 102], [7, 4]) == 3
             with pytest.raises((AssertionError, ConnectionError)):
                 writer.call("roll", 0)
-            assert proc.wait(timeout=5) != 0
+            assert proc.wait(timeout=5) == 1
+    with running(kg, "hdb.kg", hdb, tmp_path), connect(hdb) as hist:
         with running(kg, "head.kg", head, tmp_path, *addresses), connect(head) as writer:
-            assert writer.request("[;dayNo;dayFirst;nextSeq;closing]").tolist() == [1, 1, 1, 0]
-            assert writer.call("roll", 0) == 1
+            assert writer.request("[;dayNo;dayFirst;nextSeq;closing]").tolist() == [1, 3, 3, 0]
+            assert writer.call("roll", 0) == 3
             np.testing.assert_array_equal(writer.request("liveStats()"), [0, 0, 0, 0])
-            np.testing.assert_array_equal(hist.call("historyFrom", 0, 0, 8), [0, 10, 1, 101, 2])
+            assert writer.call("publish", 3, [16, 15], [4, 3], [104, 103], [2, 1]) == 5
+        with running(kg, "head.kg", head, tmp_path, *addresses), connect(head) as reader:
+            assert reader.request("[;dayNo;dayFirst;nextSeq;closing]").tolist() == [1, 3, 5, 0]
+            archived = hist.call("historyFrom", 0, 0, 8)
+            live = reader.call("ticksFrom", 0, 8)
+            np.testing.assert_array_equal(archived, expected[:3])
+            np.testing.assert_array_equal(live, expected[3:])
+            check_recovered_prefix(np.concatenate((archived, live)), expected, 5)
 
 
 def test_native_head_takes_over_external_journal(kg, tmp_path, unused_tcp_port_factory):
