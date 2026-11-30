@@ -21,6 +21,7 @@ An error is shown as `error: message`, without the position the REPL adds; see [
 | `.module(x)` | Module | Mark the start or end of a module; `.module(:name)` opens one and `.module(0)` closes it. |
 | `.pc()` | Process-Clock | Return the process time used so far, in seconds. |
 | `.now()` | Now | Return the time of day in seconds since the start of 1970. |
+| `.nowns()` | Now-Nanoseconds | Return the time of day as an exact integer number of nanoseconds since the Unix epoch. |
 | `.rn()` | Random-Number | Return a random real number in 0 <= x < 1. |
 | `.seed(x)` | Seed | Seed the random number generator, so the draws that follow are the same on every machine. |
 | `.sys(x)` | System | Run a shell command and return its exit code. |
@@ -270,6 +271,16 @@ with a fractional part. On a board without a clock this is
 a system error.
 ```
 
+### `.nowns`
+
+`.nowns()` [Now-Nanoseconds]
+
+```text
+Return the time of day as an exact integer number of nanoseconds
+since the Unix epoch (1970-01-01T00:00:00Z). On a board without
+a clock this is a system error.
+```
+
 ### `.rn`
 
 `.rn()` [Random-Number]
@@ -384,6 +395,9 @@ Example:   (.ver())@"version"
 | `.exactsub(x;y)` | Exact-Subtract | Return the exact difference of two scalar integers. |
 | `.exactmul(x;y)` | Exact-Multiply | Return the exact product of two scalar integers. |
 | `.exactdiv(x;y)` | Exact-Divide | Return the exact quotient of two scalar integers, requiring divisibility. |
+| `.exactround(num;den;mode)` | Exact-Round | Divide two integers and round to an exact integer using `:even`, `:halfup`, `:halfdown`, `:floor`, `:ceil`, or `:trunc`. |
+| `.exactsum(x)` | Exact-Sum | Return the exact integer sum of a 1D integer vector without signed 64-bit overflow. |
+| `.exactdot(x;y)` | Exact-Dot | Return the exact integer dot product of two 1D integer vectors without signed 64-bit overflow. |
 
 ### `.bitxor`
 
@@ -464,6 +478,55 @@ quotients give a range error.
 ```kgpy
 ?> .exactdiv(10^80;10^40)
 10000000000000000000000000000000000000000
+```
+
+### `.exactround`
+
+`.exactround(num;den;mode)` [Exact-Round]
+
+```text
+Divide integer numerator num by non-zero integer denominator den
+and round to an exact integer using the specified rounding mode:
+:even (banker's half-to-even), :halfup (half away from zero),
+:halfdown (half toward zero), :floor, :ceil, or :trunc.
+```
+
+```kgpy
+?> .exactround(5;2;:even)
+2
+?> .exactround(5;2;:halfup)
+3
+?> .exactround(-5;2;:floor)
+-3
+```
+
+### `.exactsum`
+
+`.exactsum(x)` [Exact-Sum]
+
+```text
+Return the exact integer sum of a 1D integer vector without
+signed 64-bit overflow, promoting to a large integer when needed.
+```
+
+```kgpy
+?> .exactsum([9223372036854775807 1])
+9223372036854775808
+```
+
+### `.exactdot`
+
+`.exactdot(x;y)` [Exact-Dot]
+
+```text
+Return the exact integer dot product of two equal-length 1D
+integer vectors without signed 64-bit overflow, promoting to a
+large integer when needed.
+```
+
+```kgpy
+?> .exactdot([3037000500 2];[3037000500 3])
+9223372037000250006
 ```
 
 ## Reading and files
@@ -1769,6 +1832,7 @@ Desktop builds include table and SQL operations. The examples below also cover t
 | `.index(x;y)` | Create-Table-Index | Create an index on columns of a table. |
 | `.rindex(x)` | Reset-Table-Index | Remove the indexes of a table. |
 | `.schema(x)` | Table-Schema | Return the columns of a table, or the schemas of a database. |
+| `.aj(left;right;keys)` | As-Of-Join | Perform a backward as-of join of two tables on equality keys and a time column. |
 
 ### `.db`
 
@@ -1814,14 +1878,6 @@ corresponding column position as specified when the table was created.
 If the table is indexed, then the appropriate columns will be used as keys when
 inserting values.  If the table is unindexed, then the values are appended.
 
-An empty batch [] leaves a writable table unchanged. A mixture of scalars
-and lists at the top level is a single row, as in .insert(t;[[1 2] "value"]).
-When every top-level item is a list, a width-matching input can also be a
-single row if every cell in the first stored row is a list. A correctly
-shaped batch with list-valued cells is read as a batch. Wrap an all-list
-row in a one-row batch to specify it explicitly, as in
-.insert(t;,[[1 2] [3 4]]).
-
 Examples:
 
     t::.table(d)
@@ -1838,10 +1894,7 @@ Examples:
 
 ```text
 Creates an index on the table "x" as specified by the columns in array "y".
-An index may be one or more columns. If two existing rows have the same
-values across all index columns, the index creation fails. Indexed cells
-must be valid dictionary keys. Replacing a key column must preserve
-the uniqueness of the index.
+An index may be one or more columns.
 
 t::.table(d)
 .index(t;["a"])
@@ -1863,6 +1916,18 @@ Removes indexes from a table.
 Returns the schema of either a table or dictionary "x".  If "x" is a table,
 then the columns are returned.  If "x" is a database, then a dict of
 table name to table is returned.
+```
+
+### `.aj`
+
+`.aj(left;right;keys)` [As-Of-Join]
+
+```text
+Perform a backward as-of join of two tables. The last column in
+keys is the ordered time column (matching the latest right row
+with right.time <= left.time); any preceding columns in keys are
+exact equality join keys. Non-key columns from right are appended
+to left, with :undefined where no prior right row matches.
 ```
 
 ## Binary files
