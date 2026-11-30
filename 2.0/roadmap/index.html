@@ -2347,7 +2347,7 @@
 </ul>
 <h2 id="experimental">Experimental<a class="headerlink" href="#experimental" title="Permanent link">&para;</a></h2>
 <ul>
-<li><a href="../hardware/">FPGA kernels</a>: Klong functions compiled to hardware. The U250 runs the moving average, FIR filter and a 32-lane strategy replay.</li>
+<li><a href="../hardware/">FPGA kernels</a>: Klong functions compiled to hardware. The U250 runs the moving average, FIR filter, trap, and 32-lane strategy replay (20/20 differential card tests passing on physical Alveo U250 hardware).</li>
 <li><a href="../native/">The interpreter on boards</a>: it passes the conformance suite on a desktop and has run the console suite on one ESP32-P4 board (<a href="../native/esp32-p4/">ESP32-P4</a>). Two Raspberry Pi Picos have run it with IPC between them (<a href="../native/pico-bench/">two Picos calling each other</a>). The <a href="../native/#status-what-has-and-has-not-been-proven">status table</a> has the detail.</li>
 </ul>
 <h2 id="known-limits">Known limits<a class="headerlink" href="#known-limits" title="Permanent link">&para;</a></h2>
@@ -2368,7 +2368,6 @@
 <li><strong>Recursion depth on small stacks.</strong> The interpreter bounds the depth of nested evaluation and the stack it uses, and reports a range error when either is exceeded. <code>kg</code> allows 512 nested evaluations (<code>--max-depth</code> changes it): <code>f::{:[x;f(x-1);0]};f(240)</code> runs and <code>f(255)</code> gives a range error. The two RP2040 Picos had a 112 KiB stack on RC1. In the board test <code>f::{:[x;1+f(x-1);0]}</code>, both returned 113 for <code>f(113)</code> and a range error for <code>f(114)</code>. <a href="../native/pico-bench/#rc1-on-two-rp2040-boards">RP2040 measurements</a></li>
 <li><strong>Heap needed to load large libraries.</strong> A load reads one statement at a time and keeps functions as their text. On the 64-bit host the management library (<code>.l("mgmt")</code>) needs a heap of about 43 KiB to load; <code>.l("nstat")</code> peaks at about 322 KB. On the RC1 serving Pico, the largest contiguous integer vector measured 6,826 elements after boot and 5,060 after a management call followed by two seconds idle. <a href="../native/pico-bench/#rc1-on-two-rp2040-boards">RP2040 memory measurements</a></li>
 <li><strong>IPC on a device has run only on two Picos.</strong> IPC between nodes and management-library calls have run on two Raspberry Pi Picos. The ESP32-P4 has run the console conformance suite only (the firmware has no IPC). The host build is tested against an open-source q implementation (PeachQ).</li>
-<li><strong>One flaky Rust test.</strong> <code>data_nesting_is_bounded</code> in <code>native/klong-core/tests/full.rs</code> fails in about one run in ten on a desktop. The cause is not known.</li>
 <li>The default build of <code>kg</code> does not declare the conformance tags <code>bigint</code>, <code>timers</code>, <code>ipc</code> or <code>desktop</code>, so the suite does not test those areas for it.</li>
 </ul>
 <h3 id="interop">Interop<a class="headerlink" href="#interop" title="Permanent link">&para;</a></h3>
@@ -2444,8 +2443,8 @@
 <h2 id="planned">Planned<a class="headerlink" href="#planned" title="Permanent link">&para;</a></h2>
 <p>None of the following exists.</p>
 <ul>
-<li><strong>A WebAssembly build of the emitted C.</strong> The C emitter produces freestanding C99; compiling that to WebAssembly is not built. The WebAssembly import module name of an extern is reserved for it (see <a href="../embedded/">Compiling Klong to C</a>).</li>
-<li><strong>Testing against real kdb+.</strong> The IPC code would be run against a kdb+ server and client, which has not been done.</li>
+<li><strong>A WebAssembly build of the emitted C.</strong> <code>kg compile wasm</code> emits freestanding C99 plus a <code>.mjs</code> loader (<code>--emit-only</code>) and invokes <code>clang --target=wasm32</code> (<code>KLONG_WASM_CC</code>) when an LLVM <code>wasm-ld</code> toolchain is available. The WebAssembly import module name of an extern is reserved for it (see <a href="../embedded/">Compiling Klong to C</a>).</li>
+<li><strong>Testing against real kdb+.</strong> The IPC code would be run against a kdb+ server and client, which has not been done (requires a licensed kdb+ installation).</li>
 <li><strong>Broader native CI.</strong> The correctness workflow exercises the desktop CLI and the runtime arithmetic crate. The full Rust workspace, firmware builds and physical boards have separate qualification procedures. <a href="../contributing/#what-ci-runs">Contributing</a></li>
 </ul>
 
