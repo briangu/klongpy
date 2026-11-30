@@ -2962,9 +2962,9 @@
 <p>In the commands below, <code>python</code> is the interpreter you use for KlongPy, and the scripts are in the repository.</p>
 <!-- check-docs: requires-file native/target/release/kg; link native conformance -->
 <div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a><span class="gp">$ </span>python<span class="w"> </span>native/scripts/conformance.py<span class="w"> </span><span class="p">|</span><span class="w"> </span>tail<span class="w"> </span>-1<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-c1-40
-<a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a><span class="go">total                         2295  2295</span>
+<a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a><span class="go">total                         2296  2296</span>
 </code></pre></div>
-<p>Run it without <code>tail</code> to see the count for each file. The desktop passed all 2295 cases on 2026-11-29. <code>--narrow</code> runs the cases that a build with <code>int32,float32</code> declares, and <code>KLONG_NATIVE</code> names the binary to test:</p>
+<p>Run it without <code>tail</code> to see the count for each file. The desktop passed all 2296 cases on 2026-11-29. <code>--narrow</code> runs the cases that a build with <code>int32,float32</code> declares, and <code>KLONG_NATIVE</code> names the binary to test:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a><span class="nv">KLONG_NATIVE</span><span class="o">=</span>native/target/narrow/release/kg<span class="w"> </span>python<span class="w"> </span>native/scripts/conformance.py<span class="w"> </span>--narrow
 </code></pre></div>
 <p>The narrow build passed all 1561 applicable cases on 2026-11-29. The parse trees of the golden files match too: <code>python conformance/run.py --trees --cmd native/target/release/kg</code> reported <code>170 of 170 trees match</code>. The same suite runs through the serial console of a simulated board and of a real one, see <a href="../console/">Serial Console and Upload</a>.</p>
