@@ -18,6 +18,7 @@ import pytest
 from conftest import to_numpy, to_scalar, TORCH_AVAILABLE
 from klongpy.autograd import NonScalarLossError, grad_of_fn, numeric_grad
 from klongpy.backends import get_backend
+from klongpy.backends.host_ops import eval_adverb_each
 from klongpy.core import KGSym
 from klongpy.errors import KlongError
 from utils import torch_autograd
@@ -33,6 +34,21 @@ ATOL_NUMERIC_FLOAT32 = 0.02  # Numeric diff with float32 (MPS) has more error
 def get_atol(backend):
     """Get appropriate tolerance for backend."""
     return ATOL_TORCH if backend == 'torch' else ATOL_NUMPY
+
+
+def test_each_callback_can_differentiate_matrix_rows(backend):
+    if backend != "torch":
+        pytest.skip("requires a differentiable tensor backend")
+    provider = get_backend(backend)
+    matrix = provider.kg_asarray([[2.0, 3.0], [5.0, 7.0]]).requires_grad_()
+
+    def sum_row(row):
+        total = row.sum()
+        total.backward()
+        return total
+
+    eval_adverb_each(sum_row, matrix, None, provider)
+    np.testing.assert_array_equal(to_numpy(matrix.grad), np.ones((2, 2)))
 
 
 class TestGradientBasics:

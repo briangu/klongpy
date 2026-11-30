@@ -2119,7 +2119,10 @@ def eval_adverb_each(f, a, op, backend):
             r.append(u)
         return ''.join(r) if has_str else backend.kg_asarray(r)
     if is_iterable(a):
-        r = [f(x) for x in a]
+        # A NumPy subclass can mark an entire matrix as a foreign value. Use
+        # base ndarray row views so the interpreter recognizes each Klong list.
+        values = numpy.asarray(a) if isinstance(a, numpy.ndarray) and a.ndim > 1 else a
+        r = [f(x) for x in values]
         return a if is_empty(a) else backend.kg_asarray(r)
     elif is_dict(a):
         r = [f(backend.kg_asarray(x)) for x in a.items()]

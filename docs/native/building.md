@@ -407,10 +407,10 @@ In the commands below, `python` is the interpreter you use for KlongPy, and the 
 <!-- check-docs: requires-file native/target/release/kg; link native conformance -->
 ```console
 $ python native/scripts/conformance.py | tail -1 | cut -c1-40
-total                         2295  2295
+total                         2296  2296
 ```
 
-Run it without `tail` to see the count for each file. The desktop passed all 2295 cases on 2026-11-29. `--narrow` runs the cases that a build with `int32,float32` declares, and `KLONG_NATIVE` names the binary to test:
+Run it without `tail` to see the count for each file. The desktop passed all 2296 cases on 2026-11-29. `--narrow` runs the cases that a build with `int32,float32` declares, and `KLONG_NATIVE` names the binary to test:
 
 ```sh
 KLONG_NATIVE=native/target/narrow/release/kg python native/scripts/conformance.py --narrow

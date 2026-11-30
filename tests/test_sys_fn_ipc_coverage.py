@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -112,6 +113,31 @@ class TestTcpServerHandler(unittest.TestCase):
         handler = TcpServerHandler()
         result = handler.shutdown_server()
         self.assertEqual(result, 0)
+
+    def test_shutdown_timeout_stays_closing_until_future_completion(self):
+        handler = TcpServerHandler()
+        handler.server = MagicMock()
+        handler.ioloop = MagicMock()
+        callbacks = []
+
+        class PendingClose:
+            def result(self, _timeout=None):
+                raise concurrent.futures.TimeoutError()
+
+            def add_done_callback(self, callback):
+                callbacks.append(callback)
+
+        def submit(coro, _loop):
+            coro.close()
+            return PendingClose()
+
+        with patch("klongpy.sys_fn_ipc.asyncio.run_coroutine_threadsafe", side_effect=submit):
+            with self.assertLogs(level="WARNING"):
+                self.assertEqual(handler.shutdown_server(), 1)
+        self.assertTrue(handler.is_closing())
+        self.assertEqual(handler.shutdown_server(), 0)
+        callbacks[0](MagicMock(result=MagicMock(return_value=None)))
+        self.assertFalse(handler.is_closing())
 
 
 class TestSystemFunctions(unittest.TestCase):

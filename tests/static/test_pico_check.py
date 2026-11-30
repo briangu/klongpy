@@ -44,7 +44,11 @@ def run_generator(script, output):
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     env.pop("KLONGPY_NATIVE_PATH", None)
-    env["KLONG"] = os.path.abspath(env.get("KLONG") or os.path.join(NATIVE, "target", "release", "kg"))
+    checkout_kg = os.path.join(NATIVE, "target", "release", "kg")
+    compiler = env.get("KLONG") or env.get("KLONG_NATIVE")
+    if not compiler:
+        compiler = checkout_kg if os.access(checkout_kg, os.X_OK) else "kg"
+    env["KLONG"] = shutil.which(compiler) or os.path.abspath(compiler)
     return subprocess.run([sys.executable, "-S", script, output], env=env, capture_output=True, text=True)
 
 

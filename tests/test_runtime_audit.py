@@ -2,7 +2,9 @@
 Regression tests capturing runtime correctness issues discovered during the
 v2.0 Klong runtime audit across `klong-core` and `klong-rt`.
 """
+import os
 from pathlib import Path
+import shutil
 import subprocess
 
 import numpy as np
@@ -14,11 +16,16 @@ from klongpy.errors import KlongArityError, KlongRangeError, KlongSyntaxError, K
 
 
 ROOT = Path(__file__).resolve().parent.parent
-KG_BIN = ROOT / "native" / "target" / "release" / "kg"
+CHECKOUT_KG = ROOT / "native" / "target" / "release" / "kg"
+KG_BIN = Path(os.environ.get("KLONG_NATIVE") or (
+    CHECKOUT_KG if CHECKOUT_KG.is_file() else shutil.which("kg") or CHECKOUT_KG
+))
 
 
 def _require_kg():
-    if not KG_BIN.exists():
+    if os.environ.get("KLONG_NATIVE"):
+        assert os.access(KG_BIN, os.X_OK), f"KLONG_NATIVE is not executable: {KG_BIN}"
+    elif not KG_BIN.is_file():
         pytest.skip(f"native kg binary not built at {KG_BIN}")
 
 

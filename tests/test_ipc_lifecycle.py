@@ -111,6 +111,64 @@ class TestShutdown(ReplCase):
         bounded(lambda: wait_while_alive(system), 3)
         self.assertFalse(client.is_open())
 
+    def test_server_close_on_io_loop_keeps_run_alive_until_wait_closed(self):
+        klong, loops = self.new_repl()
+        system = klong[".system"]
+        self.assertEqual(bounded(lambda: klong(f".srv({free_port()})")), 1)
+        handler = system["ipc_server"]
+        actual = handler.server
+        close_started = threading.Event()
+        allow_close = asyncio.Event()
+
+        class GatedServer:
+            def close(self):
+                actual.close()
+
+            async def wait_closed(self):
+                close_started.set()
+                await allow_close.wait()
+                await actual.wait_closed()
+
+        handler.server = GatedServer()
+        shutdown_returned = threading.Event()
+        loops[0].call_soon_threadsafe(lambda: (handler.shutdown_server(), shutdown_returned.set()))
+        self.assertTrue(shutdown_returned.wait(3), "same-loop shutdown blocked the I/O loop")
+        self.assertTrue(close_started.wait(3), "the listener close task did not start")
+
+        same_loop_restart = []
+        restart_checked = threading.Event()
+
+        def restart_while_closing():
+            try:
+                handler.create_server(loops[0], loops[1], klong, None, free_port())
+            except KlongException as e:
+                same_loop_restart.append(e)
+            finally:
+                restart_checked.set()
+
+        loops[0].call_soon_threadsafe(restart_while_closing)
+        self.assertTrue(restart_checked.wait(3), "same-loop restart blocked on its own close task")
+        self.assertEqual(len(same_loop_restart), 1)
+
+        waiter_entered = threading.Event()
+        waiter_finished = threading.Event()
+
+        def wait():
+            wait_while_alive(system, check_interrupt=waiter_entered.set)
+            waiter_finished.set()
+
+        thread = threading.Thread(target=wait)
+        thread.start()
+        self.addCleanup(lambda: thread.join(3))
+        self.assertTrue(waiter_entered.wait(3), "lifecycle waiter did not inspect the closing server")
+        self.assertFalse(waiter_finished.is_set(), "closing listener was dropped from process liveness")
+        loops[0].call_soon_threadsafe(allow_close.set)
+        self.assertTrue(waiter_finished.wait(3), "run stayed alive after wait_closed completed")
+        restart_port = free_port()
+        self.assertEqual(bounded(lambda: klong(f".srv({restart_port})")), 1)
+        self.assertEqual(bounded(lambda: klong(".srv(0)")), 1)
+        self.assertEqual(bounded(lambda: klong(".srv(0)")), 0)
+
     def test_shutdown_with_two_clients_is_clean(self):
         for _ in range(20):
             klong, loops = create_repl()

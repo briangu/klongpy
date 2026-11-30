@@ -6,7 +6,7 @@ The conformance suite is a set of test cases for the Klong language that does no
 
 Each case is a program and the text the REPL prints for its value, or the kind of error it must raise. KlongPy runs the cases in process. The [native runtime](native/index.md) runs the same files through a small command-line protocol, with no Python. Each case states an expected outcome. Resolve disagreements against the language contract, an independent calculation or the corresponding formal model. Record a confirmed runtime defect in the case and its regression test. [Correctness specification](correctness.md)
 
-The suite has 2295 cases in 25 files under `conformance/cases/`, no pending cases under `conformance/pending/`, and 170 golden parse trees under `tests/golden/`.
+The suite has 2296 cases in 25 files under `conformance/cases/`, no pending cases under `conformance/pending/`, and 170 golden parse trees under `tests/golden/`.
 
 ## A case
 
@@ -41,14 +41,14 @@ error: range
 <!-- check-docs: link conformance -->
 ```console
 $ python conformance/run.py
-2274 passed, 0 failed, 21 skipped by tags (KlongPy (in process))
+2275 passed, 0 failed, 21 skipped by tags (KlongPy (in process))
 ```
 
 The in-process run takes about a second. To run KlongPy through the same executable protocol that a native implementation uses, give the reference shim as the command (about 17 seconds with 8 jobs):
 
 ```text
 $ python conformance/run.py --cmd "python -W ignore conformance/shim/kgpy_shim.py" --jobs 8
-2274 passed, 0 failed, 21 skipped by tags (python -W ignore conformance/shim/kgpy_shim.py)
+2275 passed, 0 failed, 21 skipped by tags (python -W ignore conformance/shim/kgpy_shim.py)
 ```
 
 `--tags a,b` is the list of tags the implementation declares; other cases are skipped and counted. `--list` shows what would run. A file or directory argument limits the run. A failure prints the file, the line and the case name with the expected and the actual text.
@@ -72,7 +72,7 @@ $ cd native && cargo build --release
 $ cd ..
 $ python conformance/run.py --cmd "native/target/release/kg --conformance" \
       --jobs 8
-2295 passed, 0 failed, 0 skipped by tags (native/target/release/kg --conformance)
+2296 passed, 0 failed, 0 skipped by tags (native/target/release/kg --conformance)
 ```
 
 The current `--tags core` selection contains 824 cases. The default desktop build includes `bigint` and runs the clock and standalone-command cases. On a desktop build with 64-bit integers and reals, disabling `bigint` leaves 2132 applicable cases. The [exact-width program](https://github.com/briangu/klongpy/blob/main/tests/v2/programs/exact_width.kg) independently checks each CLI build by doubling its largest machine integer. It requires the configured promotion or range error and checks the `bigint` feature reported by that executable.
@@ -102,10 +102,10 @@ total                         1766  1766   ...
 
 | Implementation and run | Cases run | Passed | Date |
 |---|---|---|---|
-| KlongPy, in process | 2274 (21 `kg-only` skipped) | 2274 | 2026-11-29 |
-| KlongPy through the executable shim | 2274 (21 `kg-only` skipped) | 2274 | 2026-11-29 |
-| KlongPy, Torch CPU | 2218 (77 skipped by tags) | 2218 | 2026-11-29 |
-| Native runtime, desktop, default build | 2295 | 2295 | 2026-11-29 |
+| KlongPy, in process | 2275 (21 `kg-only` skipped) | 2275 | 2026-11-29 |
+| KlongPy through the executable shim | 2275 (21 `kg-only` skipped) | 2275 | 2026-11-29 |
+| KlongPy, Torch CPU | 2219 (77 skipped by tags) | 2219 | 2026-11-29 |
+| Native runtime, desktop, default build | 2296 | 2296 | 2026-11-29 |
 | Native runtime, default simulator through the console | 1766 | 1766 | 2026-11-29 |
 | Native runtime, int32/float32 simulator through the console | 1561 | 1561 | 2026-11-29 |
 | Native runtime, desktop, int64/float64 without `bigint` | 2132 | 2132 | 2026-11-29 |
@@ -114,7 +114,7 @@ total                         1766  1766   ...
 
 ### Why the counts differ
 
-The current hosted run skips the 21 `kg-only` cases and runs 2274 of 2295. The board and simulator omit cases for features they do not declare, such as `bigint`. A 32-bit build also omits tests requiring the desktop numeric widths. The physical ESP32-P4 result records the 1266-case suite of 2026-11-16. The desktop and simulator counts above use the expanded suite.
+The current hosted run skips the 21 `kg-only` cases and runs 2275 of 2296. The board and simulator omit cases for features they do not declare, such as `bigint`. A 32-bit build also omits tests requiring the desktop numeric widths. The physical ESP32-P4 result records the 1266-case suite of 2026-11-16. The desktop and simulator counts above use the expanded suite.
 
 ## The pending list
 

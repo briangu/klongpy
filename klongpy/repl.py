@@ -157,7 +157,7 @@ def keeps_alive(system) -> Optional[str]:
     it fires while a server or a connection does, or in the REPL.
     """
     server = system.get('ipc_server')
-    if server is not None and server.server is not None:
+    if server is not None and (server.server is not None or server.is_closing()):
         return "server"
     for nc in list(system.get('ipc_clients', ())):
         if nc.keeps_process_alive():

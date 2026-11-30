@@ -1,5 +1,9 @@
+import functools
+import math
+
 import numpy as np
 
+from klongpy.core import KLONG_UNDEFINED
 from klongpy.backends.numpy_backend import NumpyBackendProvider
 
 
@@ -26,6 +30,25 @@ def _as_test_array(value):
     return np.asarray(value).view(TestArray)
 
 
+def _mixed_large_nested(value):
+    if not isinstance(value, (list, tuple)):
+        return False
+    atoms = []
+
+    def collect(item):
+        if isinstance(item, np.ndarray) and item.ndim == 0:
+            atoms.append(item.item())
+        elif isinstance(item, (list, tuple, np.ndarray)):
+            for child in item:
+                collect(child)
+        else:
+            atoms.append(item)
+
+    collect(value)
+    return (any(isinstance(x, (int, np.integer)) and abs(int(x)) > 2 ** 53 for x in atoms)
+            and any(isinstance(x, (float, np.floating)) for x in atoms))
+
+
 class TestUfunc:
     def __init__(self, ufunc, wrap_result):
         self.__wrapped__ = ufunc
@@ -35,6 +58,10 @@ class TestUfunc:
         return self._wrap_result(self.__wrapped__(*args, **kwargs))
 
     def reduce(self, *args, **kwargs):
+        if self.__wrapped__ is np.add and len(args) == 1 and not kwargs:
+            values = np.asarray(args[0])
+            if values.ndim == 1 and values.size and values.dtype.kind == 'f':
+                return self._wrap_result(functools.reduce(np.add, values))
         return self._wrap_result(self.__wrapped__.reduce(*args, **kwargs))
 
     def accumulate(self, *args, **kwargs):
@@ -55,6 +82,14 @@ class TestNumpyModule:
         if isinstance(result, tuple):
             return tuple(self._wrap_result(item) for item in result)
         return result
+
+    def asarray(self, value, *args, **kwargs):
+        if _mixed_large_nested(value) and "dtype" not in kwargs:
+            out = np.empty(len(value), dtype=object)
+            for i, item in enumerate(value):
+                out[i] = np.asarray(item, dtype=object if _mixed_large_nested([item]) else None)
+            return out.view(TestArray)
+        return self._wrap_result(np.asarray(value, *args, **kwargs))
 
     def __getattr__(self, name):
         attr = getattr(self._np, name)
@@ -108,6 +143,15 @@ class TestBackendProvider(NumpyBackendProvider):
         return arr.view(TestArray)
 
     def kg_asarray(self, a):
+        # A provider-owned array must not flatten a nested integer/float list
+        # through float64 when an integer is beyond float64's exact range.
+        # The NumPy backend keeps these rows as host values; preserve the same
+        # information before marking the result as provider-owned.
+        if _mixed_large_nested(a):
+            out = np.empty(len(a), dtype=object)
+            for i, value in enumerate(a):
+                out[i] = super().kg_asarray(value) if isinstance(value, (list, tuple)) else value
+            return out.view(TestArray)
         arr = super().kg_asarray(a)
         return _as_test_array(arr) if isinstance(arr, np.ndarray) else arr
 
@@ -122,8 +166,19 @@ class TestBackendProvider(NumpyBackendProvider):
         return _as_test_array(result) if isinstance(result, np.ndarray) else result
 
     def floor_to_int(self, a):
-        result = super().floor_to_int(a)
-        return _as_test_array(result) if isinstance(result, np.ndarray) else result
+        def floor_one(value):
+            return int(value) if isinstance(value, (int, np.integer)) else math.floor(float(value))
+
+        if isinstance(a, np.ndarray):
+            values = [floor_one(x) for x in a.reshape(-1)]
+            return self.kg_asarray(values).reshape(a.shape)
+        return floor_one(a)
+
+    def reciprocal(self, x):
+        if isinstance(x, np.ndarray):
+            values = [KLONG_UNDEFINED if value == 0 else 1.0 / value for value in x.reshape(-1)]
+            return self.kg_asarray(values).reshape(x.shape)
+        return KLONG_UNDEFINED if x == 0 else 1.0 / x
 
     def power(self, a, b):
         a_np = self.to_numpy(a)

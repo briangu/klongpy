@@ -726,6 +726,12 @@ class TcpServerHandler:
         self.server = None
         self.shutdown_event = None
         self.connections = []
+        self._close_done = threading.Event()
+        self._close_done.set()
+
+    def is_closing(self):
+        """True until the I/O loop has completed the listener's wait_closed."""
+        return not self._close_done.is_set()
 
     def create_server(self, ioloop, klongloop, klong, bind, port, shutdown_event=None, timeout=CLOSE_TIMEOUT * 2, max_message=None):
         """
@@ -736,6 +742,13 @@ class TcpServerHandler:
         """
         if self.server is not None:
             return 0
+        if not self._close_done.is_set():
+            try:
+                running = asyncio.get_running_loop()
+            except RuntimeError:
+                running = None
+            if running is ioloop or not self._close_done.wait(timeout):
+                raise KlongSystemError("cannot listen while the previous IPC server is still shutting down")
         self.connection_handler = TcpServerConnectionHandler(ioloop, klongloop, klong, shutdown_event=shutdown_event, max_message=max_message)
         self.ioloop = ioloop
         where = f"{bind or '0.0.0.0'}:{port}"
@@ -785,18 +798,50 @@ class TcpServerHandler:
             self.shutdown_event = None
         self.server = None
         self.ioloop = None
+        close_done = threading.Event()
+        self._close_done = close_done
         try:
             running = asyncio.get_running_loop()
         except RuntimeError:
             running = None
         if running is ioloop:
             # cannot block the ioloop on its own work
-            ioloop.create_task(self._close(server, connections))
+            task = ioloop.create_task(self._close(server, connections))
+
+            def completed(future):
+                try:
+                    future.result()
+                except Exception as e:
+                    logging.warning(f"IPC server: error while shutting down: {e}")
+                finally:
+                    close_done.set()
+
+            task.add_done_callback(completed)
         else:
+            close_coro = self._close(server, connections)
             try:
-                asyncio.run_coroutine_threadsafe(self._close(server, connections), ioloop).result(CLOSE_TIMEOUT * 2)
-            except (concurrent.futures.TimeoutError, RuntimeError) as e:
+                close_future = asyncio.run_coroutine_threadsafe(close_coro, ioloop)
+            except RuntimeError as e:
+                # The coroutine could not be submitted because the loop is stopped.
+                close_coro.close()
+                close_done.set()
                 logging.warning(f"IPC server: error while shutting down: {e}")
+            else:
+                try:
+                    close_future.result(CLOSE_TIMEOUT * 2)
+                    close_done.set()
+                except concurrent.futures.TimeoutError as e:
+                    # Keep the listener alive until completion reaches this future.
+                    def completed(future):
+                        try:
+                            future.result()
+                        except Exception as close_error:
+                            logging.warning(f"IPC server: error while shutting down: {close_error}")
+                        finally:
+                            close_done.set()
+
+                    close_future.add_done_callback(completed)
+                    logging.warning(f"IPC server: error while shutting down: {e}")
         return 1
 
     async def handle_client(self, reader, writer):
