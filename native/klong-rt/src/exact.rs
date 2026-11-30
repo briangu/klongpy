@@ -730,12 +730,44 @@ mod registration_proofs {
     // The registry is observed at its insertion boundary. An arbitrary callback
     // value or range error must travel through each installed closure unchanged.
     fn inspect(ip: &mut Interp, name: &str, arity: u8, f: klong_core::value::NativeFn) {
-        assert_eq!(arity, 2);
         let expected = match name {
-            ".exactadd" => Operation::Add,
-            ".exactmul" => Operation::Multiply,
-            ".exactsub" => Operation::Subtract,
-            ".exactdiv" => Operation::Divide,
+            ".exactadd" => {
+                assert_eq!(arity, 2);
+                Operation::Add
+            }
+            ".exactmul" => {
+                assert_eq!(arity, 2);
+                Operation::Multiply
+            }
+            ".exactsub" => {
+                assert_eq!(arity, 2);
+                Operation::Subtract
+            }
+            ".exactdiv" => {
+                assert_eq!(arity, 2);
+                Operation::Divide
+            }
+            ".exactround" => {
+                assert_eq!(arity, 3);
+                let seen = SEEN.load(Relaxed);
+                assert_eq!(seen & (1 << 4), 0);
+                SEEN.store(seen | (1 << 4), Relaxed);
+                return;
+            }
+            ".exactsum" => {
+                assert_eq!(arity, 1);
+                let seen = SEEN.load(Relaxed);
+                assert_eq!(seen & (1 << 5), 0);
+                SEEN.store(seen | (1 << 5), Relaxed);
+                return;
+            }
+            ".exactdot" => {
+                assert_eq!(arity, 2);
+                let seen = SEEN.load(Relaxed);
+                assert_eq!(seen & (1 << 6), 0);
+                SEEN.store(seen | (1 << 6), Relaxed);
+                return;
+            }
             _ => panic!("unexpected exact function name"),
         };
         let bit = 1 << (expected as u8);
@@ -788,7 +820,7 @@ mod registration_proofs {
         ANSWER.store(i64::from(answer), Relaxed);
         FAIL.store(kani::any(), Relaxed);
         register(&mut ip);
-        assert_eq!(SEEN.load(Relaxed), 0b1111);
+        assert_eq!(SEEN.load(Relaxed), 0b111_1111);
     }
 }
 
