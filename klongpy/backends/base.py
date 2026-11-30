@@ -130,6 +130,18 @@ class BackendProvider(ABC):
         """
         pass
 
+    def iter_items(self, a):
+        """Return an iterable over the leading axis of `a` for Klong Each (`'`).
+
+        A NumPy subclass can mark an entire matrix as a foreign value; yield base
+        ndarray row views so the interpreter recognizes each row as a Klong list,
+        while leaving non-ndarray backend arrays (e.g., Torch tensors) untouched
+        to preserve gradient tracking.
+        """
+        if isinstance(a, np.ndarray) and a.ndim > 1:
+            return np.asarray(a)
+        return a
+
     def to_display(self, x):
         """
         Convert backend array to display-friendly format.

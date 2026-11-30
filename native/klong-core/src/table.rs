@@ -183,6 +183,26 @@ fn checked_items(value: &Value) -> Result<Vec<Value>> {
     }
 }
 
+// Columns have equal lengths, and the caller validates row width, key cells and
+// capacity before applying this update to its temporary batch.
+fn update_columns_with<T>(columns: &mut [Vec<T>], keys: &[usize], row: Vec<T>, same: impl Fn(&T, &T) -> bool) {
+    let position = if keys.is_empty() {
+        None
+    } else {
+        (0..columns[0].len()).find(|&i| keys.iter().all(|&j| same(&columns[j][i], &row[j])))
+    };
+    for (column, cell) in columns.iter_mut().zip(row) {
+        match position {
+            Some(i) => column[i] = cell,
+            None => column.push(cell),
+        }
+    }
+}
+
+fn update_columns(columns: &mut [Vec<Value>], keys: &[usize], row: Vec<Value>) {
+    update_columns_with(columns, keys, row, key_eq);
+}
+
 impl Table {
     pub fn new(columns: Vec<(Value, Value)>) -> Result<Self> {
         Self::from_columns(columns, 0, false)
@@ -423,17 +443,7 @@ impl Table {
                 let cell = &row[key];
                 key_hash(cell).ok_or_else(|| bad_key(cell))?;
             }
-            let position = if data.key_columns.is_empty() {
-                None
-            } else {
-                (0..columns[0].len()).find(|&i| data.key_columns.iter().all(|&j| key_eq(&columns[j][i], &row[j])))
-            };
-            for (column, cell) in columns.iter_mut().zip(row) {
-                match position {
-                    Some(i) => column[i] = cell,
-                    None => column.push(cell),
-                }
-            }
+            update_columns(&mut columns, &data.key_columns, row);
         }
         let count = columns[0].len();
         let mut updates = try_vec(width)?;
@@ -511,6 +521,33 @@ mod proofs {
         let Value::Ints(array) = column else { panic!("integer column required") };
         assert_eq!(array.rank(), 1);
         Value::Int(array.data[row])
+    }
+
+    #[kani::proof]
+    fn indexed_update_replaces_matching_row_or_appends() {
+        let stored: [Int; 2] = kani::any();
+        kani::assume(stored[0] != stored[1]);
+        let prior: [Int; 2] = kani::any();
+        let id: Int = kani::any();
+        let payload: Int = kani::any();
+        let mut columns = [
+            alloc::vec![stored[0], stored[1]],
+            alloc::vec![prior[0], prior[1]],
+        ];
+        update_columns_with(&mut columns[..], &[0], alloc::vec![id, payload], |a, b| a == b);
+        let fresh = !stored.contains(&id);
+        for col in columns.iter() {
+            assert_eq!(col.len(), if fresh { 3 } else { 2 });
+        }
+        for i in 0..2 {
+            assert_eq!(columns[0][i], stored[i]);
+            let expected = if stored[i] == id { payload } else { prior[i] };
+            assert_eq!(columns[1][i], expected);
+        }
+        if fresh {
+            assert_eq!(columns[0][2], id);
+            assert_eq!(columns[1][2], payload);
+        }
     }
 
     #[kani::proof]
