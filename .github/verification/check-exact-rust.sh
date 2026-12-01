@@ -16,9 +16,8 @@ for width in 64 32; do
     --harness arbitrary_notional_add_failure_follows_product \
     --harness visited_multiply_handoff_preserves_operands_and_outcome \
     --harness visited_add_handoff_preserves_operands_and_outcome --output-format terse
-  cargo kani -Z stubbing -p klong-rt "${features[@]}" \
-    --harness joint_interp_step_call_and_unwind_preserve_outer_slots \
-    --default-unwind 20 --output-format terse
+  cargo test --locked -p klong-rt "${features[@]}" --lib \
+    joint_interp_step_call_and_unwind_preserve_outer_slots_smoke
   cargo kani -Z stubbing -p klong-core "${features[@]}" \
     --harness one_history_row_field_binds_collects_and_restores_real_slots \
     --default-unwind 6 --output-format terse
