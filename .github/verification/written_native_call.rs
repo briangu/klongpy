@@ -135,8 +135,24 @@ enum Layer {
     Tree(Rc<Tree>, Range),
 }
 
-fn try_push<T>(values: &mut Vec<T>, item: T) -> Result<()> {
-    values.push(item);
+trait PushSlot<T> {
+    fn push_slot(&mut self, item: T);
+}
+
+impl<T> PushSlot<T> for Vec<T> {
+    fn push_slot(&mut self, item: T) {
+        self.push(item);
+    }
+}
+
+impl PushSlot<Vec<Layer>> for LayerPool {
+    fn push_slot(&mut self, item: Vec<Layer>) {
+        self.push(item);
+    }
+}
+
+fn try_push<S: PushSlot<T>, T>(values: &mut S, item: T) -> Result<()> {
+    values.push_slot(item);
     Ok(())
 }
 
