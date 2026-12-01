@@ -857,6 +857,7 @@ console.log("RACE_GUARD_OK");
 
 
 def test_mkdocs_strict_build_contains_playground(tmp_path):
+    pytest.importorskip("mkdocs")
     site_dir = tmp_path / "site"
     res = subprocess.run(
         [sys.executable, "-m", "mkdocs", "build", "--strict", "-d", str(site_dir)],

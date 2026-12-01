@@ -410,18 +410,20 @@ def test_rolling_primitives_accuracy_edge_cases_and_numpy_parity():
 
 def test_quant_adversarial_edge_cases():
     k = KlongInterpreter()
+    # float64-specific 1e308 overflow checks (torch backend uses float32, max ~3.4e38)
+    k_f64 = KlongInterpreter(backend="numpy")
 
     # 1. .mstd and .wj :std on large-spread finite floats ([1e308, -1e308]) -> NaN, never 0.0
     mstd_kg = _run_kg('[;(.mstd(2; [1e308 -1e308 1.0]));(.mstd(2; [1e308 1e308 -1e308]))]')
     assert mstd_kg.returncode == 0, mstd_kg.stderr
     assert mstd_kg.stdout.strip() == "[[0.0 nan nan] [0.0 0.0 nan]]"
 
-    mstd_py = list(k(".mstd(2; [1e308 -1e308 1.0])"))
+    mstd_py = list(k_f64(".mstd(2; [1e308 -1e308 1.0])"))
     assert mstd_py[0] == 0.0
     assert np.isnan(mstd_py[1])
     assert np.isnan(mstd_py[2])
 
-    wj_std = k(
+    wj_std = k_f64(
         'l::.table(:{["ts" [1]]});'
         'r::.table(:{["ts" [1 1]] ["v" [1e308 -1e308]]});'
         '.wj(l; r; "ts"; [0 0]; [;[:std "v"]])@"v"'

@@ -450,208 +450,7 @@ fn run_with_device(o: &Opts, gpu: &gpu::Session) -> ExitCode {
     warm_stdio();
     HEAP.reset_peak();
     if bounded {
-        // Keep HEAP disarmed while reading stdin and printing so line buffering and stdio setup never trip fault injection or heap limits.
-        #[cfg(unix)]
-        {
-            let mut heap_limit = if o.heap_limit == 0 { 0 } else { HEAP.used() + o.heap_limit };
-            let mut remaining_after = o.fail_after;
-            let mut pending: Vec<u8> = Vec::new();
-            let mut eof = false;
-            loop {
-                let used_before_prompt = HEAP.used();
-                print!("  ");
-                let _ = std::io::stdout().flush();
-                if heap_limit != 0 {
-                    heap_limit = heap_limit.saturating_add(HEAP.used().saturating_sub(used_before_prompt));
-                }
-                if !pending.contains(&b'\n') && !eof {
-                    loop {
-                        let poll_limit = if heap_limit == 0 {
-                            0
-                        } else {
-                            heap_limit.saturating_add(pending.capacity())
-                        };
-                        let large_before = HEAP.large_count();
-                        let polled = if poll_limit != 0 && HEAP.used().saturating_add(1024) > poll_limit {
-                            false
-                        } else {
-                            HEAP.set_limit(poll_limit, RESERVE);
-                            HEAP.fail_every(o.fail_every);
-                            HEAP.fail_after(remaining_after);
-                            let ev = rt.poll_events();
-                            if ev {
-                                run_sql_idle(&rt, true);
-                            }
-                            HEAP.set_limit(0, 0);
-                            HEAP.fail_every(0);
-                            HEAP.fail_after(0);
-                            ev
-                        };
-                        if remaining_after > 0 {
-                            let delta = HEAP.large_count().saturating_sub(large_before);
-                            if delta >= remaining_after {
-                                remaining_after = 0;
-                            } else {
-                                remaining_after -= delta;
-                            }
-                        }
-                        if polled {
-                            let used_before_flush = HEAP.used();
-                            let _ = std::io::stdout().flush();
-                            if heap_limit != 0 {
-                                heap_limit = heap_limit.saturating_add(HEAP.used().saturating_sub(used_before_flush));
-                            }
-                            continue;
-                        }
-                        let nap = if rt.events_active() { 1 } else { 50 };
-                        if klong_host::stdin_ready(nap) {
-                            let mut chunk = [0u8; 4096];
-                            match klong_host::read_stdin_raw(&mut chunk) {
-                                Ok(0) => {
-                                    eof = true;
-                                    break;
-                                }
-                                Ok(n) => {
-                                    let used_before_buf = HEAP.used();
-                                    let cap_before = pending.capacity();
-                                    pending.extend_from_slice(&chunk[..n]);
-                                    if heap_limit != 0 {
-                                        let alloc = HEAP.used().saturating_sub(used_before_buf);
-                                        let cap_delta = pending.capacity().saturating_sub(cap_before);
-                                        heap_limit = heap_limit.saturating_add(alloc.saturating_sub(cap_delta));
-                                    }
-                                    if chunk[..n].contains(&b'\n') {
-                                        break;
-                                    }
-                                }
-                                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                                Err(_) => {
-                                    eof = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-                let line_end = match pending.iter().position(|&b| b == b'\n') {
-                    Some(pos) => pos + 1,
-                    None if eof && !pending.is_empty() => pending.len(),
-                    None => break,
-                };
-                let Ok(line_str) = std::str::from_utf8(&pending[..line_end]) else {
-                    break;
-                };
-                let src = line_str.trim_end_matches(['\n', '\r']);
-                if src == "]q" {
-                    break;
-                }
-                let effective_limit = if heap_limit == 0 {
-                    0
-                } else {
-                    heap_limit.saturating_add(pending.capacity())
-                };
-                let large_before = HEAP.large_count();
-                let shown = if effective_limit != 0 && HEAP.used().saturating_add(1024) > effective_limit {
-                    Err(Error::memory())
-                } else {
-                    HEAP.set_limit(effective_limit, RESERVE);
-                    HEAP.fail_every(o.fail_every);
-                    HEAP.fail_after(remaining_after);
-                    let evaluated = rt.run(src, "<repl>");
-                    run_sql_idle(&rt, true);
-                    let shown = evaluated.and_then(|v| v.map(|v| show(&rt, &v)).transpose());
-                    HEAP.set_limit(0, 0);
-                    HEAP.fail_every(0);
-                    HEAP.fail_after(0);
-                    shown
-                };
-                if remaining_after > 0 {
-                    let delta = HEAP.large_count().saturating_sub(large_before);
-                    if delta >= remaining_after {
-                        remaining_after = 0;
-                    } else {
-                        remaining_after -= delta;
-                    }
-                }
-                let used_before_print = HEAP.used();
-                match shown {
-                    Ok(Some(s)) => println!("{}", s),
-                    Ok(None) => {}
-                    Err(e) => report(&e),
-                }
-                if heap_limit != 0 {
-                    let print_io = HEAP.used().saturating_sub(used_before_print);
-                    heap_limit = heap_limit.saturating_add(print_io);
-                }
-                pending.drain(..line_end);
-                if pending.is_empty() {
-                    pending = Vec::new();
-                }
-            }
-            return ExitCode::SUCCESS;
-        }
-        #[cfg(not(unix))]
-        {
-            let mut heap_limit = if o.heap_limit == 0 { 0 } else { HEAP.used() + o.heap_limit };
-            let mut remaining_after = o.fail_after;
-            let stdin = std::io::stdin();
-            loop {
-                let used_before_io = HEAP.used();
-                print!("  ");
-                let _ = std::io::stdout().flush();
-                let mut line = String::new();
-                match stdin.lock().read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {}
-                }
-                let io_alloc = HEAP.used().saturating_sub(used_before_io);
-                let line_bytes = line.capacity();
-                let persistent_io = io_alloc.saturating_sub(line_bytes);
-                if heap_limit != 0 {
-                    heap_limit = heap_limit.saturating_add(persistent_io);
-                }
-                let src = line.trim_end_matches(['\n', '\r']);
-                if src == "]q" {
-                    break;
-                }
-                let effective_limit = if heap_limit == 0 { 0 } else { heap_limit.saturating_add(line_bytes) };
-                let large_before = HEAP.large_count();
-                let shown = if effective_limit != 0 && HEAP.used().saturating_add(1024) > effective_limit {
-                    Err(Error::memory())
-                } else {
-                    HEAP.set_limit(effective_limit, RESERVE);
-                    HEAP.fail_every(o.fail_every);
-                    HEAP.fail_after(remaining_after);
-                    let evaluated = rt.run(src, "<repl>");
-                    run_sql_idle(&rt, true);
-                    let shown = evaluated.and_then(|v| v.map(|v| show(&rt, &v)).transpose());
-                    HEAP.set_limit(0, 0);
-                    HEAP.fail_every(0);
-                    HEAP.fail_after(0);
-                    shown
-                };
-                if remaining_after > 0 {
-                    let delta = HEAP.large_count().saturating_sub(large_before);
-                    if delta >= remaining_after {
-                        remaining_after = 0;
-                    } else {
-                        remaining_after -= delta;
-                    }
-                }
-                drop(line);
-                let used_before_print = HEAP.used();
-                match shown {
-                    Ok(Some(s)) => println!("{}", s),
-                    Ok(None) => {}
-                    Err(e) => report(&e),
-                }
-                if heap_limit != 0 {
-                    let print_io = HEAP.used().saturating_sub(used_before_print);
-                    heap_limit = heap_limit.saturating_add(print_io);
-                }
-            }
-            return ExitCode::SUCCESS;
-        }
+        return run_bounded_repl(&o, &mut rt);
     }
 
     // read-eval-print loop: one line, one program
@@ -709,6 +508,212 @@ fn run_with_device(o: &Opts, gpu: &gpu::Session) -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+#[inline(never)]
+fn run_bounded_repl(o: &Opts, rt: &mut Runtime<HostPlatform>) -> ExitCode {
+    // Keep HEAP disarmed while reading stdin and printing so line buffering and stdio setup never trip fault injection or heap limits.
+    #[cfg(unix)]
+    {
+        let mut heap_limit = if o.heap_limit == 0 { 0 } else { HEAP.used() + o.heap_limit };
+        let mut remaining_after = o.fail_after;
+        let mut pending: Vec<u8> = Vec::new();
+        let mut eof = false;
+        loop {
+            let used_before_prompt = HEAP.used();
+            print!("  ");
+            let _ = std::io::stdout().flush();
+            if heap_limit != 0 {
+                heap_limit = heap_limit.saturating_add(HEAP.used().saturating_sub(used_before_prompt));
+            }
+            if !pending.contains(&b'\n') && !eof {
+                loop {
+                    let poll_limit = if heap_limit == 0 {
+                        0
+                    } else {
+                        heap_limit.saturating_add(pending.capacity())
+                    };
+                    let large_before = HEAP.large_count();
+                    let polled = if poll_limit != 0 && HEAP.used().saturating_add(1024) > poll_limit {
+                        false
+                    } else {
+                        HEAP.set_limit(poll_limit, RESERVE);
+                        HEAP.fail_every(o.fail_every);
+                        HEAP.fail_after(remaining_after);
+                        let ev = rt.poll_events();
+                        if ev {
+                            run_sql_idle(rt, true);
+                        }
+                        HEAP.set_limit(0, 0);
+                        HEAP.fail_every(0);
+                        HEAP.fail_after(0);
+                        ev
+                    };
+                    if remaining_after > 0 {
+                        let delta = HEAP.large_count().saturating_sub(large_before);
+                        if delta >= remaining_after {
+                            remaining_after = 0;
+                        } else {
+                            remaining_after -= delta;
+                        }
+                    }
+                    if polled {
+                        let used_before_flush = HEAP.used();
+                        let _ = std::io::stdout().flush();
+                        if heap_limit != 0 {
+                            heap_limit = heap_limit.saturating_add(HEAP.used().saturating_sub(used_before_flush));
+                        }
+                        continue;
+                    }
+                    let nap = if rt.events_active() { 1 } else { 50 };
+                    if klong_host::stdin_ready(nap) {
+                        let mut chunk = [0u8; 4096];
+                        match klong_host::read_stdin_raw(&mut chunk) {
+                            Ok(0) => {
+                                eof = true;
+                                break;
+                            }
+                            Ok(n) => {
+                                let used_before_buf = HEAP.used();
+                                let cap_before = pending.capacity();
+                                pending.extend_from_slice(&chunk[..n]);
+                                if heap_limit != 0 {
+                                    let alloc = HEAP.used().saturating_sub(used_before_buf);
+                                    let cap_delta = pending.capacity().saturating_sub(cap_before);
+                                    heap_limit = heap_limit.saturating_add(alloc.saturating_sub(cap_delta));
+                                }
+                                if chunk[..n].contains(&b'\n') {
+                                    break;
+                                }
+                            }
+                            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                            Err(_) => {
+                                eof = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            let line_end = match pending.iter().position(|&b| b == b'\n') {
+                Some(pos) => pos + 1,
+                None if eof && !pending.is_empty() => pending.len(),
+                None => break,
+            };
+            let Ok(line_str) = std::str::from_utf8(&pending[..line_end]) else {
+                break;
+            };
+            let src = line_str.trim_end_matches(['\n', '\r']);
+            if src == "]q" {
+                break;
+            }
+            let effective_limit = if heap_limit == 0 {
+                0
+            } else {
+                heap_limit.saturating_add(pending.capacity())
+            };
+            let large_before = HEAP.large_count();
+            let shown = if effective_limit != 0 && HEAP.used().saturating_add(1024) > effective_limit {
+                Err(Error::memory())
+            } else {
+                HEAP.set_limit(effective_limit, RESERVE);
+                HEAP.fail_every(o.fail_every);
+                HEAP.fail_after(remaining_after);
+                let evaluated = rt.run(src, "<repl>");
+                run_sql_idle(rt, true);
+                let shown = evaluated.and_then(|v| v.map(|v| show(rt, &v)).transpose());
+                HEAP.set_limit(0, 0);
+                HEAP.fail_every(0);
+                HEAP.fail_after(0);
+                shown
+            };
+            if remaining_after > 0 {
+                let delta = HEAP.large_count().saturating_sub(large_before);
+                if delta >= remaining_after {
+                    remaining_after = 0;
+                } else {
+                    remaining_after -= delta;
+                }
+            }
+            let used_before_print = HEAP.used();
+            match shown {
+                Ok(Some(s)) => println!("{}", s),
+                Ok(None) => {}
+                Err(e) => report(&e),
+            }
+            if heap_limit != 0 {
+                let print_io = HEAP.used().saturating_sub(used_before_print);
+                heap_limit = heap_limit.saturating_add(print_io);
+            }
+            pending.drain(..line_end);
+            if pending.is_empty() {
+                pending = Vec::new();
+            }
+        }
+        ExitCode::SUCCESS
+    }
+    #[cfg(not(unix))]
+    {
+        let mut heap_limit = if o.heap_limit == 0 { 0 } else { HEAP.used() + o.heap_limit };
+        let mut remaining_after = o.fail_after;
+        let stdin = std::io::stdin();
+        loop {
+            let used_before_io = HEAP.used();
+            print!("  ");
+            let _ = std::io::stdout().flush();
+            let mut line = String::new();
+            match stdin.lock().read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+            let io_alloc = HEAP.used().saturating_sub(used_before_io);
+            let line_bytes = line.capacity();
+            let persistent_io = io_alloc.saturating_sub(line_bytes);
+            if heap_limit != 0 {
+                heap_limit = heap_limit.saturating_add(persistent_io);
+            }
+            let src = line.trim_end_matches(['\n', '\r']);
+            if src == "]q" {
+                break;
+            }
+            let effective_limit = if heap_limit == 0 { 0 } else { heap_limit.saturating_add(line_bytes) };
+            let large_before = HEAP.large_count();
+            let shown = if effective_limit != 0 && HEAP.used().saturating_add(1024) > effective_limit {
+                Err(Error::memory())
+            } else {
+                HEAP.set_limit(effective_limit, RESERVE);
+                HEAP.fail_every(o.fail_every);
+                HEAP.fail_after(remaining_after);
+                let evaluated = rt.run(src, "<repl>");
+                run_sql_idle(rt, true);
+                let shown = evaluated.and_then(|v| v.map(|v| show(rt, &v)).transpose());
+                HEAP.set_limit(0, 0);
+                HEAP.fail_every(0);
+                HEAP.fail_after(0);
+                shown
+            };
+            if remaining_after > 0 {
+                let delta = HEAP.large_count().saturating_sub(large_before);
+                if delta >= remaining_after {
+                    remaining_after = 0;
+                } else {
+                    remaining_after -= delta;
+                }
+            }
+            drop(line);
+            let used_before_print = HEAP.used();
+            match shown {
+                Ok(Some(s)) => println!("{}", s),
+                Ok(None) => {}
+                Err(e) => report(&e),
+            }
+            if heap_limit != 0 {
+                let print_io = HEAP.used().saturating_sub(used_before_print);
+                heap_limit = heap_limit.saturating_add(print_io);
+            }
+        }
+        ExitCode::SUCCESS
+    }
 }
 
 fn poll_desktop_events(rt: &mut Runtime<HostPlatform>) -> bool {
