@@ -8,40 +8,40 @@
     "duckdb": "2.0.0",
     "threads": 1,
     "samples": 7,
-    "kg_sha256": "b8e4300a1f5c1f5103a33313603799d23954a791d51479526575e1baff492c40",
+    "kg_sha256": "d9707bf4e51119914461f3a98fc060cb32a0dec0e6f2a33ba22de7994220315f",
     "script_sha256": "2581280473f4e140c6ea8aacedc4fb94295a4360af75c083ca97db531b787c73"
   },
   "keyed_upserts": [
     {
       "n": 1000,
-      "insert_ms": 0.446,
-      "insert_ops_s": 2242152,
-      "update_ms": 0.438,
-      "update_ops_s": 2283105,
+      "insert_ms": 0.436,
+      "insert_ops_s": 2288329,
+      "update_ms": 0.422,
+      "update_ops_s": 2369668,
       "rows": 1000.0
     },
     {
       "n": 5000,
-      "insert_ms": 1.925,
-      "insert_ops_s": 2597402,
-      "update_ms": 1.872,
-      "update_ops_s": 2670940,
+      "insert_ms": 2.066,
+      "insert_ops_s": 2420135,
+      "update_ms": 1.996,
+      "update_ops_s": 2505010,
       "rows": 5000.0
     },
     {
       "n": 20000,
-      "insert_ms": 8.356,
-      "insert_ops_s": 2393203,
-      "update_ms": 7.646,
-      "update_ops_s": 2615746,
+      "insert_ms": 8.434,
+      "insert_ops_s": 2371072,
+      "update_ms": 8.031,
+      "update_ops_s": 2490039,
       "rows": 20000.0
     },
     {
       "n": 50000,
-      "insert_ms": 21.095,
-      "insert_ops_s": 2370229,
-      "update_ms": 20.843,
-      "update_ops_s": 2398771,
+      "insert_ms": 20.782,
+      "insert_ops_s": 2405812,
+      "update_ms": 20.551,
+      "update_ops_s": 2432971,
       "rows": 50000.0
     }
   ],
@@ -50,41 +50,41 @@
       "n": 10000,
       "kg_ms": 0.012,
       "kg_elems_s": 833333333,
-      "kg_scalar_fold_ms": 3.371,
-      "python_exact_ms": 0.466,
-      "python_over_kg": 38.8,
+      "kg_scalar_fold_ms": 3.354,
+      "python_exact_ms": 0.411,
+      "python_over_kg": 34.2,
       "result": "149950075090125000"
     },
     {
       "n": 100000,
-      "kg_ms": 0.124,
-      "kg_elems_s": 806451612,
+      "kg_ms": 0.114,
+      "kg_elems_s": 869565217,
       "kg_scalar_fold_ms": 0,
-      "python_exact_ms": 4.832,
-      "python_over_kg": 39.0,
+      "python_exact_ms": 4.805,
+      "python_over_kg": 42.1,
       "result": "1499507498651250000"
     },
     {
       "n": 1000000,
-      "kg_ms": 2.955,
-      "kg_elems_s": 338294993,
+      "kg_ms": 3.22,
+      "kg_elems_s": 310462589,
       "kg_scalar_fold_ms": 0,
-      "python_exact_ms": 50.224,
-      "python_over_kg": 17.0,
+      "python_exact_ms": 49.262,
+      "python_over_kg": 15.3,
       "result": "14995749761512500000"
     }
   ],
   "exact_sum": [
     {
       "n": 100000,
-      "exactsum_ms": 0.379,
-      "exactsum_elems_s": 263852242,
+      "exactsum_ms": 0.381,
+      "exactsum_elems_s": 262467191,
       "result": "100000000004999950000"
     },
     {
       "n": 1000000,
-      "exactsum_ms": 3.885,
-      "exactsum_elems_s": 257400257,
+      "exactsum_ms": 4.183,
+      "exactsum_elems_s": 239062873,
       "result": "1000000000499999500000"
     }
   ],
@@ -93,36 +93,36 @@
       "trades": 10000,
       "quotes": 100000,
       "syms": 100,
-      "kg_ms": 3.306,
-      "kg_trades_s": 3024803,
-      "pandas_ms": 0.983,
-      "pandas_trades_s": 10171212,
-      "pandas_over_kg": 0.3,
-      "duckdb_ms": 13.733,
-      "duckdb_trades_s": 728159,
-      "duckdb_over_kg": 4.15,
+      "kg_ms": 0.344,
+      "kg_trades_s": 29069767,
+      "pandas_ms": 0.971,
+      "pandas_trades_s": 10301759,
+      "pandas_over_kg": 2.82,
+      "duckdb_ms": 13.878,
+      "duckdb_trades_s": 720564,
+      "duckdb_over_kg": 40.34,
       "bid_sum": "102266000"
     },
     {
       "trades": 50000,
       "quotes": 500000,
       "syms": 500,
-      "kg_ms": 17.689,
-      "kg_trades_s": 2826455,
-      "pandas_ms": 3.215,
-      "pandas_trades_s": 15550285,
-      "pandas_over_kg": 0.18,
-      "duckdb_ms": 78.05,
-      "duckdb_trades_s": 640618,
-      "duckdb_over_kg": 4.41,
+      "kg_ms": 1.878,
+      "kg_trades_s": 26624068,
+      "pandas_ms": 3.213,
+      "pandas_trades_s": 15563393,
+      "pandas_over_kg": 1.71,
+      "duckdb_ms": 75.681,
+      "duckdb_trades_s": 660668,
+      "duckdb_over_kg": 40.3,
       "bid_sum": "512475000"
     }
   ],
   "micro": {
     "n": 50000,
-    "exactround_ms": 9.139,
-    "exactround_ops_s": 5471058,
-    "nowns_ms": 7.78,
-    "nowns_ops_s": 6426735
+    "exactround_ms": 9.501,
+    "exactround_ops_s": 5262603,
+    "nowns_ms": 7.893,
+    "nowns_ops_s": 6334726
   }
 }
