@@ -25,6 +25,7 @@ pub mod lex;
 pub mod module;
 pub mod ops;
 pub mod parse;
+pub mod rolling;
 pub mod sym;
 #[cfg(feature = "tables")]
 pub mod table;

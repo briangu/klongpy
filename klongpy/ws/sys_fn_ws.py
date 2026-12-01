@@ -32,15 +32,66 @@ class KGRemoteCloseConnectionException(KlongException):
     pass
 
 
+def _normalize_json_key(key):
+    if key is KLONG_UNDEFINED:
+        return None
+    if isinstance(key, np.integer):
+        return int(key)
+    if isinstance(key, np.floating):
+        return float(key)
+    if isinstance(key, np.bool_):
+        return bool(key)
+    return key
+
+
+def _normalize_for_json(obj, _seen=None):
+    if obj is KLONG_UNDEFINED:
+        return None
+    if isinstance(obj, dict):
+        if _seen is None:
+            _seen = set()
+        oid = id(obj)
+        if oid in _seen:
+            raise ValueError("Circular reference detected")
+        _seen.add(oid)
+        try:
+            return {_normalize_json_key(k): _normalize_for_json(v, _seen) for k, v in obj.items()}
+        finally:
+            _seen.remove(oid)
+    if isinstance(obj, (list, tuple)):
+        if _seen is None:
+            _seen = set()
+        oid = id(obj)
+        if oid in _seen:
+            raise ValueError("Circular reference detected")
+        _seen.add(oid)
+        try:
+            return [_normalize_for_json(item, _seen) for item in obj]
+        finally:
+            _seen.remove(oid)
+    if isinstance(obj, np.ndarray):
+        return _normalize_for_json(obj.tolist(), _seen)
+    if isinstance(obj, np.integer):
+        return int(obj)
+    if isinstance(obj, np.floating):
+        return float(obj)
+    if isinstance(obj, np.bool_):
+        return bool(obj)
+    return obj
+
+
 class NumpyEncoder(json.JSONEncoder):
     """
-    We need to translate NumPy objects into lists as needed:
-    https://stackoverflow.com/questions/26646362/numpy-array-is-not-json-serializable
+    We need to translate NumPy objects and Klong values into JSON-serializable Python types.
     """
     def default(self, obj):
-        if isinstance(obj, np.ndarray):
-            return obj.tolist()
+        normalized = _normalize_for_json(obj)
+        if normalized is not obj:
+            return normalized
         return json.JSONEncoder.default(self, obj)
+
+    def iterencode(self, o, _one_shot=False):
+        return super().iterencode(_normalize_for_json(o), _one_shot=_one_shot)
 
 
 def encode_message(msg):
@@ -269,12 +320,7 @@ class NetworkClient(KGLambda):
         if not self.is_open():
             raise KlongException("connection not established")
 
-        try:
-            msg = encode_message(msg)
-        except Exception as e:
-            print("error encoding message", e, msg)
-
-#        return asyncio.run_coroutine_threadsafe(self.websocket.send(msg), self.ioloop).result()
+        msg = encode_message(msg)
         self.ioloop.call_soon_threadsafe(asyncio.create_task, self.websocket.send(msg))
 
     def __call__(self, _, ctx):

@@ -3,6 +3,8 @@
 #[cfg(feature = "speed")]
 use super::{sym, Func};
 
+#[cfg(feature = "wide-args")]
+use super::try_vec;
 use super::{try_push, Error, Interp, Layer, Node, NodeId, Rc, Result, SymId, Tree, Value, Vec, NONE};
 
 impl Interp {
@@ -93,7 +95,7 @@ impl Interp {
         let r = self.eval_call_in(tree, id, &mut layers);
         layers.clear();
         if self.layer_pool.len() < 16 && layers.capacity() <= 8 {
-            self.layer_pool.push(layers);
+            let _ = try_push(&mut self.layer_pool, layers);
         }
         r
     }
@@ -183,10 +185,11 @@ impl Interp {
             #[cfg(feature = "wide-args")]
             if n > 3 && Self::is_wild(&f) {
                 // HOST: a system function of any arity is given every argument written
-                let mut extra = Vec::new();
+                let mut extra = self.args_or(3, try_vec(n - 3))?;
                 for &q in &ids[3..] {
                     let v = self.eval(tree, NodeId(q), true);
-                    extra.push(self.args_or(3, v)?);
+                    let v = self.args_or(3, v)?;
+                    self.args_or(3, try_push(&mut extra, v))?;
                 }
                 self.extra_args = extra;
             }

@@ -303,3 +303,97 @@ fn runtime_boot_links_the_written_calls_to_distinct_native_dyads() {
         std::fs::write(path, certificate).unwrap();
     }
 }
+
+#[test]
+fn runtime_step_loop_emits_slot_and_fold_certificate() {
+    let mut rt = loaded_runtime();
+    rt.interp
+        .run(
+            "outer(tag;batch)::{[r]; r::.try({foldNotional(batch)}; []); [;tag;r]}",
+            "<outer-def>",
+        )
+        .expect("outer wrapper defines cleanly");
+    let batch_sym = rt.interp.syms.intern("batch");
+    let batches: Vec<Vec<[Int; 2]>> = vec![
+        vec![],
+        vec![[10, 5], [20, 3], [100, -1]],
+        vec![[Int::MAX, 1], [Int::MIN, 1], [7, 3]],
+        vec![[Int::MAX, 2], [1, 1]],
+        vec![[-Int::MAX, 1], [Int::MAX, 2], [1, 1]],
+        vec![[Int::MAX, 1], [1, 1], [-1, 1]],
+    ];
+
+    let mut certificate = String::new();
+    for (idx, rows) in batches.iter().enumerate() {
+        let packed = Value::Ints(Rc::new(Arr::shaped(
+            rows.concat(),
+            &[rows.len() as u32, 2],
+        )));
+        let nested = Value::raw_list(rows.iter().map(|row| Value::ints(row.to_vec())).collect())
+            .expect("nested batch list");
+
+        for (label, storage) in [("packed", packed), ("list", nested)] {
+            rt.interp.set_global(batch_sym, storage);
+            let snap_before = rt.interp.frame_state_snapshot();
+            let shadow_before = rt.interp.shadow_sum();
+
+            let outer_val = rt
+                .interp
+                .run("outer(42; batch)", "<outer-step>")
+                .expect("outer wrapper catches fold outcome")
+                .expect("outer returns [x; r]");
+            assert_eq!(rt.interp.frame_state_snapshot(), snap_before);
+            assert_eq!(rt.interp.shadow_sum(), shadow_before);
+            let outer_items = outer_val.items().expect("outer list");
+            assert!(
+                matches!(outer_items.as_slice(), [Value::Int(42), _]),
+                "batch {idx} {label}: outer x slot was not preserved"
+            );
+            let try_items = outer_items[1].items().expect(".try pair");
+
+            let direct = rt.interp.run("foldNotional(batch)", "<direct-step>");
+            assert_eq!(rt.interp.frame_state_snapshot(), snap_before);
+            assert_eq!(rt.interp.shadow_sum(), shadow_before);
+
+            let outcome = match direct {
+                Ok(Some(Value::Int(total))) => {
+                    assert!(
+                        matches!(try_items.as_slice(), [Value::Int(1), Value::Int(v)] if *v == total),
+                        "batch {idx} {label}: outer .try result mismatch"
+                    );
+                    format!("ok {total}")
+                }
+                Err(error) => {
+                    assert_eq!(error.kind, Kind::Range);
+                    assert!(matches!(try_items[0], Value::Int(0)));
+                    let Value::Dict(err_dict) = &try_items[1] else {
+                        panic!("expected error dictionary in .try result");
+                    };
+                    let kind_key = Value::text("kind").expect("kind key");
+                    assert!(
+                        matches!(err_dict.borrow().get(&kind_key), Some(Value::Str(s)) if s.as_str() == "range"),
+                        "batch {idx} {label}: expected range kind in .try dict"
+                    );
+                    let source = error.source.as_ref().expect("range error source");
+                    let (start, _) = error.span.expect("range error span");
+                    assert_eq!(source.name, "exact_notional.kg");
+                    let rest = &source.text[start as usize..];
+                    let stage = if rest.starts_with(".exactmul") {
+                        "product"
+                    } else if rest.starts_with(".exactadd") {
+                        "sum"
+                    } else {
+                        panic!("unexpected failing operation at {rest:?}");
+                    };
+                    format!("range {stage}")
+                }
+                _ => panic!("unexpected fold outcome for batch {idx} {label}"),
+            };
+            certificate.push_str(&format!("batch {idx} {label} {outcome} slots_ok=true\n"));
+        }
+    }
+
+    if let Some(path) = std::env::var_os("KLONG_NOTIONAL_STEP_CERTIFICATE") {
+        std::fs::write(path, &certificate).expect("write step-and-slot certificate for Lean");
+    }
+}

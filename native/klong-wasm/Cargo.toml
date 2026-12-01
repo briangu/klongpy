@@ -1,0 +1,33 @@
+# WebAssembly browser playground runtime (`cdylib` targeting `wasm32-unknown-unknown`).
+# Excluded from the host workspace (via `[workspace]`) so host `cargo test` does not attempt to link a wasm32 cdylib.
+[package]
+name = "klong-wasm"
+version = "2.0.0-rc.1"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["files", "lib", "params", "tables", "bigint", "diag"]
+files = ["klong-rt/files"]
+lib = ["klong-rt/lib"]
+params = ["klong-rt/params"]
+tables = ["klong-core/tables", "klong-rt/tables"]
+bigint = ["klong-core/bigint", "klong-rt/bigint"]
+diag = ["klong-core/diag", "klong-rt/diag"]
+
+[dependencies]
+klong-core = { path = "../klong-core" }
+klong-rt = { path = "../klong-rt", default-features = false }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]

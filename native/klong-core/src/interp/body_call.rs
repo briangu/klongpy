@@ -4,9 +4,9 @@
 macro_rules! run_code_body {
     ($ip:ident, $tree:ident, $f:ident, $n:ident, $stmts:ident, $locals:ident, $has_params:ident, $callback:ident) => {{
         let body_locals = $tree.ids(*$locals);
-        let saved = core::mem::replace(&mut $ip.cur_mod, $tree.module.get());
+        let saved = $ip.enter_mod($tree.module.get());
         if let Err(e) = $ip.open_fn_frame($n, $f, body_locals) {
-            $ip.cur_mod = saved;
+            $ip.leave_mod(saved);
             return Err(e);
         }
         let base = $ip.lex_base;
@@ -18,7 +18,7 @@ macro_rules! run_code_body {
         let result = $ip.eval_seq($tree, *$stmts);
         $ip.lex_base = base;
         $ip.pop_frame();
-        $ip.cur_mod = saved;
+        $ip.leave_mod(saved);
         result
     }};
 }
@@ -119,6 +119,14 @@ mod proofs {
             assert!(self.cur_mod == self.callee.module.get() && self.lex_base == self.caller_base);
             self.frames.0 -= 1;
             self.phase = Phase::Popped;
+        }
+
+        fn enter_mod(&mut self, new_mod: u16) -> u16 {
+            core::mem::replace(&mut self.cur_mod, new_mod)
+        }
+
+        fn leave_mod(&mut self, saved: u16) {
+            self.cur_mod = saved;
         }
 
         fn callback_base(&self, _: Option<u8>) -> usize {

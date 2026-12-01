@@ -3,7 +3,7 @@
 .l("./journal.kg")
 journalProfile::0
 live::0;buffers:::{};widths::2^!17;nextSeq::0;dayFirst::0;dayNo::0;closing::0
-journalDir::"log";journalAddr::"";wal::0;ready::0;histAddr::0;subs:::{};lostSubs::0;recentFirst::0
+journalDir::"log";journalAddr::"";wal::0;ready::0;histAddr::0;subs:::{};lostSubs::0
 need(ok;message)::{:[ok;1;.err("range";message)]}
 number(n)::{$.exactadd(n;0)}
 sameCursor(a;b)::{0=.exactsub(a;b)}
@@ -24,16 +24,18 @@ insertLarge(first;ts;sym;px;qty)::{[chunks];chunks::1+((#ts)-1):%65536;
     {insertChunk(x;first;ts;sym;px;qty)}'!chunks;1}
 insertBatch(first;ts;sym;px;qty)::{[n];n::#ts;
     :[n>65536;insertLarge(first;ts;sym;px;qty);insertBlock(first;ts;sym;px;qty)]}
-quoteSymbols::[];quotePrices::[]
-rememberQuotes(sym;px)::{[count];count::2048&#sym;quoteSymbols::(-count)#sym;quotePrices::(-count)#px;1}
-replayBatch(batch)::{[first];first::batch@0;need(sameCursor(first;nextSeq);"WAL sequence gap");
-    insertBatch(first;batch@1;batch@2;batch@3;batch@4);
-    rememberQuotes(batch@2;batch@3);recentFirst::first;nextSeq::first+#(batch@1);wal([;:read;nextSeq])}
+quotes::0
+resetQuotes()::{quotes::.table(:{;"sym";!0;"seq";!0;"px";!0});.index(quotes;["sym"]);1}
+resetQuotes()
+rememberQuotes(first;n;sym;px)::{.insert(quotes;+[;:[#^sym;sym;n#sym];first+!n;:[#^px;px;n#px]]);1}
+replayBatch(batch)::{[first n];first::batch@0;need(sameCursor(first;nextSeq);"WAL sequence gap");
+    n::#(batch@1);insertBatch(first;batch@1;batch@2;batch@3;batch@4);
+    rememberQuotes(first;n;batch@2;batch@3);nextSeq::first+n;wal([;:read;nextSeq])}
 openJournal()::{[state batch peer];wal:::[#journalAddr;{peer::.cli(journalAddr);.clit(peer;180);peer}();journal.writer(journalDir;journalProfile)];
     state::wal([;:open;0]);dayNo::state@0;dayFirst::state@1;closing::state@2;
-    nextSeq::dayFirst;recentFirst::dayFirst;batch::wal([;:read;nextSeq]);
+    nextSeq::dayFirst;batch::wal([;:read;nextSeq]);
     {#x} replayBatch:~batch;1}
-startHead(address)::{histAddr::address;quoteSymbols::[];quotePrices::[];makeBuffer'widths;live::.db(buffers);
+startHead(address)::{histAddr::address;resetQuotes();makeBuffer'widths;live::.db(buffers);
     live("SET threads=least(current_setting('threads')::INTEGER,4)");live("SET temp_directory=''");
     need(0=live("SELECT count(*) FROM glob('rdb.duckdb')");"finish the legacy rdb.duckdb rollover and use a fresh head directory");
     live("ATTACH ':memory:' AS rdb");
@@ -55,12 +57,8 @@ publish(first;ts;sym;px;qty)::{[n reply];healthy();n::#ts;
         ready::0;:[#journalDir;logBatch(first;ts;sym;px;qty);1];
         live("COMMIT");1};[]);
     :[reply@0;1;{live("ROLLBACK");.err(reply@1)}()];
-    :[#journalDir;rememberQuotes(sym;px);{quoteSymbols::[];quotePrices::[]}()];recentFirst::first;nextSeq::first+n;ready::1;:[#subs;fanout([;:onTicks;first;ts;sym;px;qty];nextSeq);0];nextSeq}
-sqlQuote(key)::{[query result];query::"SELECT seq,px FROM rdb.ticks WHERE sym=",key;
-    result::live(query," AND seq>=",(number(recentFirst))," ORDER BY seq DESC LIMIT 1");
-    :[(#result)|recentFirst=dayFirst;result;live(query," ORDER BY seq DESC LIMIT 1")]}
-latest(sym)::{[key hits idx];healthy();key::number(sym);hits::quoteSymbols?sym;
-    :[#hits;{idx::hits@((#hits)-1);[;(nextSeq-#quoteSymbols)+idx;quotePrices@idx]}();sqlQuote(key)]}
+    rememberQuotes(first;n;sym;px);nextSeq::first+n;ready::1;:[#subs;fanout([;:onTicks;first;ts;sym;px;qty];nextSeq);0];nextSeq}
+latest(sym)::{[row];healthy();row::.tget(quotes;sym);:[:undefined~row;[];1_row]}
 ticksFrom(first;n)::{healthy();need((n>0)&n<65537;"request 1 to 65536 rows");
     live("SELECT * FROM rdb.ticks WHERE seq>=",(number(first))," ORDER BY seq LIMIT ",number(n))}
 
@@ -75,7 +73,7 @@ closeSession()::{[path peer reply problem newDay];need(nextSeq>dayFirst;"empty s
     need(sameCursor(nextSeq;reply@1);"HDB did not confirm the closing watermark");
     ready::0;:[#journalDir;need(sameCursor(nextSeq;wal([;:finishClose;dayNo;nextSeq]));"WAL seal watermark mismatch");1];
     live("DELETE FROM rdb.ticks");
-    quoteSymbols::[];quotePrices::[];dayNo::newDay;dayFirst::nextSeq;recentFirst::nextSeq;closing::0;ready::1;discardTransfer(dayNo-1);nextSeq}
+    resetQuotes();dayNo::newDay;dayFirst::nextSeq;closing::0;ready::1;discardTransfer(dayNo-1);nextSeq}
 roll(day)::{[distance];healthy();distance::.exactsub(dayNo;day);:[0=distance;closeSession():|(dayNo>0)&1=distance;dayFirst;.err("range";"unexpected trading session")]}
 setJournal(path)::{need(0<#path;"journal directory required");
     :[("127.0.0.1:"~10#path)|("localhost:"~10#path);journalAddr::path;journalDir::path]}

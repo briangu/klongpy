@@ -211,3 +211,68 @@ def test_parquet_python_handle_is_read_only(storage_driver, tmp_path):
     np.testing.assert_array_equal(table["px"], [0, 1, 2])
     with pytest.raises(native().NativeError, match="read-only"):
         table["px"] = [7, 8, 9]
+
+
+def test_sql_decimal_and_null_across_chunks(host, tmp_path):
+    expr = (
+        'd::.db(:{});'
+        'dec::d("SELECT CASE WHEN i IN (0,2048,4096) THEN NULL WHEN i=2047 THEN -0.05::DECIMAL(10,2) ELSE 12.34::DECIMAL(10,2) END FROM range(4098) t(i) ORDER BY i");'
+        'big::d("SELECT CASE WHEN i=2048 THEN NULL ELSE 99999999999999999999999999999999999999::DECIMAL(38,0) END FROM range(2050) t(i) ORDER BY i");'
+        'flag::d("SELECT CASE WHEN i<2048 THEN NULL ELSE (i%2=0)::BOOLEAN END FROM range(2050) t(i) ORDER BY i");'
+        '.json([;dec@[0 2047 2048 4096 4097];$(big@0);big@2048;$(big@2049);flag@[0 2047 2048 2049]])'
+    )
+    assert evaluate(host, expr, tmp_path) == (
+        '"[[null,-0.05,null,null,12.34],'
+        '""99999999999999999999999999999999999999"",null,'
+        '""99999999999999999999999999999999999999"",[null,null,1,0]]"'
+    )
+
+
+def test_parquet_alias_alignment_and_stale_python_handle(storage_driver, tmp_path):
+    path = tmp_path / "aligned.parquet"
+    with closing(storage_driver.connect()) as db:
+        db.execute(
+            """COPY (
+                SELECT i::BIGINT AS c1,
+                       (CASE WHEN i=2048 THEN NULL ELSE (i*0.5)::DECIMAL(10,2) END) AS c2
+                FROM range(2050) t(i)
+            ) TO ? (FORMAT PARQUET, ROW_GROUP_SIZE 2048)""",
+            [str(path)],
+        )
+
+    engine = KlongInterpreter()
+    engine["path"] = str(path)
+    table = engine("t::.table(path);alias::t;t")
+    assert table.columns == ["c1", "c2"]
+
+    reordered = engine('alias@["c2" "c1"]')
+    assert len(reordered) == 2
+    assert reordered[0][2048] is KLONG_UNDEFINED
+    assert reordered[0][2047] == pytest.approx(1023.5)
+    assert int(reordered[1][2048]) == 2048
+    assert engine(".schema(t)").tolist() == ["c1", "c2"]
+
+    # Read-only enforcement via Python handle and Klong alias.
+    with pytest.raises(native().NativeError, match="read-only"):
+        table["c1"] = [0] * 2050
+    for ro_expr in ('.insert(alias;[1 1.0])', '.index(alias;,"c1")'):
+        with pytest.raises(Exception):
+            engine(ro_expr)
+
+    # Create a second handle with only c1 cached and c2 cold, then overwrite and delete file.
+    cold_handle = engine("h::.table(path);h")
+    np.testing.assert_array_equal(cold_handle["c1"][[0, 2048]], [0, 2048])
+
+    path.unlink()
+    with closing(storage_driver.connect()) as db:
+        db.execute("COPY (SELECT 99::BIGINT AS c1, 1.5::DOUBLE AS c2) TO ? (FORMAT PARQUET)", [str(path)])
+
+    # Cached column keeps snapshot; uncached cold column detects stale FileVersion.
+    assert int(cold_handle["c1"][2048]) == 2048
+    with pytest.raises(native().NativeError, match="Parquet file changed"):
+        _ = cold_handle["c2"]
+
+    path.unlink()
+    assert int(cold_handle["c1"][0]) == 0
+    with pytest.raises(native().NativeError):
+        _ = cold_handle["c2"]

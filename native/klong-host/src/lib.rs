@@ -61,6 +61,27 @@ mod sqlite;
 mod local_file;
 pub mod net;
 
+#[cfg(unix)]
+pub fn stdin_ready(timeout_ms: u64) -> bool {
+    use rustix::event::{poll, PollFd, PollFlags, Timespec};
+    let stdin = std::io::stdin();
+    let mut fds = [PollFd::new(&stdin, PollFlags::IN)];
+    let ts = Timespec {
+        tv_sec: (timeout_ms / 1000) as _,
+        tv_nsec: ((timeout_ms % 1000) * 1_000_000) as _,
+    };
+    match poll(&mut fds, Some(&ts)) {
+        Ok(n) => n > 0 && !fds[0].revents().is_empty(),
+        Err(rustix::io::Errno::INTR) => false,
+        Err(_) => true,
+    }
+}
+
+#[cfg(unix)]
+pub fn read_stdin_raw(buf: &mut [u8]) -> std::io::Result<usize> {
+    rustix::io::read(std::io::stdin(), buf).map_err(|e| std::io::Error::from_raw_os_error(e.raw_os_error()))
+}
+
 /// Where what a program prints with `.p .d .w` goes.
 pub enum Console {
     Stdout,

@@ -47,7 +47,10 @@ fn arithmetic_is_right_to_left() {
     ok("7:%2", "3");
     ok("7!2", "1");
     ok("2^10", "1024");
+    #[cfg(not(feature = "float32"))]
     ok("2^0.5", "1.4142135623730951");
+    #[cfg(feature = "float32")]
+    ok("2^0.5", "1.4142135");
     ok("1%0", ":undefined");
 }
 
@@ -195,12 +198,21 @@ fn sum_product_respects_the_host_reduction_hook() {
 
 #[test]
 fn printing_floats_as_python_repr() {
+    #[cfg(not(feature = "float32"))]
     ok("0.1+0.2", "0.30000000000000004");
+    #[cfg(feature = "float32")]
+    ok("0.1+0.2", "0.3");
     ok("1.0e15", "1000000000000000.0");
     ok("1.0e16", "1e+16");
     ok("1.0e-4", "0.0001");
     ok("1.0e-5", "1e-05");
+    #[cfg(not(feature = "float32"))]
     ok("1.5e300", "1.5e+300");
+    #[cfg(feature = "float32")]
+    {
+        ok("1.5e30", "1.5e+30");
+        ok("1.5e300", "inf");
+    }
     ok("2.0", "2.0");
     ok("-0.5", "-0.5");
 }

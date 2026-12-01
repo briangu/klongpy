@@ -65,8 +65,6 @@ The [post-freeze RC2 notes](tests/v2/rc2-dogfooding-post-rc1.md) cover board con
 - WebSockets (`klongpy/ws/sys_fn_ws.py`): websockets client/server helpers; dispatches into the Klong loop.
 - DB (`klongpy/db/sys_fn_db.py` + `sys_fn_kvs.py`): DuckDB + pandas tables; `Table` and `Database` types.
 
-## Known issues / review notes (as of 2026-02-03)
+## Known issues / review notes
 
-- Logging formatting bug in `klongpy/web/sys_fn_web.py` (uses `logging.info("msg", value)` with no format placeholder).
-- IPC/WS modules still use sentinel `np.inf` for “undefined” (see TODOs in `sys_fn_ipc.py`/`sys_fn_ws.py`).
-- Web/WS/IPC expect `.system` loop handles; using `KlongInterpreter()` directly without REPL setup will raise lookup errors unless `.system` is set manually.
+- Web/WS/IPC expect `.system` loop handles; using `KlongInterpreter()` directly without REPL setup (`create_repl()`) will raise lookup errors unless `.system` is set manually.

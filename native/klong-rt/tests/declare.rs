@@ -1,6 +1,6 @@
 //! `.extern`, `.entry` and `.fixed` (KlongPy's static-profile declarations, `klongpy/sys_fn_static.py`) and the reference programs of
 //! `examples/embedded`, run by this interpreter with the host functions they declare and the values of their `.expect` files.
-use klong_core::{Config, Interp, Kind, Value};
+use klong_core::{Config, Flt, Int, Interp, Kind, Value};
 use klong_rt::memfs::MemFs;
 use klong_rt::{FileSystem, Platform, Runtime};
 use std::cell::RefCell;
@@ -110,12 +110,12 @@ fn a_registered_function_is_what_the_extern_calls_and_its_arguments_and_result_a
     host(&mut rt, "h_sum", WILDCARD, move |ip, a| {
         log.borrow_mut().push(a.iter().map(|v| ip.format(v)).collect::<Vec<_>>().join(","));
         Ok(match a.first() {
-            Some(Value::Int(i)) => Value::Flt(*i as f64 * 2.0),
+            Some(Value::Int(i)) => Value::Flt(*i as Flt * 2.0),
             _ => Value::Undefined,
         })
     });
     host(&mut rt, "h_bad", 1, |_, _| Ok(Value::Flt(1.5)));
-    host(&mut rt, "h_many", 8, |_, a| Ok(Value::Int(a.len() as i64)));
+    host(&mut rt, "h_many", 8, |_, a| Ok(Value::Int(a.len() as Int)));
     show(&mut rt, "hsum::.extern(\"h_sum\";\"int float[3] -> float\");hbad::.extern(\"h_bad\";\"int -> int\");hmany::.extern(\"h_many\";\"int int int int int int -> int\")").unwrap();
     // an int is converted to a float where the signature says float, and the result is a float
     assert_eq!(show(&mut rt, "hsum(4;[1 2 3])"), Ok("8.0".into()));
@@ -160,7 +160,7 @@ fn expect(name: &str) -> (Vec<(String, f64)>, Vec<(String, String)>) {
 }
 
 /// The reference program loaded as it stands, the host functions of its `.expect` file registered, every step of the file giving its value.
-fn reference(name: &str) -> Vec<(i64, f64)> {
+fn reference(name: &str) -> Vec<(Int, Flt)> {
     let mut rt = rt();
     let writes = Rc::new(RefCell::new(Vec::new()));
     let (externs, steps) = expect(name);
@@ -176,7 +176,7 @@ fn reference(name: &str) -> Vec<(i64, f64)> {
                     w.borrow_mut().push((*c, *d));
                 }
             }
-            Ok(if whole { Value::Int(v as i64) } else { Value::Flt(v) })
+            Ok(if whole { Value::Int(v as Int) } else { Value::Flt(v as Flt) })
         });
     }
     // the target's functions are module files next to the program (`read.kg`, `write.kg`), found by `.l`
@@ -211,14 +211,19 @@ fn fir_runs_with_the_values_of_its_expect_file() {
     assert!(reference("fir").is_empty());
 }
 
+#[cfg(feature = "files")]
 #[test]
 fn pid_runs_with_the_values_of_its_expect_file_and_writes_its_duty() {
     let writes = reference("pid");
     // one write.pwm(0;u) for each step() of the file, u being the value step returned
-    let duty: Vec<f64> = writes.iter().map(|w| w.1).collect();
+    let duty: Vec<Flt> = writes.iter().map(|w| w.1).collect();
     assert_eq!(writes.iter().map(|w| w.0).collect::<Vec<_>>(), [0, 0, 0]);
     for (got, want) in duty.iter().zip([0.12005, 0.0201, 1.0]) {
-        assert!((got - want).abs() < 1e-9, "{duty:?}");
+        #[cfg(not(feature = "float32"))]
+        let tol = 1e-9;
+        #[cfg(feature = "float32")]
+        let tol = 1e-5;
+        assert!((*got as f64 - want).abs() < tol, "{duty:?}");
     }
 }
 
@@ -278,7 +283,7 @@ fn the_host_reads_the_declarations_and_sets_the_parameters() {
     assert_eq!(show(&mut rt, "g"), Ok("2.0".into()));
     // a host function bound after the declaration is what the extern calls
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    d.bind("read_adc", Rc::new(|_: &mut Interp, a: &[Value]| Ok(Value::Flt(match a[0] { Value::Int(i) => i as f64 * 0.5, _ => 0.0 })))).unwrap();
+    d.bind("read_adc", Rc::new(|_: &mut Interp, a: &[Value]| Ok(Value::Flt(match a[0] { Value::Int(i) => i as Flt * 0.5, _ => 0.0 })))).unwrap();
     assert!(d.bind("other", Rc::new(|_: &mut Interp, _: &[Value]| Ok(Value::Undefined))).is_err());
     drop(_one);
     assert_eq!(show(&mut rt, "adc(5)"), Ok("2.5".into()));
@@ -288,7 +293,7 @@ fn the_host_reads_the_declarations_and_sets_the_parameters() {
 #[test]
 fn the_stand_in_is_looked_up_at_each_call() {
     let mut rt = rt();
-    let which: Rc<RefCell<Option<f64>>> = Rc::new(RefCell::new(None));
+    let which: Rc<RefCell<Option<Flt>>> = Rc::new(RefCell::new(None));
     let w = which.clone();
     rt.declarations.set_resolver(Some(Rc::new(move |_ip: &mut Interp, name: &str, _args: &[Value]| {
         assert_eq!(name, "read_adc");

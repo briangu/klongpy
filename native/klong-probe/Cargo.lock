@@ -4,18 +4,18 @@ version = 4
 
 [[package]]
 name = "klong-core"
-version = "0.0.1"
+version = "2.0.0-rc.1"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "klong-dgram"
-version = "0.0.1"
+version = "2.0.0-rc.1"
 
 [[package]]
 name = "klong-ipc"
-version = "0.0.1"
+version = "2.0.0-rc.1"
 dependencies = [
  "klong-core",
 ]
@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "klong-rt"
-version = "0.0.1"
+version = "2.0.0-rc.1"
 dependencies = [
  "klong-core",
  "klong-dgram",

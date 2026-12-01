@@ -30,7 +30,9 @@ pub struct Counting<A> {
     overhead: AtomicUsize,
     round: AtomicUsize,
     every: AtomicUsize,
+    after: AtomicUsize,
     count: AtomicUsize,
+    large: AtomicUsize,
     failed: AtomicUsize,
     /// `Grow` as a number (0: none), see `set_grow`.
     grow: AtomicUsize,
@@ -54,7 +56,9 @@ impl<A> Counting<A> {
             overhead: AtomicUsize::new(0),
             round: AtomicUsize::new(0),
             every: AtomicUsize::new(0),
+            after: AtomicUsize::new(0),
             count: AtomicUsize::new(0),
+            large: AtomicUsize::new(0),
             failed: AtomicUsize::new(0),
             grow: AtomicUsize::new(0),
             peak_hook: AtomicUsize::new(0),
@@ -131,6 +135,49 @@ impl<A> Counting<A> {
         self.every.store(n, Relaxed);
         self.count.store(0, Relaxed);
     }
+    /// Fail the nth large request once, disarming automatically on firing (0 = off).
+    pub fn fail_after(&self, n: usize) {
+        self.after.store(n, Relaxed);
+        self.count.store(0, Relaxed);
+    }
+    /// Number of large (`>= LARGE`) allocation requests observed since creation or `reset_counters`.
+    pub fn large_count(&self) -> usize {
+        self.large.load(Relaxed)
+    }
+    /// Reset large-allocation and failure counters.
+    pub fn reset_counters(&self) {
+        self.count.store(0, Relaxed);
+        self.large.store(0, Relaxed);
+        self.failed.store(0, Relaxed);
+    }
+
+    #[inline]
+    fn inc(&self, a: &AtomicUsize) -> usize {
+        #[cfg(target_has_atomic = "ptr")]
+        {
+            a.fetch_add(1, Relaxed)
+        }
+        #[cfg(not(target_has_atomic = "ptr"))]
+        {
+            let v = a.load(Relaxed);
+            a.store(v.wrapping_add(1), Relaxed);
+            v
+        }
+    }
+
+    #[inline]
+    fn take_after(&self, expected: usize) -> bool {
+        #[cfg(target_has_atomic = "ptr")]
+        {
+            self.after.compare_exchange(expected, 0, Relaxed, Relaxed).is_ok()
+        }
+        #[cfg(not(target_has_atomic = "ptr"))]
+        {
+            let _ = expected;
+            self.after.store(0, Relaxed);
+            true
+        }
+    }
 
     fn admit(&self, size: usize) -> bool {
         self.admit_cost(self.cost(size), size)
@@ -139,11 +186,15 @@ impl<A> Counting<A> {
     /// `add` bytes more in use, for a request of `size` (large requests keep the reserve).
     fn admit_cost(&self, add: usize, size: usize) -> bool {
         if size >= LARGE {
+            self.inc(&self.large);
             let every = self.every.load(Relaxed);
-            if every != 0 {
-                let c = self.count.load(Relaxed) + 1;
-                self.count.store(c, Relaxed);
-                if c % every == 0 {
+            let after = self.after.load(Relaxed);
+            if every != 0 || after != 0 {
+                let c = self.inc(&self.count) + 1;
+                if after != 0 && c == after && self.take_after(c) {
+                    return false;
+                }
+                if every != 0 && c % every == 0 {
                     return false;
                 }
             }
@@ -160,10 +211,25 @@ impl<A> Counting<A> {
     }
 
     fn account(&self, size: usize) {
-        let u = self.used.load(Relaxed) + size;
-        self.used.store(u, Relaxed);
-        if u > self.peak.load(Relaxed) {
-            self.peak.store(u, Relaxed);
+        #[cfg(target_has_atomic = "ptr")]
+        let u = self.used.fetch_add(size, Relaxed).saturating_add(size);
+        #[cfg(not(target_has_atomic = "ptr"))]
+        let u = {
+            let u = self.used.load(Relaxed).saturating_add(size);
+            self.used.store(u, Relaxed);
+            u
+        };
+        #[cfg(target_has_atomic = "ptr")]
+        let prev_peak = self.peak.fetch_max(u, Relaxed);
+        #[cfg(not(target_has_atomic = "ptr"))]
+        let prev_peak = {
+            let p = self.peak.load(Relaxed);
+            if u > p {
+                self.peak.store(u, Relaxed);
+            }
+            p
+        };
+        if u > prev_peak {
             let h = self.peak_hook.load(Relaxed);
             if h != 0 && u >= self.snap_mark.load(Relaxed).saturating_add(1024) {
                 self.snap_mark.store(u, Relaxed);
@@ -175,7 +241,14 @@ impl<A> Counting<A> {
     }
 
     fn release(&self, size: usize) {
-        self.used.store(self.used.load(Relaxed).saturating_sub(size), Relaxed);
+        #[cfg(target_has_atomic = "ptr")]
+        {
+            let _ = self.used.fetch_update(Relaxed, Relaxed, |u| Some(u.saturating_sub(size)));
+        }
+        #[cfg(not(target_has_atomic = "ptr"))]
+        {
+            self.used.store(self.used.load(Relaxed).saturating_sub(size), Relaxed);
+        }
     }
 }
 
@@ -184,7 +257,7 @@ impl<A> Counting<A> {
 unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if !self.admit(layout.size()) {
-            self.failed.store(self.failed.load(Relaxed) + 1, Relaxed);
+            self.inc(&self.failed);
             return core::ptr::null_mut();
         }
         // SAFETY: the caller's contract for `alloc` is passed on unchanged.
@@ -207,8 +280,8 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
             let (oc, nc) = (self.cost(old), self.cost(new_size));
             if new_size > old {
                 // in place the block takes only what it grows by
-                if !self.admit_cost(nc.saturating_sub(oc), new_size - old) {
-                    self.failed.store(self.failed.load(Relaxed) + 1, Relaxed);
+                if !self.admit_cost(nc.saturating_sub(oc), new_size) {
+                    self.inc(&self.failed);
                     return core::ptr::null_mut();
                 }
             }
@@ -221,8 +294,8 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
         }
         // growing is an allocation, a copy and a free (the default `realloc` of the allocator beneath): both blocks are there
         // at once, so the whole of the new one is asked for while the old one is still counted
-        if new_size > old && !self.admit_cost(self.cost(new_size), new_size - old) {
-            self.failed.store(self.failed.load(Relaxed) + 1, Relaxed);
+        if new_size > old && !self.admit_cost(self.cost(new_size), new_size) {
+            self.inc(&self.failed);
             return core::ptr::null_mut();
         }
         // SAFETY: the caller's contract for `realloc` is passed on unchanged.

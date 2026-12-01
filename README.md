@@ -36,9 +36,9 @@ The ticker plant with its journal implemented in Klong sustained **2,097,152 off
 | Durable ticker plant (Klong WAL + 2 subs) | **2.10M trades/s** | 100 GbE, NVMe `fdatasync`, 99% quotes < 50 ms | [Ticker plant](https://www.klongpy.org/latest/performance/#klong-journal-on-100-gbe) |
 | Whole-tape VWAP (2.8M resident trades) | **1.095 ms** | Grouped 32-symbol VWAP: 9.50–26.88 ms (M2 Ultra) | [Analytics](https://www.klongpy.org/latest/performance/#notional-and-vwap-by-symbol) |
 | Resident arrays (`kg` vs NumPy 2.5.5, 1M) | **57×** argsort, **5.4×** cumsum | Float64 matrix column/row sums 1.6×–2.3× faster; 4T dot **219 GB/s** | [Array ops](https://www.klongpy.org/latest/performance/#native-kg-and-numpy-on-resident-cpu-arrays) |
-| Keyed table upserts (O(1) hash index) | **2.37–2.67M ops/s** | Flat throughput from 1k to 50k unique keys | [Quant primitives](https://www.klongpy.org/latest/performance/#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
-| Exact integer dot (`.exactdot`, 10k–1M) | **338–833M elems/s** | Zero-overflow `BigInt`; **281×** vs scalar fold, **17–39×** vs Python | [Quant primitives](https://www.klongpy.org/latest/performance/#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
-| As-of join (`.aj`, 50k × 500k) | **2.83M trades/s** (17.7 ms) | **4.4×** faster than DuckDB 2.0 `ASOF JOIN` | [Quant primitives](https://www.klongpy.org/latest/performance/#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| Keyed table upserts (O(1) hash index) | **2.29–2.51M ops/s** | Flat throughput from 1k to 50k unique keys | [Quant primitives](https://www.klongpy.org/latest/performance/#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| Exact integer dot (`.exactdot`, 10k–1M) | **310–870M elems/s** | Zero-overflow `BigInt`; **280×** vs scalar fold, **15–42×** vs Python | [Quant primitives](https://www.klongpy.org/latest/performance/#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| As-of join (`.aj`, 50k × 500k) | **26.6M trades/s** (1.88 ms) | **1.71×** faster than pandas `merge_asof`, **40.3×** faster than DuckDB 2.0 | [Quant primitives](https://www.klongpy.org/latest/performance/#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
 
 Full methodology, hardware details, and reproduction scripts are in [Performance](https://www.klongpy.org/latest/performance/).
 

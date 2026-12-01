@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from utils import LoopsBase
 
 from klongpy import KlongInterpreter
-from klongpy.core import KGSym, KGCall
+from klongpy.core import KGSym, KGCall, KLONG_UNDEFINED
 from klongpy.sys_fn_ipc import (
     KGRemoteFnRef,
     KGRemoteFnCall,
@@ -153,9 +153,9 @@ class TestSystemFunctions(unittest.TestCase):
     def test_create_system_var_ipc(self):
         registry = create_system_var_ipc()
         self.assertIsInstance(registry, dict)
-        self.assertIn(".srv.o", registry)
-        self.assertIn(".srv.c", registry)
-        self.assertIn(".srv.e", registry)
+        for name in (".srv.o", ".srv.c", ".srv.e", ".srv.auth"):
+            self.assertIn(name, registry)
+            self.assertIs(registry[name], KLONG_UNDEFINED)
 
 
 class TestEvalShutdownClient(unittest.TestCase):

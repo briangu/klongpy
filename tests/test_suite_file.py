@@ -88,7 +88,7 @@ t("D:::{};{D,x,x}'!5;D" ; s@<s::*'D ; [0 1 2 3 4])
         """
         klong = create_test_klong()
         klong['die'] = die
-        t = """
+        t = r"""
 :" Dyad Contexts "
 f::{x,y}
 g::{x,y,z}

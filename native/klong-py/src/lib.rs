@@ -1683,7 +1683,7 @@ impl Klong {
         init_host(py, &types)?;
         // the Python main thread has the OS default stack (8 MiB on macOS and Linux); keep the evaluator inside half of it
         let cfg = Config { strict, stack_limit: Some(stack_budget()), max_depth: 1_000_000, ..Config::default() };
-        let mut rt = Runtime::new(HostPlatform::new(Console::Buffer(Vec::new())), cfg, None);
+        let mut rt = Runtime::try_new(HostPlatform::new(Console::Buffer(Vec::new())), cfg, None).map_err(k2py)?;
         let path = klong_host::load_path_env();
         rt.set_load_path(klong_host::parse_load_path(&path).collect());
         let id = graph::engine_id();

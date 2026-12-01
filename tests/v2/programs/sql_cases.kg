@@ -85,3 +85,34 @@ caseNumericNullPages::{[t d nulls ints floats];
     expect("validity and exact values on both sides of scan boundaries";
            d("SELECT lots, px FROM ticks WHERE id IN (2047,2048,4095,4096,4097) ORDER BY id");
            [;[;:undefined;0.5];[;7;:undefined];[;7;:undefined];[;:undefined;0.25];[;9007199254740993;:undefined]])}
+
+caseDecimalConversion::{[d decs big];
+    d::memorydb();
+    expect("scale zero extreme decimals";
+           [;$d("SELECT (-9999)::DECIMAL(4,0)");$d("SELECT 999999999::DECIMAL(9,0)");$d("SELECT 9007199254740993::DECIMAL(18,0)");$d("SELECT (-99999999999999999999999999999999999999)::DECIMAL(38,0)")];
+           ["-9999" "999999999" "9007199254740993" "-99999999999999999999999999999999999999"]);
+    decs::d("SELECT CASE WHEN i IN (2047,2048,4096) THEN NULL WHEN i=0 THEN -0.05::DECIMAL(10,2) WHEN i=2049 THEN 0.00::DECIMAL(10,2) ELSE 12.34::DECIMAL(10,2) END FROM range(4098) t(i) ORDER BY i");
+    expect("fractional decimal with NULL across chunk boundaries";
+           decs@[0 2047 2048 2049 4096 4097];
+           [;-0.05;:undefined;:undefined;0.0;:undefined;12.34]);
+    big::d("SELECT CASE WHEN i=2048 THEN NULL ELSE 99999999999999999999999999999999999999::DECIMAL(38,0) END FROM range(2050) t(i) ORDER BY i");
+    expect("DECIMAL(38,0) with NULL across chunk 2048";
+           [;$(big@0);(big@2048);$(big@2049)];
+           [;"99999999999999999999999999999999999999";:undefined;"99999999999999999999999999999999999999"])}
+
+caseLiveNullLeadingChunk::{[t d tw dw];
+    t::.table(:{;"id";!2050;"ii";(2048#,:undefined),[10 20];"ff";(2048#,:undefined),[1.5 2.5];"ss";(2048#,:undefined),["aa" "long text beyond 12 bytes"]});
+    d::.db(:{;"live";t});
+    expect("live all-undefined chunk 0 then non-null chunk 1";
+           d("SELECT count(*), count(ii), count(ff), count(ss) FROM live");
+           [2050 2 2 2]);
+    expect("tail values after all-undefined chunk 0";
+           d("SELECT ii, ff, ss FROM live WHERE id=2049");
+           [20 2.5 "long text beyond 12 bytes"]);
+    tw::.table(:{;"v";2048#,:undefined});
+    dw::.db(:{;"widen";tw});
+    expect("initial all-undefined count";dw("SELECT count(v) FROM widen");0);
+    .insert(tw;,"hello");
+    expect("widened live table sees inserted string";
+           [;dw("SELECT count(v) FROM widen");dw("SELECT v FROM widen WHERE v IS NOT NULL")];
+           [1 "hello"])}

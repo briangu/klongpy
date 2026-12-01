@@ -49,6 +49,26 @@ fn columns(value: &Value) -> Result<Vec<(Value, Value)>> {
     Ok(columns)
 }
 
+fn parse_join_keys(keys: &Value, fn_name: &str) -> Result<Vec<Value>> {
+    let items = if keys.is_list() {
+        keys.items()?
+    } else if matches!(keys, Value::Str(_)) {
+        alloc::vec![keys.clone()]
+    } else {
+        return Err(Error::typ(klong_core::msg!(
+            "{}: keys must be a time column name or a list of [key... time] column names",
+            fn_name
+        )));
+    };
+    if items.is_empty() {
+        return Err(Error::range(klong_core::msg!(
+            "{}: keys must name at least the time column",
+            fn_name
+        )));
+    }
+    Ok(items)
+}
+
 pub fn register(interp: &mut Interp) {
     register_with_open(interp, |_| None);
 }
@@ -101,6 +121,14 @@ pub(crate) fn register_with_open(interp: &mut Interp, open: impl Fn(&str) -> Opt
         }),
     );
     interp.register(
+        ".tget",
+        2,
+        Rc::new(|_: &mut Interp, a: &[Value]| {
+            let (table, key) = two(a, ".tget")?;
+            table_arg(table, ".tget")?.get_row(&key.unhost(".tget")?)
+        }),
+    );
+    interp.register(
         ".aj",
         3,
         Rc::new(|_: &mut Interp, a: &[Value]| {
@@ -110,16 +138,7 @@ pub(crate) fn register_with_open(interp: &mut Interp, open: impl Fn(&str) -> Opt
             let left = table_arg(left, ".aj")?;
             let right = table_arg(right, ".aj")?;
             let keys = keys.unhost(".aj")?;
-            let key_items = if keys.is_list() {
-                keys.items()?
-            } else if matches!(keys, Value::Str(_)) {
-                alloc::vec![keys]
-            } else {
-                return Err(Error::typ(".aj: keys must be a time column name or a list of [key... time] column names"));
-            };
-            if key_items.is_empty() {
-                return Err(Error::range(".aj: keys must name at least the time column"));
-            }
+            let key_items = parse_join_keys(&keys, ".aj")?;
             let mut names = try_vec(key_items.len())?;
             for item in &key_items {
                 match item {
@@ -127,8 +146,39 @@ pub(crate) fn register_with_open(interp: &mut Interp, open: impl Fn(&str) -> Opt
                     _ => return Err(Error::typ(".aj: key column names must be strings")),
                 }
             }
-            let (time_name, on_names) = names.split_last().unwrap();
+            let Some((&time_name, on_names)) = names.split_last() else {
+                return Err(Error::range(".aj: keys must name at least the time column"));
+            };
             Ok(left.asof_join(right, on_names, time_name)?.into_value())
+        }),
+    );
+    interp.register(
+        ".wj",
+        klong_core::value::WILDCARD,
+        Rc::new(|ip: &mut Interp, a: &[Value]| {
+            let [left, right, keys, windows, aggs] = a else {
+                return Err(Error::arity(klong_core::msg!(
+                    ".wj takes 5 arguments (left; right; keys; windows; aggs), got {}",
+                    a.len()
+                )));
+            };
+            let left = table_arg(left, ".wj")?;
+            let right = table_arg(right, ".wj")?;
+            let keys = keys.unhost(".wj")?;
+            let key_items = parse_join_keys(&keys, ".wj")?;
+            let mut names = try_vec(key_items.len())?;
+            for item in &key_items {
+                match item {
+                    Value::Str(s) => names.push(s.as_str()),
+                    _ => return Err(Error::typ(".wj: key column names must be strings")),
+                }
+            }
+            let Some((&time_name, on_names)) = names.split_last() else {
+                return Err(Error::range(".wj: keys must name at least the time column"));
+            };
+            let windows = windows.unhost(".wj")?;
+            let aggs = aggs.unhost(".wj")?;
+            Ok(left.window_join(ip, right, on_names, time_name, &windows, &aggs)?.into_value())
         }),
     );
 }

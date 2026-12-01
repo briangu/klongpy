@@ -9,7 +9,7 @@ KlongPy 2 runs Klong on one interpreter, written in Rust. Two commands start it:
 | `kg` | The standalone interpreter with column tables, embedded DuckDB and optional Metal compute on macOS. |
 | `kgpy` | The same interpreter hosted in Python, with NumPy and PyTorch arrays, pandas and Arrow interchange, Python callables, web services and FPGA card bindings. |
 
-The same interpreter is in firmware for microcontroller boards, and the tools `lint`, `check`, `compile c`, `fpga source` and `ast` run from either command. [What Runs Where](what-runs-where.md) says which part does what.
+The same interpreter is in firmware for microcontroller boards, and the tools `lint`, `check`, `compile c`, `compile wasm`, `fpga source` and `ast` run from either command. Try Klong live in the [Browser Playground](playground.md), or see [What Runs Where](what-runs-where.md) for which part does what.
 
 ## Open Parquet files as Klong tables
 
@@ -34,9 +34,9 @@ The ticker plant with its journal implemented in Klong sustained **2,097,152 off
 | Durable ticker plant (Klong WAL + 2 subs) | **2.10M trades/s** | 100 GbE, NVMe `fdatasync`, 99% quotes < 50 ms | [Ticker plant](performance.md#klong-journal-on-100-gbe) |
 | Whole-tape VWAP (2.8M resident trades) | **1.095 ms** | Grouped 32-symbol VWAP: 9.50–26.88 ms (M2 Ultra) | [Analytics](performance.md#notional-and-vwap-by-symbol) |
 | Resident arrays (`kg` vs NumPy 2.5.5, 1M) | **57×** argsort, **5.4×** cumsum | Float64 matrix column/row sums 1.6×–2.3× faster; 4T dot **219 GB/s** | [Array ops](performance.md#native-kg-and-numpy-on-resident-cpu-arrays) |
-| Keyed table upserts (O(1) hash index) | **2.37–2.67M ops/s** | Flat throughput from 1k to 50k unique keys | [Quant primitives](performance.md#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
-| Exact integer dot (`.exactdot`, 10k–1M) | **338–833M elems/s** | Zero-overflow `BigInt`; **281×** vs scalar fold, **17–39×** vs Python | [Quant primitives](performance.md#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
-| As-of join (`.aj`, 50k × 500k) | **2.83M trades/s** (17.7 ms) | **4.4×** faster than DuckDB 2.0 `ASOF JOIN` | [Quant primitives](performance.md#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| Keyed table upserts (O(1) hash index) | **2.29–2.51M ops/s** | Flat throughput from 1k to 50k unique keys | [Quant primitives](performance.md#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| Exact integer dot (`.exactdot`, 10k–1M) | **310–870M elems/s** | Zero-overflow `BigInt`; **280×** vs scalar fold, **15–42×** vs Python | [Quant primitives](performance.md#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| As-of join (`.aj`, 50k × 500k) | **26.6M trades/s** (1.88 ms) | **1.71×** faster than pandas `merge_asof`, **40.3×** faster than DuckDB 2.0 | [Quant primitives](performance.md#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
 
 | Target | Status | More |
 |---|---|---|
@@ -84,7 +84,7 @@ print(klong['avg'](np.arange(10.0)))   # 4.5
 
 ## Where to go
 
-* **New to array languages:** [Start Here](getting-started.md), then the [Tutorial](tutorial.md) and [Examples](examples.md).
+* **New to array languages:** Try the [Browser Playground](playground.md), then read [Start Here](getting-started.md), the [Tutorial](tutorial.md) and [Examples](examples.md).
 * **From NumPy:** [Klong for NumPy Users](from-numpy.md).
 * **From kdb+ or q:** [Klong for q Users](from-kdb.md) and [IPC Capabilities](ipc_capabilities.md).
 * **Which command to run:** [What Runs Where](what-runs-where.md).

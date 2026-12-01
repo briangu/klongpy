@@ -30,9 +30,9 @@ impl Interp {
                     run_code_body!(self, tree, f, n, stmts, locals, has_params, callback)
                 }
                 _ => {
-                    let saved = core::mem::replace(&mut self.cur_mod, tree.module.get());
+                    let saved = self.enter_mod(tree.module.get());
                     if let Err(e) = self.open_fn_frame(n, f, &[]) {
-                        self.cur_mod = saved;
+                        self.leave_mod(saved);
                         return Err(e);
                     }
                     let base = self.lex_base;
@@ -47,7 +47,7 @@ impl Interp {
                     let r = self.eval(tree, *node, true);
                     self.lex_base = base;
                     self.pop_frame();
-                    self.cur_mod = saved;
+                    self.leave_mod(saved);
                     r
                 }
             },

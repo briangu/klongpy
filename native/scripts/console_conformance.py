@@ -23,6 +23,7 @@ Default tags: what the default build declares (native/scripts/conformance.py). -
 tags of a build with int32,float32. Options after `--` go to klong-sim (for example
 `-- --heap-limit 1M --stack-budget 64K --crlf`).
 """
+import concurrent.futures
 import importlib.util
 import os
 import subprocess
@@ -47,7 +48,7 @@ def _load(name, path):
 
 
 class ConsoleExecutor:
-    """Runs cases on boards reached through their consoles; one board per thread."""
+    """Runs cases on boards reached through their consoles; pooled across worker threads."""
 
     def __init__(self, conf, kg, sim=None, sim_args=(), port=None, baud=None, timeout=20.0):
         self.conf = conf
@@ -57,7 +58,7 @@ class ConsoleExecutor:
         self.port = port
         self.baud = baud
         self.timeout = timeout
-        self.local = threading.local()
+        self.idle = []
         self.all = []
         self.lock = threading.Lock()
         self.name = f"console of {port or sim}"
@@ -71,6 +72,8 @@ class ConsoleExecutor:
             line = proc.stdout.readline().decode()
             if not line.startswith("pty: "):
                 proc.kill()
+                proc.wait()
+                proc.stdout.close()
                 raise self.kg.ProtocolError(f"{self.sim} did not name its pseudo-terminal: {line!r}")
             path = line[5:].strip()
         board = self.kg.Board(self.kg.Port.open(path, self.baud), timeout=self.timeout, run_timeout=self.timeout, retries=1)
@@ -79,9 +82,17 @@ class ConsoleExecutor:
             self.all.append((proc, board))
         return proc, board
 
-    def _drop(self):
-        proc, board = self.local.board
-        self.local.board = None
+    def _acquire(self):
+        with self.lock:
+            if self.idle:
+                return self.idle.pop()
+        return self._open()
+
+    def _release(self, proc, board):
+        with self.lock:
+            self.idle.append((proc, board))
+
+    def _drop_one(self, proc, board):
         board.port.close()
         if proc:
             proc.kill()
@@ -92,31 +103,45 @@ class ConsoleExecutor:
 
     def run(self, case):
         Result = self.conf.Result
+        proc, board = None, None
         try:
-            if getattr(self.local, "board", None) is None:
-                self.local.board = self._open()
-            board = self.local.board[1]
+            proc, board = self._acquire()
             board.reset()
             if case.strict_level:
                 board.run(f".strict({case.strict_level})")
             value, out = board.run(case.source)
+            self._release(proc, board)
             return Result("value", value or "", out)
         except self.kg.BoardError as e:
+            self._release(proc, board)
             return Result("error", e.kind, e.output)
         except self.kg.ProtocolError as e:
             # a board that stopped answering is replaced (a simulated one) before the next case
-            if getattr(self.local, "board", None) is not None and not self.port:
-                self._drop()
+            if board is not None:
+                if not self.port:
+                    self._drop_one(proc, board)
+                else:
+                    self._release(proc, board)
             return Result("crash", str(e))
+        except Exception:
+            if board is not None:
+                if not self.port:
+                    self._drop_one(proc, board)
+                else:
+                    self._release(proc, board)
+            raise
 
     def close(self):
-        for proc, board in self.all:
+        with self.lock:
+            items = list(self.all)
+            self.all = []
+            self.idle = []
+        for proc, board in items:
             board.port.close()
             if proc:
                 proc.kill()
                 proc.wait()
                 proc.stdout.close()
-        self.all = []
 
 
 def run(tags, files=None, jobs=None, sim=None, sim_args=(), port=None, baud=None, show=print):
@@ -129,12 +154,17 @@ def run(tags, files=None, jobs=None, sim=None, sim_args=(), port=None, baud=None
     total = passed = 0
     failures = []
     start = time.perf_counter()
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=jobs) if jobs > 1 else None
     try:
         show(f"{'file':28} {'pass':>5} {'run':>5} {'in file':>8}")
         for path in files or conf.case_files(conf.CASES_DIR):
             every = conf.load_file(path)
             cases = conf.selected(every, tags)
-            rows = conf.run_cases(cases, executor, jobs)
+            if pool is not None:
+                results = list(pool.map(executor.run, cases))
+                rows = [(c, r, conf.check(c, r)) for c, r in zip(cases, results)]
+            else:
+                rows = conf.run_cases(cases, executor, 1)
             ok = sum(1 for _, _, p in rows if not p)
             total += len(cases)
             passed += ok
@@ -145,6 +175,8 @@ def run(tags, files=None, jobs=None, sim=None, sim_args=(), port=None, baud=None
                     failures.append(line)
                     show("    " + line)
     finally:
+        if pool is not None:
+            pool.shutdown(wait=True)
         executor.close()
     took = time.perf_counter() - start
     show(f"{'total':28} {passed:5d} {total:5d}   in {took:.1f} s through {executor.name}, {jobs} job{'s' if jobs != 1 else ''}")

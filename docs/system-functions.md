@@ -529,6 +529,54 @@ large integer when needed.
 9223372037000250006
 ```
 
+## Rolling windows
+
+| Name | Title | Description |
+|------|-------|-------------|
+| `.mavg(n;x)` | Moving-Average | Compute the partial-prefix rolling arithmetic mean of a list or array. |
+| `.msum(n;x)` | Moving-Sum | Compute the partial-prefix rolling sum of a list or array. |
+| `.mstd(n;x)` | Moving-Standard-Deviation | Compute the partial-prefix rolling population standard deviation (ddof=0) of a list or array. |
+
+### `.mavg`
+
+`.mavg(n;x)` [Moving-Average]
+
+```text
+Compute the rolling arithmetic mean of x with positive integer
+window size n using partial-prefix windows at the start (indices
+0..i for i < n - 1). Operates along the leading axis for
+higher-rank numeric arrays. Skips :undefined entries in mixed
+lists, returning :undefined for all-undefined windows; isolates
+NaN and Inf strictly to windows containing them.
+```
+
+### `.msum`
+
+`.msum(n;x)` [Moving-Sum]
+
+```text
+Compute the rolling sum of x with positive integer window size n
+using partial-prefix windows at the start (indices 0..i for
+i < n - 1). Integer inputs preserve integer type when results fit
+in machine width (promoting to large integers on overflow when
+bigint is enabled, or raising a range error); real inputs use
+compensated summation. Operates along the leading axis for
+higher-rank arrays and skips :undefined entries in mixed lists.
+```
+
+### `.mstd`
+
+`.mstd(n;x)` [Moving-Standard-Deviation]
+
+```text
+Compute the rolling population standard deviation (ddof = 0) of
+x with positive integer window size n using partial-prefix
+windows at the start (indices 0..i for i < n - 1). Returns 0.0
+for single-element finite windows, isolates NaN/Inf strictly to
+containing windows, operates along the leading axis for
+higher-rank arrays, and skips :undefined entries in mixed lists.
+```
+
 ## Reading and files
 
 | Name | Title | Description |
@@ -1832,7 +1880,9 @@ Desktop builds include table and SQL operations. The examples below also cover t
 | `.index(x;y)` | Create-Table-Index | Create an index on columns of a table. |
 | `.rindex(x)` | Reset-Table-Index | Remove the indexes of a table. |
 | `.schema(x)` | Table-Schema | Return the columns of a table, or the schemas of a database. |
+| `.tget(table;key)` | Table-Get | Look up a single row in an indexed table in O(1) by its key. |
 | `.aj(left;right;keys)` | As-Of-Join | Perform a backward as-of join of two tables on equality keys and a time column. |
+| `.wj(left;right;keys;windows;aggs)` | Window-Join | Perform an inclusive windowed join of two tables with built-in or custom aggregations. |
 
 ### `.db`
 
@@ -1918,6 +1968,18 @@ then the columns are returned.  If "x" is a database, then a dict of
 table name to table is returned.
 ```
 
+### `.tget`
+
+`.tget(table;key)` [Table-Get]
+
+```text
+Look up a single row in an indexed table in O(1) by its key,
+returning the row's values in schema order or :undefined if no
+row matches. Single-key tables accept a scalar key or a
+1-element list; composite-key tables require a list with one key
+per index column. Raises a type error if the table has no index.
+```
+
 ### `.aj`
 
 `.aj(left;right;keys)` [As-Of-Join]
@@ -1926,8 +1988,28 @@ table name to table is returned.
 Perform a backward as-of join of two tables. The last column in
 keys is the ordered time column (matching the latest right row
 with right.time <= left.time); any preceding columns in keys are
-exact equality join keys. Non-key columns from right are appended
-to left, with :undefined where no prior right row matches.
+exact equality join keys. Matching non-key, non-time columns in
+left are overridden by right, and remaining non-key, non-time
+columns from right are appended, with :undefined where no prior
+right row matches.
+```
+
+### `.wj`
+
+`.wj(left;right;keys;windows;aggs)` [Window-Join]
+
+```text
+Perform a windowed join of left against right. keys names the
+optional equality join keys followed by the ordered time column.
+windows is either a relative pair [lo hi] (matching right.time
+in [t+lo, t+hi] inclusively for each left timestamp t) or
+explicit per-row bounds [starts ends] of length #left. aggs is
+a list of aggregate specs (["out" fn "in"], ["col" fn], or
+[fn "col"]) or a dictionary mapping output names to aggregate
+specs, supporting :sum, :avg, :mean, :min, :max, :count, :first,
+:last, :std (population std, ddof=0), and 1-argument Klong
+functions. Empty windows yield 0 for :count and :undefined for
+other built-ins.
 ```
 
 ## Binary files

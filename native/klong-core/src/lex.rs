@@ -144,26 +144,32 @@ fn num_end(text: &str, start: usize) -> usize {
     c.pos
 }
 
-fn num_value(d: &str) -> TV {
+fn num_value(d: &str) -> Option<TV> {
     if d.contains('.') || d.contains('e') {
         // What Python's float() accepts of the text the loop above can produce.
         let ok = d.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'+' | b'-'));
-        match d.parse::<Flt>() {
+        Some(match d.parse::<Flt>() {
             Ok(f) if ok => TV::Flt(f),
             _ => TV::BadNum,
-        }
+        })
     } else {
         // An integer literal that does not fit the build width is a syntax error
         // (docs/native/index.md).
         match d.parse::<Int>() {
-            Ok(i) => TV::Int(i),
+            Ok(i) => Some(TV::Int(i)),
             #[cfg(feature = "bigint")]
-            Err(_) => match crate::big::from_str(d) {
-                Some(b) if d.bytes().all(|c| c.is_ascii_digit()) => TV::Big(alloc::rc::Rc::new(b)),
-                _ => TV::BadNum,
-            },
+            Err(_) => {
+                if !d.bytes().all(|c| c.is_ascii_digit()) {
+                    return Some(TV::BadNum);
+                }
+                match crate::big::try_from_str(d) {
+                    Ok(Some(b)) => Some(TV::Big(alloc::rc::Rc::new(b))),
+                    Ok(None) => Some(TV::BadNum),
+                    Err(_) => None,
+                }
+            }
             #[cfg(not(feature = "bigint"))]
-            Err(_) => TV::BadNum,
+            Err(_) => Some(TV::BadNum),
         }
     }
 }
@@ -227,7 +233,13 @@ pub fn lex(text: &str, pos: usize, out: &mut Vec<Tok>, trivia: &mut Vec<Comment>
             lex_char(&mut cur, &mut tok, s);
         } else if c.is_ascii_digit() {
             cur.pos = num_end(text, s);
-            tok.v = num_value(&text[s..cur.pos]);
+            let Some(v) = num_value(&text[s..cur.pos]) else {
+                if let Some(last) = out.last_mut() {
+                    *last = Tok { k: K::Eof, start: s as u32, end: s as u32, ws: false, nlc: false, unterminated: false, v: TV::None };
+                }
+                return false;
+            };
+            tok.v = v;
             tok.k = if tok.v == TV::BadNum { K::Error } else { K::Num };
         } else if c == '"' {
             let (e, term) = quoted_end(text, s + 1);
@@ -272,7 +284,13 @@ pub fn lex(text: &str, pos: usize, out: &mut Vec<Tok>, trivia: &mut Vec<Comment>
                 }
                 Some(d) if d.is_ascii_digit() => {
                     cur.pos = num_end(text, s + 1);
-                    tok.v = num_value(&text[s + 1..cur.pos]);
+                    let Some(v) = num_value(&text[s + 1..cur.pos]) else {
+                        if let Some(last) = out.last_mut() {
+                            *last = Tok { k: K::Eof, start: s as u32, end: s as u32, ws: false, nlc: false, unterminated: false, v: TV::None };
+                        }
+                        return false;
+                    };
+                    tok.v = v;
                     tok.k = if tok.v == TV::BadNum { K::Error } else { K::Num };
                 }
                 Some(d) if name_start(d) => {

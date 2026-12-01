@@ -1,0 +1,238 @@
+/* Scoped styles for the klongpy.org interactive WebAssembly playground.
+   Uses MkDocs Material CSS variables for automatic light/dark palette support. */
+
+#klong-playground {
+  border: 1px solid var(--md-default-fg-color--lightest, rgba(0, 0, 0, 0.12));
+  border-radius: 8px;
+  background: var(--md-default-bg-color, #ffffff);
+  color: var(--md-typeset-color, inherit);
+  margin: 1rem 0 1.5rem 0;
+  overflow: hidden;
+}
+
+.kg-pg-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--md-code-bg-color, rgba(0, 0, 0, 0.04));
+  border-bottom: 1px solid var(--md-default-fg-color--lightest, rgba(0, 0, 0, 0.12));
+}
+
+.kg-pg-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.kg-pg-tab {
+  appearance: none;
+  border: 1px solid var(--md-default-fg-color--lightest, rgba(0, 0, 0, 0.16));
+  background: transparent;
+  color: inherit;
+  border-radius: 5px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kg-pg-tab--active {
+  background: var(--md-primary-fg-color, #3f51b5);
+  color: var(--md-primary-bg-color, #ffffff);
+  border-color: var(--md-primary-fg-color, #3f51b5);
+}
+
+.kg-pg-status {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+}
+
+.kg-pg-status--loading {
+  background: rgba(255, 167, 38, 0.18);
+  color: #b26a00;
+}
+
+.kg-pg-status--ready {
+  background: rgba(46, 125, 50, 0.16);
+  color: #2e7d32;
+}
+
+.kg-pg-status--err {
+  background: rgba(211, 47, 47, 0.16);
+  color: #c62828;
+}
+
+.kg-pg-panel {
+  padding: 0.9rem;
+}
+
+.kg-pg-hidden {
+  display: none;
+}
+
+.kg-pg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.kg-pg-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.kg-pg-select {
+  flex: 1 1 220px;
+  max-width: 100%;
+  padding: 0.35rem 0.5rem;
+  border-radius: 4px;
+  border: 1px solid var(--md-default-fg-color--lightest, rgba(0, 0, 0, 0.2));
+  background: var(--md-default-bg-color, #ffffff);
+  color: inherit;
+  font-size: 0.78rem;
+}
+
+.kg-pg-btn {
+  appearance: none;
+  border: 1px solid var(--md-default-fg-color--lightest, rgba(0, 0, 0, 0.2));
+  background: var(--md-code-bg-color, rgba(0, 0, 0, 0.04));
+  color: inherit;
+  border-radius: 4px;
+  padding: 0.38rem 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kg-pg-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.kg-pg-btn--primary {
+  background: var(--md-primary-fg-color, #3f51b5);
+  color: var(--md-primary-bg-color, #ffffff);
+  border-color: var(--md-primary-fg-color, #3f51b5);
+}
+
+.kg-pg-desc {
+  margin: 0.2rem 0 0.6rem 0;
+  font-size: 0.78rem;
+  color: var(--md-default-fg-color--light, rgba(0, 0, 0, 0.68));
+}
+
+.kg-pg-editor {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--md-code-font-family, monospace);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  padding: 0.65rem 0.75rem;
+  border-radius: 6px;
+  border: 1px solid var(--md-default-fg-color--lightest, rgba(0, 0, 0, 0.18));
+  background: var(--md-code-bg-color, #f6f8fa);
+  color: var(--md-code-fg-color, inherit);
+  resize: vertical;
+}
+
+.kg-pg-console-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0.75rem 0 0.35rem 0;
+  font-size: 0.74rem;
+  color: var(--md-default-fg-color--light, rgba(0, 0, 0, 0.65));
+}
+
+.kg-pg-mem {
+  font-family: var(--md-code-font-family, monospace);
+}
+
+.kg-pg-console {
+  min-height: 160px;
+  max-height: 360px;
+  overflow-y: auto;
+  border: 1px solid var(--md-default-fg-color--lightest, rgba(0, 0, 0, 0.14));
+  border-radius: 6px;
+  background: var(--md-code-bg-color, #f6f8fa);
+  padding: 0.5rem 0.7rem;
+}
+
+.kg-pg-entry {
+  padding: 0.35rem 0;
+  border-bottom: 1px dashed var(--md-default-fg-color--lightest, rgba(0, 0, 0, 0.1));
+}
+
+.kg-pg-entry:last-child {
+  border-bottom: none;
+}
+
+.kg-pg-entry pre {
+  margin: 0.12rem 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--md-code-font-family, monospace);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  background: transparent;
+  padding: 0;
+}
+
+.kg-pg-in {
+  color: var(--md-default-fg-color--light, #555);
+}
+
+.kg-pg-stdout {
+  color: inherit;
+}
+
+.kg-pg-res {
+  font-weight: 600;
+  color: var(--md-primary-fg-color, #3f51b5);
+}
+
+.kg-pg-err {
+  color: #c62828;
+}
+
+.kg-pg-static-out {
+  padding: 0.65rem 0.75rem;
+  border-radius: 6px;
+  background: var(--md-code-bg-color, #f6f8fa);
+  border: 1px solid var(--md-default-fg-color--lightest, rgba(0, 0, 0, 0.14));
+  font-family: var(--md-code-font-family, monospace);
+  font-size: 0.78rem;
+  overflow-x: auto;
+}
+
+.kg-pg-code-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.kg-pg-code-title {
+  font-size: 0.74rem;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.kg-pg-code {
+  max-height: 280px;
+  overflow: auto;
+  padding: 0.6rem;
+  border-radius: 6px;
+  background: var(--md-code-bg-color, #f6f8fa);
+  border: 1px solid var(--md-default-fg-color--lightest, rgba(0, 0, 0, 0.14));
+  font-family: var(--md-code-font-family, monospace);
+  font-size: 0.74rem;
+  line-height: 1.38;
+}

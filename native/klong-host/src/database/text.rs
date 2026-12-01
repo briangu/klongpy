@@ -1,10 +1,11 @@
 //! Immutable VARCHAR pages for the live SQL scan.
 use super::{db, Connection};
-use std::{
-    collections::{hash_map::Entry, HashMap},
-    ffi::c_void,
-    ptr, slice,
+use klong_core::{
+    error::Result,
+    value::{try_extend, try_push, try_str, try_vec},
+    Error,
 };
+use std::{collections::HashMap, ffi::c_void, ptr, slice};
 
 // DuckDB keeps strings of up to twelve bytes inside the vector slot.
 type InlineText = db::duckdb_string_t__bindgen_ty_1__bindgen_ty_2;
@@ -18,7 +19,15 @@ pub(super) struct TextColumn {
 }
 
 impl TextColumn {
-    pub(super) fn push(&mut self, text: &str) {
+    pub(super) fn with_capacity(rows: usize) -> Result<Self> {
+        Ok(Self {
+            slots: try_vec(rows)?,
+            long: Vec::new(),
+            pages: Vec::new(),
+        })
+    }
+
+    pub(super) fn push(&mut self, text: &str) -> Result<()> {
         let mut slot = InlineText {
             length: 0,
             inlined: [0; 12],
@@ -28,13 +37,28 @@ impl TextColumn {
             for (dst, src) in slot.inlined.iter_mut().zip(text.bytes()) {
                 *dst = src as _;
             }
+            try_push(&mut self.slots, slot)
         } else {
-            self.long.push((self.slots.len(), String::from(text)));
+            let owned = try_str(text)?;
+            self.long.try_reserve(1).map_err(|_| Error::memory())?;
+            self.slots.try_reserve(1).map_err(|_| Error::memory())?;
+            self.long.push((self.slots.len(), owned));
+            self.slots.push(slot);
+            Ok(())
         }
-        self.slots.push(slot);
     }
 
-    pub(super) fn append(&mut self, tail: Self) {
+    pub(super) fn reserve_append(&mut self, tail: &Self) -> Result<()> {
+        self.slots
+            .try_reserve(tail.slots.len())
+            .map_err(|_| Error::memory())?;
+        self.long
+            .try_reserve(tail.long.len())
+            .map_err(|_| Error::memory())?;
+        Ok(())
+    }
+
+    pub(super) fn append_reserved(&mut self, tail: Self) {
         let offset = self.slots.len();
         self.slots.extend(tail.slots);
         self.long
@@ -57,26 +81,34 @@ impl TextColumn {
             .saturating_add(new_pages.saturating_mul(PAGE_BYTES))
     }
 
-    pub(super) fn encode_pages(&mut self, conn: &Connection, nulls: &[usize]) {
+    pub(super) fn encode_pages(&mut self, conn: &Connection, nulls: &[usize]) -> Result<()> {
         let size = unsafe { db::duckdb_vector_size() } as usize;
+        let new_pages = (self.slots.len() / size).saturating_sub(self.pages.len());
+        self.pages
+            .try_reserve(new_pages)
+            .map_err(|_| Error::memory())?;
         // Build pages only once, after all their rows are present. A rewrite
         // publishes a new column; the old snapshot keeps its immutable pages.
         for page in self.pages.len()..self.slots.len() / size {
-            let encoded = self
-                .dictionary(page * size, size, nulls)
-                .and_then(|data| data.into_page(conn));
+            let encoded = match self.dictionary(page * size, size, nulls)? {
+                Some(data) => data.into_page(conn)?,
+                None => None,
+            };
             self.pages.push(encoded);
         }
+        Ok(())
     }
 
-    fn dictionary(&self, start: usize, count: usize, nulls: &[usize]) -> Option<Dictionary> {
+    fn dictionary(&self, start: usize, count: usize, nulls: &[usize]) -> Result<Option<Dictionary>> {
         // Prefer flat storage if there is little repetition. A page is only
         // worth encoding when each label represents several rows on average.
         let max_labels = count / 8;
         let mut labels = HashMap::new();
+        let mut offsets = try_vec(1)?;
+        offsets.push(0);
         let mut data = Dictionary {
-            indices: Vec::with_capacity(count),
-            offsets: vec![0],
+            indices: try_vec(count)?,
+            offsets,
             bytes: Vec::new(),
             validity: Vec::new(),
             null_count: 0,
@@ -90,9 +122,13 @@ impl TextColumn {
             .peekable();
         for row in start..start + count {
             if nulls.next_if_eq(&row).is_some() {
-                data.indices.push(0);
+                try_push(&mut data.indices, 0)?;
                 if data.validity.is_empty() {
-                    data.validity.resize(count.div_ceil(8), 0xff);
+                    let bytes = count.div_ceil(8);
+                    data.validity
+                        .try_reserve_exact(bytes)
+                        .map_err(|_| Error::memory())?;
+                    data.validity.resize(bytes, 0xff);
                 }
                 let i = row - start;
                 data.validity[i / 8] &= !(1 << (i % 8));
@@ -107,21 +143,30 @@ impl TextColumn {
                 unsafe { slice::from_raw_parts(slot.inlined.as_ptr().cast(), slot.length as usize) }
             };
             let label = labels.len();
-            let id = match labels.entry(text) {
-                Entry::Occupied(entry) => *entry.get(),
-                Entry::Vacant(entry) => {
-                    if label == max_labels {
-                        return None;
-                    }
-                    let end = i32::try_from(data.bytes.len().checked_add(text.len())?).ok()?;
-                    data.bytes.extend_from_slice(text);
-                    data.offsets.push(end);
-                    *entry.insert(label as i32)
+            let id = if let Some(&id) = labels.get(text) {
+                id
+            } else {
+                if label == max_labels {
+                    return Ok(None);
                 }
+                let Some(end) = data
+                    .bytes
+                    .len()
+                    .checked_add(text.len())
+                    .and_then(|n| i32::try_from(n).ok())
+                else {
+                    return Ok(None);
+                };
+                labels.try_reserve(1).map_err(|_| Error::memory())?;
+                try_extend(&mut data.bytes, text)?;
+                try_push(&mut data.offsets, end)?;
+                let id = label as i32;
+                labels.insert(text, id);
+                id
             };
-            data.indices.push(id);
+            try_push(&mut data.indices, id)?;
         }
-        (!labels.is_empty()).then_some(data)
+        Ok((!labels.is_empty()).then_some(data))
     }
 
     pub(super) unsafe fn reference_page(&self, output: db::duckdb_vector, index: usize) -> bool {
@@ -186,14 +231,17 @@ struct ArrowPage {
 }
 
 impl Dictionary {
-    fn into_page(mut self, conn: &Connection) -> Option<DictionaryPage> {
-        let schema = arrow_schema(conn)?;
+    fn into_page(mut self, conn: &Connection) -> Result<Option<DictionaryPage>> {
+        let Some(schema) = arrow_schema(conn) else {
+            return Ok(None);
+        };
         let len = self.indices.len();
         let labels = self.offsets.len() - 1;
         let null_count = self.null_count;
         if self.bytes.is_empty() {
-            self.bytes.push(0); // the Arrow data buffer also exists for empty strings
+            try_push(&mut self.bytes, 0)?; // the Arrow data buffer also exists for empty strings
         }
+        const _: () = assert!(size_of::<ArrowPage>() < 512);
         let page = Box::new(ArrowPage {
             dictionary: db::ArrowArray::empty(),
             dictionary_buffers: [
@@ -250,10 +298,10 @@ impl Dictionary {
                 release(&mut root);
             }
             if failed {
-                return None;
+                return Ok(None);
             }
         }
-        (!chunk.is_null()).then(|| DictionaryPage(chunk))
+        Ok((!chunk.is_null()).then(|| DictionaryPage(chunk)))
     }
 }
 

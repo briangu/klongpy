@@ -24,7 +24,7 @@ import numpy as np
 from ipc_helpers import FakeKdbServer, bounded, free_port, wait_until
 
 from klongpy import KlongInterpreter
-from klongpy.core import KGSym, KlongException
+from klongpy.core import KGSym, KlongException, KLONG_UNDEFINED
 from klongpy.ipc import KdbLambda, Session, decode, encode
 from klongpy.ipc.endpoint import (KlongRemoteException, call_items, display_arity,
                                   lambda_value, wire_error_text)
@@ -274,6 +274,20 @@ class TestRequests(IPCCase):
         server, client = self.pair()
         self.assertEqual(self.kg(client, "c(5)"), 5)
         self.assertEqual(list(self.kg(client, "c([1 2 3])")), [1, 2, 3])
+
+    def test_undefined_round_trip(self):
+        server, client = self.pair()
+        self.kg(server, "echo::{x}")
+        self.assertIs(self.kg(client, 'c(":undefined")'), KLONG_UNDEFINED)
+        self.assertIs(self.kg(client, "c(:echo,,:undefined)"), KLONG_UNDEFINED)
+        r = self.kg(client, 'c(:echo,,(1,:undefined,"x"))')
+        self.assertEqual(r[0], 1)
+        self.assertIs(r[1], KLONG_UNDEFINED)
+        self.assertEqual(r[2], "x")
+        self.kg(client, "d::.clid(c)")
+        self.kg(client, "d,:u,:undefined")
+        self.assertIs(self.kg(server, "u"), KLONG_UNDEFINED)
+        self.assertIs(self.kg(client, "d?:u"), KLONG_UNDEFINED)
 
 
 class TestCallbacks(IPCCase):

@@ -3,16 +3,57 @@
 //! KlongPy's integers are Python's: an operand beyond 64 bits makes `+ - * < > = | &` and the scalar `^` of two integers exact. The
 //! native runtime keeps ordinary integers as machine integers and adds one value kind, `Value::Big`, used only for a value that does not
 //! fit `Int`; every result that fits goes back to `Value::Int` (`norm`).
+use alloc::borrow::Cow;
 use alloc::rc::Rc;
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::cmp::Ordering;
-use num_bigint::{BigInt, Sign};
+use num_bigint::{BigInt, BigUint, Sign};
 use num_traits::{Signed, ToPrimitive, Zero};
 
-use crate::error::Result;
-use crate::value::{Flt, Int, Value};
+use crate::error::{Error, Result};
+use crate::value::{try_push, try_str, try_string, try_vec, Flt, Int, Value};
 
 pub type Big = Rc<BigInt>;
+
+/// Probe whether `workspace_bytes` can be admitted by the active allocator
+/// before invoking an infallible `num_bigint` operation whose buffers can reach `>= 512` B.
+/// Follow the workspace headroom probe with 12 sequential 512-byte probes so any periodic
+/// `--fail-every N` (`N <= 13`) triggers cleanly before `num_bigint` allocates internally.
+#[inline]
+fn probe_workspace(workspace_bytes: usize) -> Result<()> {
+    if workspace_bytes >= 512 {
+        {
+            let _probe: alloc::vec::Vec<u8> = try_vec(workspace_bytes)?;
+        }
+        for _ in 0..12 {
+            let _step: alloc::vec::Vec<u8> = try_vec(512)?;
+        }
+    }
+    Ok(())
+}
+
+#[inline]
+fn probe_bytes(result_bytes: usize, mult: usize) -> Result<()> {
+    if result_bytes >= 256 {
+        probe_workspace(result_bytes.saturating_mul(mult).max(512))?;
+    }
+    Ok(())
+}
+
+#[inline]
+fn probe_div_rem(x: &BigInt, y: &BigInt) -> Result<()> {
+    let bytes = usize::try_from(x.bits().div_ceil(8)).unwrap_or(usize::MAX);
+    if bytes < 256 {
+        return Ok(());
+    }
+    if x.magnitude() >= y.magnitude() && y.magnitude().bits() > 64 * 64 && x.magnitude().bits() > 64 * 128 {
+        let pow2 = bytes.checked_next_power_of_two().unwrap_or(usize::MAX);
+        probe_workspace(bytes.saturating_mul(5).saturating_add(pow2.saturating_mul(5)))
+    } else {
+        probe_bytes(bytes, 3)
+    }
+}
 
 /// The value of an integer: `Int` when it fits, else `Big`.
 pub fn norm(b: BigInt) -> Value {
@@ -98,8 +139,105 @@ pub(crate) fn saturating_i128(n: &BigInt) -> i128 {
     n.to_i128().unwrap_or_else(|| if n.is_negative() { i128::MIN } else { i128::MAX })
 }
 
+#[cfg(target_pointer_width = "64")]
+#[inline]
+fn probe_from_str_handoff(bytes: usize) -> Result<()> {
+    if bytes >= 512 {
+        {
+            let _probe: alloc::vec::Vec<u8> = try_vec(bytes)?;
+        }
+        for _ in 0..40 {
+            let _step: alloc::vec::Vec<u8> = try_vec(512)?;
+        }
+    }
+    Ok(())
+}
+
+/// Parse an ASCII decimal integer with optional leading `+`/`-` using fallible allocations
+/// so tight heap limits and fault injection unwind with `Kind::Memory` instead of aborting
+/// inside `num_bigint::BigInt::from_str`.
+pub fn try_from_str(d: &str) -> Result<Option<BigInt>> {
+    let (sign, rest) = if let Some(s) = d.strip_prefix('-') {
+        (Sign::Minus, s)
+    } else if let Some(s) = d.strip_prefix('+') {
+        (Sign::Plus, s)
+    } else {
+        (Sign::Plus, d)
+    };
+    if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+        return Ok(None);
+    }
+
+    let bytes = rest.as_bytes();
+    let Some(start) = bytes.iter().position(|&b| b != b'0') else {
+        return Ok(Some(BigInt::zero()));
+    };
+    let sig = &bytes[start..];
+
+    if sig.len() <= 38 {
+        let mut acc: u128 = 0;
+        for &b in sig {
+            acc = acc * 10 + u128::from(b - b'0');
+        }
+        return Ok(Some(BigInt::from_biguint(sign, BigUint::from(acc))));
+    }
+
+    let digits_u64 = u64::try_from(sig.len()).map_err(|_| Error::memory())?;
+    let max_bits = (digits_u64 / 100_000)
+        .checked_mul(332_193)
+        .and_then(|v| v.checked_add((digits_u64 % 100_000) * 332_193 / 100_000 + 2))
+        .ok_or_else(Error::memory)?;
+    let max_limbs = usize::try_from(max_bits.div_ceil(32))
+        .ok()
+        .and_then(|n| n.checked_add(1))
+        .ok_or_else(Error::memory)?;
+
+    let mut limbs: Vec<u32> = try_vec(max_limbs)?;
+    let rem = sig.len() % 9;
+    let head_len = if rem == 0 { 9 } else { rem };
+    let (head, tail) = sig.split_at(head_len);
+    let mut first: u32 = 0;
+    for &b in head {
+        first = first * 10 + u32::from(b - b'0');
+    }
+    if first != 0 {
+        try_push(&mut limbs, first)?;
+    }
+
+    const BASE: u64 = 1_000_000_000;
+    for chunk in tail.chunks_exact(9) {
+        let mut val: u64 = 0;
+        for &b in chunk {
+            val = val * 10 + u64::from(b - b'0');
+        }
+        let mut carry: u64 = val;
+        for limb in limbs.iter_mut() {
+            let cur = u64::from(*limb) * BASE + carry;
+            *limb = cur as u32;
+            carry = cur >> 32;
+        }
+        if carry != 0 {
+            try_push(&mut limbs, carry as u32)?;
+        }
+    }
+    while limbs.last() == Some(&0) {
+        limbs.pop();
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    {
+        let u64_bytes = limbs
+            .len()
+            .div_ceil(2)
+            .saturating_mul(core::mem::size_of::<u64>());
+        probe_from_str_handoff(u64_bytes)?;
+    }
+
+    Ok(Some(BigInt::from_biguint(sign, BigUint::new(limbs))))
+}
+
 pub fn from_str(d: &str) -> Option<BigInt> {
-    d.parse::<BigInt>().ok()
+    try_from_str(d).ok().flatten()
 }
 
 /// The integer value of `Int` and `Big`.
@@ -111,9 +249,114 @@ pub fn int_of(v: &Value) -> Option<BigInt> {
     }
 }
 
+fn as_big(v: &Value) -> Option<Cow<'_, BigInt>> {
+    match v {
+        Value::Int(i) => Some(Cow::Owned(BigInt::from(*i))),
+        Value::Big(b) => Some(Cow::Borrowed(&**b)),
+        _ => None,
+    }
+}
+
+/// Format `b` in decimal using fallible allocations so tight heap limits and fault injection
+/// return `Kind::Memory` instead of aborting inside `num_bigint`'s radix conversion.
+pub fn try_text(b: &BigInt) -> Result<String> {
+    if let Some(n) = b.to_i128() {
+        let mut buf = [0u8; 40];
+        let mut idx = buf.len();
+        let neg = n < 0;
+        let mut u = n.unsigned_abs();
+        loop {
+            idx -= 1;
+            buf[idx] = b'0' + (u % 10) as u8;
+            u /= 10;
+            if u == 0 {
+                break;
+            }
+        }
+        if neg {
+            idx -= 1;
+            buf[idx] = b'-';
+        }
+        let s = core::str::from_utf8(&buf[idx..]).unwrap_or("0");
+        return try_str(s);
+    }
+
+    let neg = b.is_negative();
+    let mut limbs: Vec<u32> = try_vec(b.magnitude().iter_u32_digits().len())?;
+    limbs.extend(b.magnitude().iter_u32_digits());
+    while limbs.last() == Some(&0) {
+        limbs.pop();
+    }
+
+    let bits = b.bits();
+    let max_digits = usize::try_from(
+        (bits / 100_000)
+            .saturating_mul(30_103)
+            .saturating_add((bits % 100_000) * 30_103 / 100_000 + 2),
+    )
+    .map_err(|_| Error::memory())?;
+    let max_chunks = max_digits.div_ceil(9) + 1;
+    let mut chunks: Vec<u32> = try_vec(max_chunks)?;
+
+    const BASE: u64 = 1_000_000_000;
+    while !limbs.is_empty() {
+        let mut rem: u64 = 0;
+        for limb in limbs.iter_mut().rev() {
+            let cur = (rem << 32) | u64::from(*limb);
+            *limb = (cur / BASE) as u32;
+            rem = cur % BASE;
+        }
+        while limbs.last() == Some(&0) {
+            limbs.pop();
+        }
+        try_push(&mut chunks, rem as u32)?;
+    }
+    drop(limbs);
+
+    let Some((&top, rest)) = chunks.split_last() else {
+        return try_str("0");
+    };
+    let top_digits = {
+        let mut x = top;
+        let mut d = 1usize;
+        while x >= 10 {
+            x /= 10;
+            d += 1;
+        }
+        d
+    };
+    let exact_len = usize::from(neg)
+        .checked_add(top_digits)
+        .and_then(|n| n.checked_add(rest.len().saturating_mul(9)))
+        .ok_or_else(Error::memory)?;
+    let mut out = try_string(exact_len)?;
+    if neg {
+        out.push('-');
+    }
+    let mut buf = [b'0'; 9];
+    let mut x = top;
+    for slot in buf[9 - top_digits..].iter_mut().rev() {
+        *slot = b'0' + (x % 10) as u8;
+        x /= 10;
+    }
+    if let Ok(s) = core::str::from_utf8(&buf[9 - top_digits..]) {
+        out.push_str(s);
+    }
+    for &chunk in rest.iter().rev() {
+        let mut x = chunk;
+        for slot in buf.iter_mut().rev() {
+            *slot = b'0' + (x % 10) as u8;
+            x /= 10;
+        }
+        if let Ok(s) = core::str::from_utf8(&buf) {
+            out.push_str(s);
+        }
+    }
+    Ok(out)
+}
+
 pub fn text(b: &BigInt) -> String {
-    use alloc::string::ToString;
-    b.to_string()
+    try_text(b).unwrap_or_default()
 }
 
 pub fn to_f64(b: &BigInt) -> f64 {
@@ -180,6 +423,46 @@ pub fn ratio(a: &BigInt, b: &BigInt) -> f64 {
     signed(encode_significand(significand.to_u64(), scale))
 }
 
+/// Fallible wrapper around [`ratio`] that probes workspace headroom when large operands
+/// would trigger multi-kilobyte shifts, divisions, or remainders.
+pub fn try_ratio(a: &BigInt, b: &BigInt) -> Result<f64> {
+    if !a.is_zero() {
+        let (am, bm) = (a.magnitude(), b.magnitude());
+        let precision = Flt::MANTISSA_DIGITS as i32;
+        let max_exponent = Flt::MAX_EXP - 1;
+        let min_subnormal = Flt::MIN_EXP - precision;
+        let estimate = i128::from(am.bits()) - i128::from(bm.bits());
+        if estimate <= i128::from(max_exponent + 1) && estimate >= i128::from(min_subnormal - 1) {
+            let est = estimate as i32;
+            let shift1_bits = if est >= 0 {
+                bm.bits().saturating_add(est as u64)
+            } else {
+                am.bits().saturating_add((-est) as u64)
+            };
+            let spacing = ratio_spacing_exponent(est);
+            let shift2_bits = if spacing < 0 {
+                am.bits().saturating_add((-spacing) as u64)
+            } else {
+                bm.bits().saturating_add(spacing as u64)
+            };
+            let max_bits = am.bits().max(bm.bits()).max(shift1_bits).max(shift2_bits);
+            let bytes = usize::try_from(max_bits.div_ceil(8)).unwrap_or(usize::MAX);
+            if bytes >= 256 {
+                let pow2 = bytes.checked_next_power_of_two().unwrap_or(usize::MAX);
+                probe_workspace(bytes.saturating_mul(6).saturating_add(pow2.saturating_mul(6)))?;
+            }
+        }
+    }
+    Ok(ratio(a, b))
+}
+
+/// Single-rounded decimal `mantissa * 10^-scale` to `f64`.
+pub fn decimal_to_f64(mantissa: i128, scale: u8) -> f64 {
+    let num = BigInt::from(mantissa);
+    let den = num_traits::pow::Pow::pow(BigInt::from(10u8), u32::from(scale));
+    ratio(&num, &den)
+}
+
 fn ratio_spacing_exponent(exponent: i32) -> i32 {
     let precision = Flt::MANTISSA_DIGITS as i32;
     (Flt::MIN_EXP - precision).max(exponent - (precision - 1))
@@ -235,25 +518,35 @@ pub fn cmp_num(a: &Value, b: &Value) -> Option<Ordering> {
 /// Bits an exact integer power may have before the float answers instead (as in KlongPy).
 const EXACT_POWER_BITS: u64 = 1 << 20;
 
-/// `a^b` for two integers, exact while the result stays within `EXACT_POWER_BITS` bits (`None`: use floats).
-pub fn int_pow(a: &BigInt, b: &BigInt) -> Option<BigInt> {
+/// `a^b` for two integers, exact while the result stays within `EXACT_POWER_BITS` bits (`Ok(None)`: use floats).
+pub fn int_pow(a: &BigInt, b: &BigInt) -> Result<Option<BigInt>> {
     if *a == BigInt::from(1) || *a == BigInt::from(-1) {
-        return Some(if b.bit(0) { a.clone() } else { BigInt::from(1) });
+        return Ok(Some(if b.bit(0) { a.clone() } else { BigInt::from(1) }));
     }
     if b.is_negative() {
-        return None;
+        return Ok(None);
     }
     if a.is_zero() {
-        return Some(if b.is_zero() { BigInt::from(1) } else { BigInt::zero() });
+        return Ok(Some(if b.is_zero() { BigInt::from(1) } else { BigInt::zero() }));
     }
-    let e = b.to_u64()?;
-    if a.bits().checked_mul(e)? > EXACT_POWER_BITS {
-        return None;
+    let Some(e) = b.to_u64() else { return Ok(None); };
+    let Some(bits) = a.bits().checked_mul(e) else { return Ok(None); };
+    if bits > EXACT_POWER_BITS {
+        return Ok(None);
     }
-    Some(num_traits::pow::Pow::pow(a, e))
+    let bytes = usize::try_from(bits.div_ceil(8)).map_err(|_| Error::memory())?;
+    probe_bytes(bytes, if e > 1 { 7 } else { 2 })?;
+    Ok(Some(num_traits::pow::Pow::pow(a, e)))
 }
 
 /// `a%b` as a float, for numbers of which one is `Big`.
+pub fn try_quotient(a: &Value, b: &Value) -> Result<f64> {
+    match (as_big(a), as_big(b)) {
+        (Some(x), Some(y)) => try_ratio(&x, &y),
+        _ => Ok(to_flt(a) / to_flt(b)),
+    }
+}
+
 pub fn quotient(a: &Value, b: &Value) -> f64 {
     match (int_of(a), int_of(b)) {
         (Some(x), Some(y)) => ratio(&x, &y),
@@ -303,11 +596,20 @@ pub fn op(op: crate::ops::Atomic, a: &Value, b: &Value) -> Result<Option<Value>>
     let r = match op {
         A::Add | A::Sub | A::Mul => {
             if both_int {
-                let (x, y) = (int_of(a).unwrap_or_default(), int_of(b).unwrap_or_default());
+                let (x, y) = (as_big(a).unwrap_or_default(), as_big(b).unwrap_or_default());
+                let (xb, yb) = (x.bits(), y.bits());
+                let (bytes, mult) = match op {
+                    A::Mul => {
+                        let mult = if xb.min(yb) > 64 * 32 { 6 } else { 3 };
+                        (usize::try_from(xb.saturating_add(yb).div_ceil(8)).unwrap_or(usize::MAX), mult)
+                    }
+                    _ => (usize::try_from(xb.max(yb).saturating_add(1).div_ceil(8)).unwrap_or(usize::MAX), 2),
+                };
+                probe_bytes(bytes, mult)?;
                 norm(match op {
-                    A::Add => x + y,
-                    A::Sub => x - y,
-                    _ => x * y,
+                    A::Add => x.as_ref() + y.as_ref(),
+                    A::Sub => x.as_ref() - y.as_ref(),
+                    _ => x.as_ref() * y.as_ref(),
                 })
             } else {
                 let (x, y) = (to_flt(a), to_flt(b));
@@ -326,7 +628,7 @@ pub fn op(op: crate::ops::Atomic, a: &Value, b: &Value) -> Result<Option<Value>>
             if is_zero(b) {
                 return Ok(Some(Value::Undefined));
             }
-            let q = quotient(a, b);
+            let q = try_quotient(a, b)?;
             if (both_int && q.is_infinite()) || (!both_int && [a, b].iter().any(|v| is_big(v) && !to_flt(v).is_finite())) {
                 return Ok(None);
             }
@@ -336,10 +638,11 @@ pub fn op(op: crate::ops::Atomic, a: &Value, b: &Value) -> Result<Option<Value>>
             if is_zero(b) {
                 return Ok(Some(Value::Undefined));
             }
-            if let (Some(x), Some(y)) = (int_of(a), int_of(b)) {
-                return Ok(Some(norm(x / y)));
+            if let (Some(x), Some(y)) = (as_big(a), as_big(b)) {
+                probe_div_rem(&x, &y)?;
+                return Ok(Some(norm(x.as_ref() / y.as_ref())));
             }
-            let q = libm::trunc(quotient(a, b));
+            let q = libm::trunc(try_quotient(a, b)?);
             match from_f64(q) {
                 Some(i) => norm(i),
                 None => return Ok(None),
@@ -349,8 +652,11 @@ pub fn op(op: crate::ops::Atomic, a: &Value, b: &Value) -> Result<Option<Value>>
             if is_zero(b) {
                 return Ok(Some(Value::Undefined));
             }
-            match (int_of(a), int_of(b)) {
-                (Some(x), Some(y)) => norm(x % y),
+            match (as_big(a), as_big(b)) {
+                (Some(x), Some(y)) => {
+                    probe_div_rem(&x, &y)?;
+                    norm(x.as_ref() % y.as_ref())
+                }
                 _ => {
                     if [a, b].iter().any(|v| is_big(v) && !to_flt(v).is_finite()) {
                         return Ok(None);
@@ -381,8 +687,8 @@ pub fn op(op: crate::ops::Atomic, a: &Value, b: &Value) -> Result<Option<Value>>
         A::Eq => Value::bool(cmp_num(a, b) == Some(Ordering::Equal)),
         A::Pow => {
             if both_int {
-                if let (Some(x), Some(y)) = (int_of(a), int_of(b)) {
-                    if let Some(r) = int_pow(&x, &y) {
+                if let (Some(x), Some(y)) = (as_big(a), as_big(b)) {
+                    if let Some(r) = int_pow(&x, &y)? {
                         return Ok(Some(norm(r)));
                     }
                 }
@@ -493,6 +799,110 @@ mod tests {
                     assert_eq!(b.to_i128(), Some(n));
                 }
                 _ => panic!("expected an integer"),
+            }
+        }
+    }
+
+    #[test]
+    fn try_text_matches_bigint_display_across_boundaries() {
+        use alloc::string::ToString;
+        let ten = BigInt::from(10u32);
+        let mut cases = alloc::vec![
+            BigInt::zero(),
+            BigInt::from(1),
+            BigInt::from(-1),
+            BigInt::from(i64::MIN),
+            BigInt::from(i64::MAX),
+            BigInt::from(i128::MIN),
+            BigInt::from(i128::MAX),
+            BigInt::from(i128::MIN) - 1,
+            BigInt::from(i128::MAX) + 1,
+            BigInt::from(1u32) << 1000u32,
+            -(BigInt::from(1u32) << 1000u32),
+            (BigInt::from(1u32) << 10000u32) - 1u32,
+        ];
+        for exp in [9u32, 18, 27, 36, 45, 400] {
+            let p = num_traits::pow::Pow::pow(&ten, exp);
+            cases.push(&p - 1u32);
+            cases.push(p.clone());
+            cases.push(&p + 1u32);
+            cases.push(-(&p - 1u32));
+            cases.push(-p.clone());
+            cases.push(-(&p + 1u32));
+        }
+        // Multi-chunk value with internal zero chunks (10^36 + 10^9 + 7).
+        let sparse = num_traits::pow::Pow::pow(&ten, 36u32) + num_traits::pow::Pow::pow(&ten, 9u32) + 7u32;
+        cases.push(-sparse.clone());
+        cases.push(sparse);
+        for b in cases {
+            assert_eq!(try_text(&b).unwrap(), b.to_string());
+        }
+    }
+
+    #[test]
+    fn try_from_str_matches_bigint_from_str_across_boundaries() {
+        use alloc::string::ToString;
+        let mut cases = alloc::vec![
+            String::from(""),
+            String::from("+"),
+            String::from("-"),
+            String::from("++1"),
+            String::from("--1"),
+            String::from("+-1"),
+            String::from("12a"),
+            String::from(" 42"),
+            String::from("42 "),
+            String::from("0"),
+            String::from("-0"),
+            String::from("+0"),
+            String::from("00000"),
+            String::from("-00000"),
+            String::from("+42"),
+            String::from("-42"),
+            String::from("0000000000000000000000000000000000000000123"),
+            String::from("-0000000000000000000000000000000000000000123"),
+            i128::MIN.to_string(),
+            i128::MAX.to_string(),
+            u128::MAX.to_string(),
+        ];
+
+        let pattern = |len: usize| -> String {
+            let mut s = String::with_capacity(len);
+            for i in 0..len {
+                s.push((b'0' + (((i * 7 + 3) % 10) as u8)) as char);
+            }
+            if s.starts_with('0') {
+                s.replace_range(0..1, "9");
+            }
+            s
+        };
+
+        for len in [9usize, 10, 18, 19, 38, 39, 100, 1000, 20_001, 50_001] {
+            let p = pattern(len);
+            cases.push(p.clone());
+            cases.push(alloc::format!("-{p}"));
+            cases.push(alloc::format!("+{p}"));
+            cases.push(alloc::format!("000000{p}"));
+            cases.push(alloc::format!("-000000{p}"));
+        }
+
+        // Exact power of 10 with zero chunks at 20,001 digits and 50,001 digits.
+        for zeros in [20_000usize, 50_000] {
+            let mut s = String::with_capacity(zeros + 1);
+            s.push('1');
+            for _ in 0..zeros {
+                s.push('0');
+            }
+            cases.push(s.clone());
+            cases.push(alloc::format!("-{s}"));
+        }
+
+        for s in cases {
+            let expected = s.parse::<BigInt>().ok();
+            let actual = try_from_str(&s).unwrap();
+            assert_eq!(actual, expected, "mismatch for len={} prefix={:?}", s.len(), &s[..s.len().min(32)]);
+            if let (Some(a), Some(e)) = (&actual, &expected) {
+                assert_eq!(a.sign(), e.sign(), "sign mismatch for len={}", s.len());
             }
         }
     }

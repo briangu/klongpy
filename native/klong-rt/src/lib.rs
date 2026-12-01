@@ -36,6 +36,7 @@ mod exact;
 mod fmtfn;
 mod json;
 mod modules;
+mod rolling;
 mod strfn;
 #[cfg(feature = "lib")]
 pub mod library;
@@ -212,12 +213,12 @@ impl<P: Platform + 'static> Runtime<P> {
         self.declarations.visit_host_roots(visit);
     }
 
-    pub fn new(mut platform: P, cfg: Config, mem: Option<MemStats>) -> Runtime<P> {
+    pub fn try_new(mut platform: P, cfg: Config, mem: Option<MemStats>) -> Result<Runtime<P>> {
         let rng = platform.entropy() | 1;
         let start_us = platform.now_us();
-        let mut path = Vec::new();
+        let mut path = klong_core::value::try_vec(2)?;
         path.push(String::new()); // the current directory, as the platform names it
-        path.push(String::from("lib"));
+        path.push(klong_core::value::try_str("lib")?);
         let shared = Rc::new(Shared {
             platform: RefCell::new(platform),
             pending: RefCell::new(Vec::new()),
@@ -226,7 +227,7 @@ impl<P: Platform + 'static> Runtime<P> {
             armed_hit: core::cell::Cell::new(false),
             io: RefCell::new(Io { from: Value::Undefined, to: Value::Undefined, cin: Value::Undefined, cout: Value::Undefined, rng, start_us, path, home: Vec::new() }),
         });
-        let mut interp = Interp::new(cfg, Box::new(RtHooks { shared: shared.clone() }));
+        let mut interp = Interp::try_new(cfg, Box::new(RtHooks { shared: shared.clone() }))?;
 
         // ----- output ---------------------------------------------------------------------------
         let sh = shared.clone();
@@ -560,6 +561,7 @@ impl<P: Platform + 'static> Runtime<P> {
         bitxor::register(&mut interp);
         exact::register(&mut interp);
         json::register(&mut interp);
+        rolling::register(&mut interp);
         #[cfg(feature = "tables")]
         {
             let sh = shared.clone();
@@ -580,7 +582,17 @@ impl<P: Platform + 'static> Runtime<P> {
         chan::register(&mut interp, &shared);
         let events = events::Events::new(shared.clone());
         events::register(&mut interp, &events);
-        Runtime { interp, shared, events, declarations }
+        if interp.take_startup_oom() || interp.syms.failure().is_some() {
+            return Err(Error::memory());
+        }
+        Ok(Runtime { interp, shared, events, declarations })
+    }
+
+    pub fn new(platform: P, cfg: Config, mem: Option<MemStats>) -> Runtime<P> {
+        match Self::try_new(platform, cfg, mem) {
+            Ok(rt) => rt,
+            Err(e) => panic!("runtime initialization failed: {e:?}"),
+        }
     }
 
     /// Run a program that is handed over, statement by statement (see `Interp::run_streamed_owned`).

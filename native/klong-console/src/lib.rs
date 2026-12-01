@@ -1058,7 +1058,7 @@ impl<P: Platform + 'static> Console<P> {
         let text = core::str::from_utf8(&data).map_err(|_| Error::syntax("the file is not valid UTF-8"))?;
         let live = &self.rt.interp.cfg;
         let cfg = Config { strict: live.strict, max_depth: live.max_depth, stack_limit: live.stack_limit, max_nest: live.max_nest, mem_probe: live.mem_probe, ..Config::default() };
-        let mut scratch = Interp::new(cfg, alloc::boxed::Box::new(NoHooks));
+        let mut scratch = Interp::try_new(cfg, alloc::boxed::Box::new(NoHooks))?;
         scratch.parse(text, path).map(|_| ())
     }
 

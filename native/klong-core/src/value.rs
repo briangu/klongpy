@@ -479,6 +479,14 @@ pub fn try_str(s: &str) -> Result<String> {
     Ok(out)
 }
 
+/// A copy of an optional string slice, or a `memory` error.
+pub fn try_opt_str(s: Option<&str>) -> Result<Option<String>> {
+    match s {
+        Some(m) => Ok(Some(try_str(m)?)),
+        None => Ok(None),
+    }
+}
+
 pub fn try_push_str(out: &mut String, s: &str) -> Result<()> {
     let _tag = crate::htag::Scope::new(crate::htag::STRING);
     out.try_reserve(s.len()).map_err(|_| Error::memory())?;
@@ -669,7 +677,7 @@ impl Index {
     }
 }
 
-fn mix(mut h: u32) -> u32 {
+pub(crate) fn mix(mut h: u32) -> u32 {
     h ^= h >> 16;
     h = h.wrapping_mul(0x85eb_ca6b);
     h ^= h >> 13;
@@ -677,11 +685,11 @@ fn mix(mut h: u32) -> u32 {
     h ^ (h >> 16)
 }
 
-fn hash_int(i: i64) -> u32 {
+pub(crate) fn hash_int(i: i64) -> u32 {
     mix(i as u32 ^ mix((i >> 32) as u32 ^ 0x9e37_79b9))
 }
 
-fn hash_bytes(b: &[u8]) -> u32 {
+pub(crate) fn hash_bytes(b: &[u8]) -> u32 {
     // FNV-1a
     let mut h: u32 = 0x811c_9dc5;
     for &c in b {
@@ -1548,12 +1556,29 @@ impl Value {
             _ => self.clone(),
         }
     }
+    fn try_item(&self, i: usize) -> Result<Value> {
+        match self {
+            Value::Ints(a) if a.rank() > 1 => {
+                let row = a.row(i);
+                let mut data = try_vec(row.len())?;
+                data.extend_from_slice(row);
+                Ok(Value::Ints(Rc::new(Arr::shaped(data, a.row_dims()))))
+            }
+            Value::Flts(a) if a.rank() > 1 => {
+                let row = a.row(i);
+                let mut data = try_vec(row.len())?;
+                data.extend_from_slice(row);
+                Ok(Value::Flts(Rc::new(Arr::shaped(data, a.row_dims()))))
+            }
+            _ => Ok(self.item(i)),
+        }
+    }
     /// The elements along the leading dimension.
     pub fn items(&self) -> Result<Vec<Value>> {
         let n = self.len().unwrap_or(0);
         let mut v = try_vec(n)?;
         for i in 0..n {
-            v.push(self.item(i));
+            v.push(self.try_item(i)?);
         }
         Ok(v)
     }
@@ -1674,30 +1699,130 @@ impl Value {
 
     /// How Python would `repr` the value, for the "got ..." of a message: `1`, `1.5`, `'a'`, `[-2, 3]`.
     pub fn py_repr(&self, syms: Option<&crate::sym::Interner>) -> alloc::string::String {
-        use alloc::string::ToString;
-        match self {
-            Value::Int(i) => i.to_string(),
-            #[cfg(feature = "bigint")]
-            Value::Big(b) => crate::big::text(b),
-            Value::Flt(_) => crate::fmt::format_value(syms.unwrap_or(&crate::sym::Interner::new()), self, false).unwrap_or_default(),
-            Value::Str(s) => crate::msg!("'{}'", s.as_str()),
-            Value::Char(c) => crate::msg!("'{}'", c),
-            Value::Sym(s) => match syms {
-                Some(t) => crate::msg!(":{}", t.name(*s)),
-                None => "symbol".to_string(),
-            },
-            Value::Ints(_) | Value::Flts(_) | Value::List(_) => {
-                let mut out = alloc::string::String::from("[");
-                for i in 0..self.len().unwrap_or(0) {
-                    if i > 0 {
-                        out.push_str(", ");
-                    }
-                    out.push_str(&self.item(i).py_repr(syms));
-                }
-                out.push(']');
-                out
+        let mut out = crate::error::Msg::new();
+        let mut written = 0usize;
+        self.write_py_repr(syms, &mut out, &mut written, 0);
+        out.finish()
+    }
+
+    fn write_py_repr(&self, syms: Option<&crate::sym::Interner>, out: &mut crate::error::Msg, written: &mut usize, depth: u32) {
+        use core::fmt::Write;
+        fn put_str(out: &mut crate::error::Msg, written: &mut usize, s: &str) {
+            *written = written.saturating_add(s.len());
+            let _ = out.write_str(s);
+        }
+        fn write_arr_repr<T>(
+            data: &[T],
+            len: usize,
+            row_dims: &[u32],
+            out: &mut crate::error::Msg,
+            written: &mut usize,
+            depth: u32,
+            write_atom: fn(&T, &mut crate::error::Msg, &mut usize),
+        ) {
+            if *written > crate::error::MSG_MAX || depth > 64 {
+                return;
             }
-            v => v.describe().to_string(),
+            put_str(out, written, "[");
+            if let Some((&sub_len, sub_dims)) = row_dims.split_first() {
+                let inner: usize = sub_dims.iter().map(|&d| d as usize).product();
+                let stride = (sub_len as usize).saturating_mul(inner);
+                for i in 0..len {
+                    if *written > crate::error::MSG_MAX {
+                        break;
+                    }
+                    if i > 0 {
+                        put_str(out, written, ", ");
+                    }
+                    let start = i * stride;
+                    let end = start + stride;
+                    write_arr_repr(&data[start..end], sub_len as usize, sub_dims, out, written, depth + 1, write_atom);
+                }
+            } else {
+                for (i, item) in data.iter().take(len).enumerate() {
+                    if *written > crate::error::MSG_MAX {
+                        break;
+                    }
+                    if i > 0 {
+                        put_str(out, written, ", ");
+                    }
+                    write_atom(item, out, written);
+                }
+            }
+            put_str(out, written, "]");
+        }
+        if *written > crate::error::MSG_MAX || depth > 64 {
+            return;
+        }
+        match self {
+            Value::Int(i) => {
+                let _ = write!(out, "{}", i);
+                *written = written.saturating_add(16);
+            }
+            #[cfg(feature = "bigint")]
+            Value::Big(b) => {
+                if b.bits() <= 1024 {
+                    if let Ok(s) = crate::big::try_text(b) {
+                        put_str(out, written, &s);
+                    } else {
+                        defer_memory();
+                        *written = crate::error::MSG_MAX + 1;
+                    }
+                } else {
+                    let _ = write!(out, "<bigint:{}bits>", b.bits());
+                    *written = crate::error::MSG_MAX + 1;
+                }
+            }
+            Value::Flt(f) => {
+                let mut buf = crate::fmt::Checked::default();
+                crate::fmt::write_float(*f, &mut buf);
+                if !buf.oom {
+                    put_str(out, written, &buf.text);
+                }
+            }
+            Value::Str(s) => {
+                put_str(out, written, "'");
+                put_str(out, written, s.as_str());
+                put_str(out, written, "'");
+            }
+            Value::Char(c) => {
+                let mut tmp = [0u8; 4];
+                put_str(out, written, "'");
+                put_str(out, written, c.encode_utf8(&mut tmp));
+                put_str(out, written, "'");
+            }
+            Value::Sym(s) => match syms {
+                Some(t) => {
+                    put_str(out, written, ":");
+                    put_str(out, written, t.name(*s));
+                }
+                None => put_str(out, written, "symbol"),
+            },
+            Value::Ints(a) => write_arr_repr(&a.data, a.len(), a.row_dims(), out, written, depth, |i, out, written| {
+                let _ = write!(out, "{}", i);
+                *written = written.saturating_add(16);
+            }),
+            Value::Flts(a) => write_arr_repr(&a.data, a.len(), a.row_dims(), out, written, depth, |f, out, written| {
+                let mut buf = crate::fmt::Checked::default();
+                crate::fmt::write_float(*f, &mut buf);
+                if !buf.oom {
+                    put_str(out, written, &buf.text);
+                }
+            }),
+            Value::List(l) => {
+                put_str(out, written, "[");
+                for (i, el) in l.iter().enumerate() {
+                    if *written > crate::error::MSG_MAX {
+                        break;
+                    }
+                    if i > 0 {
+                        put_str(out, written, ", ");
+                    }
+                    el.write_py_repr(syms, out, written, depth + 1);
+                }
+                put_str(out, written, "]");
+            }
+            v => put_str(out, written, v.describe()),
         }
     }
 

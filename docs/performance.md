@@ -10,9 +10,9 @@ The release comparisons below describe their workload, baseline, candidate and m
 | Whole-tape VWAP (`2.8M` resident trades) | **1.095 ms** | Grouped 32-symbol VWAP: 9.50 ms clustered, 26.88 ms interleaved | Apple M2 Ultra | [Notional and VWAP](#notional-and-vwap-by-symbol) |
 | Float64 dot product (`1M` / `32M` pairs) | **217 µs** (1T) / **219 GB/s** (4T) | Within 5% of measured memory read bandwidth at 32M pairs | Apple M2 Ultra | [Dot product and memory bandwidth](#dot-product-and-memory-bandwidth) |
 | Resident array ops (`1M` elements vs NumPy 2.5.5) | **57×** argsort, **5.4×** cumsum | Float64 matrix column totals **1.6×** faster, row totals **2.3×** faster | Apple M2 Ultra | [Native kg and NumPy](#native-kg-and-numpy-on-resident-cpu-arrays) |
-| Keyed table upserts (O(1) hash index) | **2.37–2.67M ops/s** | Flat throughput from 1,000 to 50,000 unique keys (insert & in-place update) | Apple M2 Ultra | [Quantitative primitives](#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
-| Exact integer dot product (`.exactdot`) | **338–833M elems/s** | Zero-overflow `BigInt`; **281×** vs Klong fold, **17–39×** vs Python exact | Apple M2 Ultra | [Quantitative primitives](#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
-| As-of join (`.aj`, 50k trades × 500k quotes) | **17.69 ms** (**2.83M trades/s**) | **4.4×** faster than DuckDB 2.0 `ASOF JOIN` (pandas `merge_asof`: 3.22 ms) | Apple M2 Ultra | [Quantitative primitives](#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| Keyed table upserts (O(1) hash index) | **2.29–2.51M ops/s** | Flat throughput from 1,000 to 50,000 unique keys (insert & in-place update) | Apple M2 Ultra | [Quantitative primitives](#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| Exact integer dot product (`.exactdot`) | **310–870M elems/s** | Zero-overflow `BigInt`; **280×** vs Klong fold, **15–42×** vs Python exact | Apple M2 Ultra | [Quantitative primitives](#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
+| As-of join (`.aj`, 50k trades × 500k quotes) | **1.878 ms** (**26.6M trades/s**) | **1.71×** faster than pandas `merge_asof` (3.21 ms); **40.3×** faster than DuckDB 2.0 | Apple M2 Ultra | [Quantitative primitives](#quantitative-primitives-keyed-tables-exact-reductions-and-as-of-join) |
 | FPGA hardware kernels | **20/20** card tests passing | Moving average, FIR filter, trap, and 32-lane strategy replay on physical card | Xilinx Alveo U250 | [FPGA analytics](#fpga-analytics-on-committed-trades) |
 
 ## Quantitative primitives: keyed tables, exact reductions, and as-of join
@@ -21,14 +21,14 @@ On an Apple M2 Ultra (`KLONG_NUM_THREADS=1`, single-threaded baselines), standal
 
 ### Keyed table upserts (O(1) hash index)
 
-Inserting $N$ unique keys into a keyed table (`.index(t; ["sym"])`) and then updating all $N$ keys in place sustains **2.24–2.67M upserts/s** from 1,000 to 50,000 rows, confirming $O(1)$ amortized hash-probe and in-place update cost.
+Inserting $N$ unique keys into a keyed table (`.index(t; ["sym"])`) and then updating all $N$ keys in place sustains **2.29–2.51M upserts/s** from 1,000 to 50,000 rows, confirming $O(1)$ amortized hash-probe and in-place update cost.
 
 | Unique keys ($N$) | Insert $N$ rows (ms) | Insert rate | Update $N$ rows (ms) | Update rate |
 |---:|---:|---:|---:|---:|
-| 1,000 | 0.446 | 2,242,152/s | 0.438 | 2,283,105/s |
-| 5,000 | 1.925 | 2,597,402/s | 1.872 | 2,670,940/s |
-| 20,000 | 8.356 | 2,393,203/s | 7.646 | 2,615,746/s |
-| 50,000 | 21.095 | 2,370,229/s | 20.843 | 2,398,771/s |
+| 1,000 | 0.436 | 2,288,329/s | 0.422 | 2,369,668/s |
+| 5,000 | 2.066 | 2,420,135/s | 1.996 | 2,505,010/s |
+| 20,000 | 8.434 | 2,371,072/s | 8.031 | 2,490,039/s |
+| 50,000 | 20.782 | 2,405,812/s | 20.551 | 2,432,971/s |
 
 ### Exact vectorized reductions (`.exactdot`, `.exactsum`)
 
@@ -36,24 +36,24 @@ Inserting $N$ unique keys into a keyed table (`.index(t; ["sym"])`) and then upd
 
 | Operation | Elements ($N$) | `kg` (ms) | `kg` throughput | Python exact (ms) | `kg` vs Python | `kg` vs Klong scalar fold |
 |---|---:|---:|---:|---:|---:|---:|
-| `.exactdot` | 10,000 | 0.012 | 833M/s | 0.466 | 38.8× | 281× (3.371 ms) |
-| `.exactdot` | 100,000 | 0.124 | 806M/s | 4.832 | 39.0× | — |
-| `.exactdot` | 1,000,000 | 2.955 | 338M/s | 50.224 | 17.0× | — |
-| `.exactsum` | 100,000 | 0.379 | 264M/s | — | — | — |
-| `.exactsum` | 1,000,000 | 3.885 | 257M/s | — | — | — |
+| `.exactdot` | 10,000 | 0.012 | 833M/s | 0.411 | 34.2× | 280× (3.354 ms) |
+| `.exactdot` | 100,000 | 0.114 | 870M/s | 4.805 | 42.1× | — |
+| `.exactdot` | 1,000,000 | 3.220 | 310M/s | 49.262 | 15.3× | — |
+| `.exactsum` | 100,000 | 0.381 | 262M/s | — | — | — |
+| `.exactsum` | 1,000,000 | 4.183 | 239M/s | — | — | — |
 
 ### As-of join (`.aj`)
 
-`.aj(trades; quotes; ["sym" "ts"])` joins sorted trades to the latest quote at or before each trade timestamp per symbol. All three engines returned the exact same `bid` sum (`102,266,000` and `512,475,000`). Native `kg` is **4.15–4.41× faster** than single-threaded DuckDB `ASOF LEFT JOIN` on resident tables. pandas `merge_asof` (Cython on pre-sorted NumPy arrays) remains faster on this single-column integer key workload because it probes a flat Cython hash map directly without materializing per-symbol index groups.
+`.aj(trades; quotes; ["sym" "ts"])` joins sorted trades to the latest quote at or before each trade timestamp per symbol using a single-pass flat hash table (`FlatKeyMap`) and advancing cursor over packed `i64`/`SymId` columns. All three engines returned the exact same `bid` sum (`102,266,000` and `512,475,000`). Native `kg` is **1.71–2.82× faster than pandas 3.1 `merge_asof`** and **40.3× faster than single-threaded DuckDB 2.0 `ASOF LEFT JOIN`** on resident tables.
 
-| Trades × Quotes (Symbols) | `kg .aj` (ms) | `kg` trades/s | DuckDB 2.0 (ms) | `kg` vs DuckDB | pandas 3.1 (ms) |
-|---|---:|---:|---:|---:|---:|
-| 10,000 × 100,000 (100) | 3.306 | 3.02M/s | 13.733 | 4.15× | 0.983 |
-| 50,000 × 500,000 (500) | 17.689 | 2.83M/s | 78.050 | 4.41× | 3.215 |
+| Trades × Quotes (Symbols) | `kg .aj` (ms) | `kg` trades/s | pandas 3.1 (ms) | `kg` vs pandas | DuckDB 2.0 (ms) | `kg` vs DuckDB |
+|---|---:|---:|---:|---:|---:|---:|
+| 10,000 × 100,000 (100) | 0.344 | 29.07M/s | 0.971 | **2.82×** | 13.878 | **40.34×** |
+| 50,000 × 500,000 (500) | 1.878 | 26.62M/s | 3.213 | **1.71×** | 75.681 | **40.30×** |
 
 ### Exact rounding and nanosecond timestamps
 
-Across 50,000 calls on the same host, `.exactround(..., 10; :even)` took **9.139 ms** (**5.47M ops/s**) and `.nowns()` took **7.780 ms** (**6.43M ops/s**).
+Across 50,000 calls on the same host, `.exactround(..., 10; :even)` took **9.501 ms** (**5.26M ops/s**) and `.nowns()` took **7.893 ms** (**6.33M ops/s**).
 
 To reproduce from the checkout root:
 

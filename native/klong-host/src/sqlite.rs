@@ -1,7 +1,7 @@
 //! A local SQLite connection. A call executes one SQL statement and returns rows.
 use crate::local_file::{create_file, io_error};
 use klong_core::{
-    value::{try_vec, Func},
+    value::{try_push, try_vec, Func},
     Error, Flt, Int, Interp, Value,
 };
 use rusqlite::{
@@ -54,11 +54,13 @@ pub(super) fn register(ip: &mut Interp) {
                                 Value::text(std::str::from_utf8(v).map_err(io_error)?)?
                             }
                             ValueRef::Blob(v) => {
-                                Value::ints(v.iter().map(|&b| Int::from(b)).collect())
+                                let mut out = try_vec(v.len())?;
+                                out.extend(v.iter().map(|&b| Int::from(b)));
+                                Value::ints(out)
                             }
                         });
                     }
-                    rows.push(Value::raw_list(values)?);
+                    try_push(&mut rows, Value::raw_list(values)?)?;
                 }
                 Value::raw_list(rows)
             });

@@ -896,3 +896,199 @@ def test_native_ticker_stage_and_delivery_trace(kg, tmp_path, unused_tcp_port_fa
     assert report["quote"]["handler"]["samples"] > 0
     [delivery] = subscriber_delivery(trace, [applied])
     assert delivery["first_arrival_to_applied"]["samples"] == result["feed"]["batches"]
+
+
+def test_keyed_quote_cache_retains_over_2048_distinct_symbols_and_dups_without_sql_fallback(kg, tmp_path):
+    head_src = (EXAMPLE / "head.kg").read_text(encoding="utf-8")
+    assert "quoteSymbols" not in head_src
+    assert "quotePrices" not in head_src
+    assert "sqlQuote" not in head_src
+    assert ".table(" in head_src
+    assert re.search(r'\.index\([^;]+;\s*\["sym"\]\)', head_src)
+
+    port = free_port()
+    with running(kg, "head.kg", port, tmp_path, "127.0.0.1:1"), connect(port) as client:
+        n = 4200
+        ts = 10000 - np.arange(n, dtype=np.int64)
+        syms = np.arange(n, dtype=np.int64)
+        px = 10000 + np.arange(n, dtype=np.int64)
+        qty = np.ones(n, dtype=np.int64)
+        assert client.call("publish", 0, ts, syms, px, qty) == n
+
+        np.testing.assert_array_equal(client.call("latest", 0), [0, 10000])
+        np.testing.assert_array_equal(client.call("latest", 2047), [2047, 12047])
+        np.testing.assert_array_equal(client.call("latest", 2048), [2048, 12048])
+        np.testing.assert_array_equal(client.call("latest", 4199), [4199, 14199])
+        assert len(client.call("latest", 99999)) == 0
+
+        # Intra-batch duplicate symbols with out-of-order timestamps must follow arrival sequence.
+        assert client.call(
+            "publish",
+            n,
+            np.array([500, 100, 200, 50], dtype=np.int64),
+            np.array([10, 4199, 10, 10], dtype=np.int64),
+            np.array([111, 222, 333, 444], dtype=np.int64),
+            np.array([1, 1, 1, 1], dtype=np.int64),
+        ) == n + 4
+        np.testing.assert_array_equal(client.call("latest", 10), [n + 3, 444])
+        np.testing.assert_array_equal(client.call("latest", 4199), [n + 1, 222])
+        np.testing.assert_array_equal(client.call("latest", 0), [0, 10000])
+        np.testing.assert_array_equal(client.call("latest", 2048), [2048, 12048])
+
+        # Single-row update batch
+        assert client.call(
+            "publish",
+            n + 4,
+            np.array([10], dtype=np.int64),
+            np.array([0], dtype=np.int64),
+            np.array([77777], dtype=np.int64),
+            np.array([1], dtype=np.int64),
+        ) == n + 5
+        np.testing.assert_array_equal(client.call("latest", 0), [n + 4, 77777])
+
+
+def test_keyed_quote_cache_rollback_atomicity_on_failed_publish_and_commit(kg, tmp_path):
+    port = free_port()
+    with running(kg, "head.kg", port, tmp_path, "127.0.0.1:1"), connect(port) as client:
+        assert client.call(
+            "publish",
+            0,
+            np.array([10, 20], dtype=np.int64),
+            np.array([99, 7], dtype=np.int64),
+            np.array([100, 200], dtype=np.int64),
+            np.array([1, 1], dtype=np.int64),
+        ) == 2
+
+        # Validation / insert / WAL failures must leave quotes untouched.
+        assert client.request('*.try({publish(2;,30;,99;,999;,:bad)};[])') == 0
+        assert client.request('*.try({publish(2;,30;,99;,999.5;,1)};[])') == 0
+        assert client.request('*.try({publish(999;,30;,99;,888;,1)};[])') == 0
+        assert client.request('*.try({publish(2;[30 31];,99;[777 778];,1)};[])') == 0
+        assert client.request('*.try({publish(2;[];[];[];[])};[])') == 0
+
+        np.testing.assert_array_equal(client.call("latest", 99), [0, 100])
+        np.testing.assert_array_equal(client.call("latest", 7), [1, 200])
+        assert client.call(
+            "publish",
+            2,
+            np.array([31], dtype=np.int64),
+            np.array([55], dtype=np.int64),
+            np.array([555], dtype=np.int64),
+            np.array([1], dtype=np.int64),
+        ) == 3
+        np.testing.assert_array_equal(client.call("latest", 55), [2, 555])
+
+    # COMMIT failure in --no-wal mode must roll back DuckDB and never mutate quotes.
+    commit_port = free_port()
+    swept_no_wal = render((EXAMPLE / "head.kg").read_text(), 131072, True)
+    commit_anchor = 'live("COMMIT");1}'
+    assert swept_no_wal.count(commit_anchor) == 1
+    fault_head = tmp_path / "fault-commit-head.kg"
+    fault_head.write_text(
+        swept_no_wal.replace(
+            commit_anchor,
+            ':[first=0;live("COMMIT");.err("system";"injected commit failure")];1}',
+        )
+    )
+    with running(kg, str(fault_head), commit_port, tmp_path, "127.0.0.1:1"), connect(commit_port) as client:
+        assert client.call("publish", 0, [10], [99], [100], [1]) == 1
+        with pytest.raises(AssertionError, match="injected commit failure"):
+            client.call("publish", 1, [20], [99], [999], [1])
+        with pytest.raises(AssertionError, match="restart the head to replay the WAL"):
+            client.call("latest", 99)
+        np.testing.assert_array_equal(client.request('.tget(quotes;99)'), [99, 0, 100])
+        assert client.request('nextSeq') == 1
+
+
+def test_keyed_quote_cache_roll_reset_multiday_and_wal_replay_over_2048(kg, tmp_path):
+    (tmp_path / "transfer").mkdir()
+    hdb, head = free_port(), free_port()
+    while hdb == head:
+        hdb = free_port()
+    peer = f"127.0.0.1:{hdb}"
+
+    with running(kg, "hdb.kg", hdb, tmp_path):
+        with running(kg, "head.kg", head, tmp_path, peer), connect(head) as client:
+            b0 = 1300
+            assert client.call(
+                "publish",
+                0,
+                np.arange(b0, dtype=np.int64),
+                np.arange(b0, dtype=np.int64),
+                1000 + np.arange(b0, dtype=np.int64),
+                np.ones(b0, dtype=np.int64),
+            ) == b0
+            b1 = 1300
+            assert client.call(
+                "publish",
+                b0,
+                np.arange(b1, dtype=np.int64),
+                b0 + np.arange(b1, dtype=np.int64),
+                1000 + b0 + np.arange(b1, dtype=np.int64),
+                np.ones(b1, dtype=np.int64),
+            ) == b0 + b1
+            assert client.call(
+                "publish",
+                b0 + b1,
+                np.array([5], dtype=np.int64),
+                np.array([0], dtype=np.int64),
+                np.array([9000], dtype=np.int64),
+                np.array([1], dtype=np.int64),
+            ) == b0 + b1 + 1
+
+        # Restart head so WAL replay rebuilds quotes across >2048 distinct symbols and multiple batches.
+        with running(kg, "head.kg", head, tmp_path, peer), connect(head) as client:
+            np.testing.assert_array_equal(client.call("latest", 0), [2600, 9000])
+            np.testing.assert_array_equal(client.call("latest", 1300), [1300, 2300])
+            np.testing.assert_array_equal(client.call("latest", 2047), [2047, 3047])
+            np.testing.assert_array_equal(client.call("latest", 2048), [2048, 3048])
+            np.testing.assert_array_equal(client.call("latest", 2599), [2599, 3599])
+            assert len(client.call("latest", 9999)) == 0
+
+            # roll(0) must clear the keyed quote cache.
+            assert client.call("roll", 0) == 2601
+            assert len(client.call("latest", 0)) == 0
+            assert len(client.call("latest", 2048)) == 0
+            assert len(client.call("latest", 2599)) == 0
+
+            # Day 1: reuse O(1) keyed cache with >2048 distinct symbols (overlapping + new).
+            n1 = 2500
+            syms1 = 1000 + np.arange(n1, dtype=np.int64)
+            px1 = 50000 + np.arange(n1, dtype=np.int64)
+            assert client.call(
+                "publish",
+                2601,
+                np.arange(n1, dtype=np.int64),
+                syms1,
+                px1,
+                np.ones(n1, dtype=np.int64),
+            ) == 2601 + n1
+            assert len(client.call("latest", 0)) == 0
+            np.testing.assert_array_equal(client.call("latest", 1000), [2601, 50000])
+            np.testing.assert_array_equal(client.call("latest", 2048), [3649, 51048])
+            np.testing.assert_array_equal(client.call("latest", 3499), [5100, 52499])
+
+
+def test_keyed_quote_cache_sweep_no_wal_over_2048(kg, tmp_path):
+    port = free_port()
+    swept_head = tmp_path / "swept-no-wal-head.kg"
+    swept_head.write_text(render((EXAMPLE / "head.kg").read_text(), 131072, True))
+    with running(kg, str(swept_head), port, tmp_path, "127.0.0.1:1"), connect(port) as client:
+        n = 3000
+        assert client.call(
+            "publish",
+            0,
+            np.arange(n, dtype=np.int64),
+            np.arange(n, dtype=np.int64),
+            500 + np.arange(n, dtype=np.int64),
+            np.ones(n, dtype=np.int64),
+        ) == n
+        np.testing.assert_array_equal(client.call("latest", 0), [0, 500])
+        np.testing.assert_array_equal(client.call("latest", 2047), [2047, 2547])
+        np.testing.assert_array_equal(client.call("latest", 2048), [2048, 2548])
+        np.testing.assert_array_equal(client.call("latest", 2999), [2999, 3499])
+        assert len(client.call("latest", 5000)) == 0
+
+        assert client.call("publish", n, [10], [0], [12345], [1]) == n + 1
+        np.testing.assert_array_equal(client.call("latest", 0), [n, 12345])
+

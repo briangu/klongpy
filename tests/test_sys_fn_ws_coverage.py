@@ -8,6 +8,7 @@ import numpy as np
 from utils import LoopsBase
 
 from klongpy import KlongInterpreter
+from klongpy.core import KLONG_UNDEFINED
 
 try:
     from klongpy.ws.sys_fn_ws import (
@@ -42,6 +43,47 @@ class TestNumpyEncoder(unittest.TestCase):
         parsed = json.loads(result)
         self.assertEqual(parsed["arr"], [1, 2])
         self.assertEqual(parsed["val"], 42)
+
+    def test_encode_klong_undefined_direct_nested_and_object_array(self):
+        self.assertEqual(json.dumps(KLONG_UNDEFINED, cls=NumpyEncoder), "null")
+        nested = {"u": KLONG_UNDEFINED, "items": [1, KLONG_UNDEFINED, "ok"]}
+        self.assertEqual(decode_message(encode_message(nested)), {"u": None, "items": [1, None, "ok"]})
+        arr = np.array([KLONG_UNDEFINED, 99.0, 103.0], dtype=object)
+        self.assertEqual(decode_message(encode_message(["AAPL", arr])), ["AAPL", [None, 99.0, 103.0]])
+
+    def test_encode_numpy_scalars(self):
+        payload = {"i": np.int64(7), "f": np.float64(1.5), "b": np.bool_(True)}
+        self.assertEqual(decode_message(encode_message(payload)), {"i": 7, "f": 1.5, "b": True})
+
+    def test_encode_klong_dict_with_undefined_and_nested_array(self):
+        k = KlongInterpreter()
+        d = k(':{;"u";:undefined;"lst";[;1;:undefined;2.5]}')
+        self.assertEqual(encode_message(d), '{"u": null, "lst": [1, null, 2.5]}')
+        self.assertEqual(json.loads(json.dumps(d, cls=NumpyEncoder)), {"u": None, "lst": [1, None, 2.5]})
+
+    def test_encode_nested_klong_dict_in_object_array_and_dict_subclass(self):
+        class ShadowDict(dict):
+            def items(self):
+                return [("x", KLONG_UNDEFINED)]
+
+        k = KlongInterpreter()
+        nested = k('[;:{;"a";:undefined;"b";1};[;1;:undefined]]')
+        self.assertEqual(decode_message(encode_message(nested)), [{"a": None, "b": 1}, [1, None]])
+
+        self.assertEqual(decode_message(encode_message(ShadowDict())), {"x": None})
+
+        d = k(':{;"k";1}')
+        d["i"] = np.int64(7)
+        d["f"] = np.float64(1.5)
+        d["b"] = np.bool_(True)
+        self.assertEqual(decode_message(encode_message(d)), {"k": 1, "i": 7, "f": 1.5, "b": True})
+
+    def test_encode_unserializable_inside_klong_dict_raises_type_error(self):
+        k = KlongInterpreter()
+        d = k(':{;"ok";1}')
+        d["bad"] = object()
+        with self.assertRaises(TypeError):
+            encode_message(d)
 
 
 @unittest.skipUnless(HAS_WS, "requires websockets")
@@ -167,6 +209,19 @@ class TestNetworkClientBasics(LoopsBase, unittest.TestCase):
         self.assertIsInstance(client, NetworkClient)
         self.assertIsInstance(client.conn_provider, ClientConnectionProvider)
 
+    def test_call_raises_on_unserializable_without_sending(self):
+        klong = KlongInterpreter()
+        provider = MagicMock()
+        provider.is_open.return_value = True
+        mock_ioloop = MagicMock()
+        mock_ws = MagicMock()
+        client = NetworkClient(mock_ioloop, self.klongloop, klong, provider)
+        client.websocket = mock_ws
+        with self.assertRaises(TypeError):
+            client.call(object())
+        mock_ws.send.assert_not_called()
+        mock_ioloop.call_soon_threadsafe.assert_not_called()
+
 
 @unittest.skipUnless(HAS_WS, "requires websockets")
 class TestShutdownClient(unittest.TestCase):
@@ -188,9 +243,9 @@ class TestSystemFunctions(unittest.TestCase):
     def test_create_system_var_websockets(self):
         registry = create_system_var_websockets()
         self.assertIsInstance(registry, dict)
-        self.assertIn(".srv.o", registry)
-        self.assertIn(".srv.c", registry)
-        self.assertIn(".srv.e", registry)
+        for name in (".srv.o", ".srv.c", ".srv.e"):
+            self.assertIn(name, registry)
+            self.assertIs(registry[name], KLONG_UNDEFINED)
 
 
 if __name__ == '__main__':

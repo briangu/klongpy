@@ -15,27 +15,35 @@ enum Part<'a> {
 }
 
 /// Python's `repr` of a string: single quotes, unless the text has a single quote and no double quote.
+/// Bounded to `MSG_MAX` via fallible writes because callers pass it directly to `msg!`.
 fn py_repr(s: &str) -> String {
     let q = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
     let mut out = String::new();
-    out.push(q);
+    if try_push_char(&mut out, q).is_err() {
+        return out;
+    }
     for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == q => {
-                out.push('\\');
-                out.push(c);
-            }
+        if out.len() >= klong_core::error::MSG_MAX {
+            let _ = try_push_str(&mut out, "...");
+            break;
+        }
+        let ok = match c {
+            '\\' => try_push_str(&mut out, "\\\\").is_ok(),
+            '\n' => try_push_str(&mut out, "\\n").is_ok(),
+            '\r' => try_push_str(&mut out, "\\r").is_ok(),
+            '\t' => try_push_str(&mut out, "\\t").is_ok(),
+            c if c == q => try_push_char(&mut out, '\\').is_ok() && try_push_char(&mut out, c).is_ok(),
             c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                let _ = core::fmt::Write::write_fmt(&mut out, format_args!("\\x{:02x}", c as u32));
+                let escaped = klong_core::msg!("\\x{:02x}", c as u32);
+                try_push_str(&mut out, &escaped).is_ok()
             }
-            c => out.push(c),
+            c => try_push_char(&mut out, c).is_ok(),
+        };
+        if !ok {
+            return out;
         }
     }
-    out.push(q);
+    let _ = try_push_char(&mut out, q);
     out
 }
 
@@ -160,16 +168,26 @@ pub fn render(ip: &mut Interp, a: &[Value], name: &str) -> Result<String> {
         Some(y) if y.is_list() => y.items()?,
         Some(y) => alloc::vec![y.clone()],
         None => {
-            let holes: Vec<Option<usize>> = parse(template)?.iter().filter_map(|p| if let Part::Hole(i, _) = p { Some(*i) } else { None }).collect();
+            let parts = parse(template)?;
+            let mut holes: Vec<Option<usize>> = Vec::new();
+            for p in &parts {
+                if let Part::Hole(i, _) = p {
+                    klong_core::value::try_push(&mut holes, *i)?;
+                }
+            }
             if !holes.is_empty() {
                 let mut names = String::new();
                 for (k, h) in holes.iter().enumerate() {
+                    if names.len() >= klong_core::error::MSG_MAX {
+                        let _ = try_push_str(&mut names, "...");
+                        break;
+                    }
                     if k > 0 {
-                        names.push_str(", ");
+                        try_push_str(&mut names, ", ")?;
                     }
                     match h {
-                        None => names.push_str("{}"),
-                        Some(i) => names.push_str(&klong_core::msg!("{{{}}}", i)),
+                        None => try_push_str(&mut names, "{}")?,
+                        Some(i) => try_push_str(&mut names, &klong_core::msg!("{{{}}}", i))?,
                     }
                 }
                 return Err(bad(template, klong_core::msg!("{} placeholder(s) ({}) but no arguments; call .fmt(template;arguments)", holes.len(), names)));

@@ -356,7 +356,7 @@ static int kh_better_place(uint32_t off, size_t o, size_t n) {
             if (p < off) return 1;
         } else if (p > off + (uint32_t)o) {
             return 1;
-        } else if (p == off + (uint32_t)o && size >= 2 * (uint32_t)n) {
+        } else if (p == off + (uint32_t)o && (size >= 2 * (uint32_t)n || (n < o && size >= (uint32_t)n))) {
             /* a chunk right after the block counts when it holds the block twice over: the block moves to its far end and what it leaves
              * merges with what is below (the boards: a 2,720-byte table with 5,936 free right above it). A smaller one does not: moving
              * for it only shifts the block a little and, in the model, costs more than it gives */

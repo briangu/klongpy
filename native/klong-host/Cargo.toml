@@ -21,7 +21,7 @@ rusqlite = { version = "0.42", default-features = false, features = ["bundled"],
 libduckdb-sys = { version = "=1.20000.2", default-features = false, features = ["bundled", "capi-v1", "parquet"], optional = true }
 klong-core = { path = "../klong-core", features = ["std", "wide-args"] }
 klong-rt = { path = "../klong-rt", features = ["timers", "ipc", "compress"] }
-rustix = { version = "1.1", features = ["event"] }
+rustix = { version = "1.1", features = ["event", "fs", "process"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

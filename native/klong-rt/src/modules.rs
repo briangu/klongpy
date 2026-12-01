@@ -79,11 +79,29 @@ fn cached(ip: &Interp, key: &str) -> Result<Option<Value>> {
         Some((id, true)) => Ok(ip.module_export(id)),
         Some(_) => {
             // (the modules are listed in the order they began: from this one on, the ones still running are the cycle)
-            let mut chain: Vec<&str> = ip.module_loading().into_iter().skip_while(|k| *k != key).collect();
-            chain.push(key);
+            let mut chain: Vec<&str> = Vec::new();
+            for k in ip.module_loading().into_iter().skip_while(|k| *k != key) {
+                klong_core::value::try_push(&mut chain, k)?;
+            }
+            klong_core::value::try_push(&mut chain, key)?;
+            #[cfg(feature = "diag")]
+            let joined = {
+                let mut s = String::new();
+                for (idx, part) in chain.iter().enumerate() {
+                    if s.len() >= klong_core::error::MSG_MAX {
+                        let _ = klong_core::value::try_push_str(&mut s, "...");
+                        break;
+                    }
+                    if idx > 0 {
+                        let _ = klong_core::value::try_push_str(&mut s, " -> ");
+                    }
+                    let _ = klong_core::value::try_push_str(&mut s, part);
+                }
+                s
+            };
             #[cfg(not(feature = "diag"))]
             let _ = chain;
-            let e = Error::system(klong_core::dmsg!("import cycle", "import cycle: {}", chain.join(" -> ")));
+            let e = Error::system(klong_core::dmsg!("import cycle", "import cycle: {}", joined));
             #[cfg(feature = "diag")]
             let e = e.with_hint("a module cannot load a module that is loading it; move what they share into a third file");
             Err(e)
@@ -174,11 +192,22 @@ fn locate<P: Platform + 'static>(sh: &Rc<Shared<P>>, ip: &mut Interp, spec: &str
     let e = Error::system("file does not exist");
     #[cfg(feature = "diag")]
     let e = {
-        let mut msg = klong_core::msg!("file does not exist: {} (looked for {}", spec, tried.join(", "));
-        if !tried.is_empty() && module::is_library_name(spec) {
-            msg.push_str(", then the bundled library");
+        let mut tried_str = String::new();
+        for (idx, item) in tried.iter().enumerate() {
+            if tried_str.len() >= klong_core::error::MSG_MAX {
+                let _ = klong_core::value::try_push_str(&mut tried_str, "...");
+                break;
+            }
+            if idx > 0 {
+                let _ = klong_core::value::try_push_str(&mut tried_str, ", ");
+            }
+            let _ = klong_core::value::try_push_str(&mut tried_str, item);
         }
-        msg.push(')');
+        let mut msg = klong_core::msg!("file does not exist: {} (looked for {}", spec, tried_str);
+        if !tried.is_empty() && module::is_library_name(spec) {
+            let _ = klong_core::value::try_push_str(&mut msg, ", then the bundled library");
+        }
+        let _ = klong_core::value::try_push_char(&mut msg, ')');
         Error::system(msg)
     };
     #[cfg(not(feature = "diag"))]
@@ -365,13 +394,20 @@ fn bind(ip: &mut Interp, spec: &str, dict: &Value, how: Bind) -> Result<()> {
                         let e = Error::name(klong_core::dmsg!("no such entry", "{} has no entry \"{}\"", spec, n));
                         #[cfg(feature = "diag")]
                         let e = {
-                            let mut have: Vec<String> = Vec::new();
+                            let mut have = String::new();
                             for k in d.borrow().keys() {
                                 if let Value::Str(s) = k {
-                                    have.push(String::from(s.as_str()));
+                                    if have.len() >= klong_core::error::MSG_MAX {
+                                        let _ = klong_core::value::try_push_str(&mut have, "...");
+                                        break;
+                                    }
+                                    if !have.is_empty() {
+                                        let _ = klong_core::value::try_push_char(&mut have, ' ');
+                                    }
+                                    let _ = klong_core::value::try_push_str(&mut have, s.as_str());
                                 }
                             }
-                            e.with_hint(klong_core::msg!("the module has: {}", have.join(" ")))
+                            e.with_hint(klong_core::msg!("the module has: {}", have))
                         };
                         return Err(e);
                     }

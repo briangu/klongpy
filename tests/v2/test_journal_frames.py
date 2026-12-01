@@ -9,6 +9,7 @@ from .runtime import PROGRAMS, ROOT
 
 
 JOURNAL = ROOT / "examples/stocks/tickerplant/journal.kg"
+HDB = ROOT / "examples/stocks/tickerplant/hdb.kg"
 MAX_ROWS = 8_388_604
 DAY = 23
 FIRST = (1 << 63) - 4
@@ -176,3 +177,101 @@ def test_kgt2_scan_validates_metadata_before_classifying_short_payload(kg, tmp_p
     assert report == dict(status="corrupt", reason="ticker WAL: journal sequence overflow",
                           validBytes=0, batches=0, nextSeq=FIRST)
     assert emitted == []
+
+
+def test_recovery_journal_and_hdb_seal_control_snapshots(kg, tmp_path):
+    journal_lines = subprocess.run(
+        [*kg, "--strict", "2", "--dump-ast", str(JOURNAL)],
+        cwd=tmp_path, check=True, capture_output=True, text=True, timeout=15,
+    ).stdout.splitlines()
+    journal_control = "".join(
+        next(line for line in journal_lines if line.startswith(f"(def (sym {name}) ")) + "\n"
+        for name in ("rewindLog", "readBatch", "writeRecord", "rollLog")
+    )
+    assert journal_control == (ROOT / "docs/assets/verification/RecoveryJournalControl.ast").read_text()
+
+    hdb_lines = subprocess.run(
+        [*kg, "--strict", "2", "--dump-ast", str(HDB)],
+        cwd=tmp_path, check=True, capture_output=True, text=True, timeout=15,
+    ).stdout.splitlines()
+    hdb_control = "".join(
+        [
+            next(line for line in hdb_lines if "CREATE TABLE IF NOT EXISTS trades(" in line) + "\n",
+            next(line for line in hdb_lines if "CREATE TABLE IF NOT EXISTS closed_days(" in line) + "\n",
+            next(line for line in hdb_lines if "CREATE TABLE IF NOT EXISTS closing_quotes(" in line) + "\n",
+            next(line for line in hdb_lines if line.startswith("(def (sym seal) ")) + "\n",
+        ]
+    )
+    assert hdb_control == (ROOT / "docs/assets/verification/HdbSealControl.ast").read_text()
+
+
+def _run_journal_expr(kg, tmp_path, body):
+    script = tmp_path / "_run_journal.kg"
+    script.write_text(f'.l("{JOURNAL.as_posix()}")\n{body}\n', encoding="utf-8")
+    proc = subprocess.run(
+        [*kg, "--strict", "2", str(script)],
+        cwd=tmp_path, capture_output=True, text=True, timeout=15,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout)
+
+
+def test_closing_journal_rejects_torn_and_short_clean_without_mutation(kg, tmp_path):
+    # 1. Closing day with 1-byte torn tail is rejected without truncation.
+    torn_dir = tmp_path / "close_torn"
+    _run_journal_expr(
+        kg,
+        tmp_path,
+        f'w::journal.writer([;"{torn_dir.as_posix()}";0;0]; 0);'
+        'w([;:open;0]); w([;:read;0]);'
+        'w([;:append;0;0;[10];[1];[100];[2]]);'
+        'w([;:append;0;1;[11];[2];[200];[4]]);'
+        'w([;:beginClose;0;2]); .p(.json(1))',
+    )
+    torn_wal = torn_dir / "day-0.wal"
+    torn_bytes = torn_wal.read_bytes()[:-1]
+    torn_wal.write_bytes(torn_bytes)
+
+    b1, err_torn = _run_journal_expr(
+        kg,
+        tmp_path,
+        f'w::journal.writer([;"{torn_dir.as_posix()}";0;0]; 0);'
+        'w([;:open;0]); b1::w([;:read;0]);'
+        'err::.try({w([;:read;1])}; []);'
+        '.p(.json([;b1;err]))',
+    )
+    assert b1 == [0, [10], [1], [100], [2]]
+    assert err_torn[0] == 0
+    assert err_torn[1]["kind"] == "system"
+    assert "incomplete closing journal" in err_torn[1]["message"]
+    assert torn_wal.read_bytes() == torn_bytes
+
+    # 2. Closing day truncated cleanly below closing_end is rejected without mutation.
+    short_dir = tmp_path / "close_short"
+    _run_journal_expr(
+        kg,
+        tmp_path,
+        f'w::journal.writer([;"{short_dir.as_posix()}";0;0]; 0);'
+        'w([;:open;0]); w([;:read;0]);'
+        'w([;:append;0;0;[10];[1];[100];[2]]);'
+        'w([;:append;0;1;[11];[2];[200];[4]]);'
+        'w([;:beginClose;0;2]); .p(.json(1))',
+    )
+    short_wal = short_dir / "day-0.wal"
+    prefix_bytes = encode_frame(0, 0, 1, struct.pack("<4q", 10, 1, 100, 2))
+    assert short_wal.read_bytes().startswith(prefix_bytes)
+    short_wal.write_bytes(prefix_bytes)
+
+    b1_s, err_short = _run_journal_expr(
+        kg,
+        tmp_path,
+        f'w::journal.writer([;"{short_dir.as_posix()}";0;0]; 0);'
+        'w([;:open;0]); b1::w([;:read;0]);'
+        'err::.try({w([;:read;1])}; []);'
+        '.p(.json([;b1;err]))',
+    )
+    assert b1_s == [0, [10], [1], [100], [2]]
+    assert err_short[0] == 0
+    assert err_short[1]["kind"] == "system"
+    assert "journal does not reach the closing watermark" in err_short[1]["message"]
+    assert short_wal.read_bytes() == prefix_bytes

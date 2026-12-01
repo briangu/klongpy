@@ -165,7 +165,10 @@ impl Enc {
             Value::Int(i) => self.int(*i),
             Value::Flt(f) => self.flt(*f),
             #[cfg(feature = "bigint")]
-            Value::Big(b) => self.put(&klong_core::big::text(b)),
+            Value::Big(b) => {
+                let s = klong_core::big::try_text(b)?;
+                self.put(&s)
+            }
             Value::Char(c) => {
                 let mut b = [0u8; 4];
                 self.quoted(c.encode_utf8(&mut b))
@@ -362,7 +365,7 @@ impl Parser<'_> {
             match text.parse::<Int>() {
                 Ok(i) => Ok(Value::Int(i)),
                 #[cfg(feature = "bigint")]
-                Err(_) => match klong_core::big::from_str(text) {
+                Err(_) => match klong_core::big::try_from_str(text)? {
                     Some(b) => Ok(klong_core::big::norm(b)),
                     None => self.fail("Integer out of range for this build", start),
                 },

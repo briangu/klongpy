@@ -128,6 +128,13 @@ class TestNativeConformance(unittest.TestCase):
             'd:::{[1 2] ["a" "b"]};.fmt((2000)$1;(""):$(d,(1e10),,:{}))',  # .fmt quoted its template
             "f::{x-y}\ng::f::f(;1)\ng" + quote + "[5 6]",  # the list of argument layers of a call
             "f" + quote * 300 + "::{x+1}",  # the list of adverbs of a chain
+            "{[" + " ".join(f"a{i}" for i in range(200)) + "]; 1}",
+            "[" + " ".join(f"a{i}" for i in range(64)) + "]::!64",
+            "f(" + ";".join(f"p{i}" for i in range(200)) + ")::{p0}",
+            ".".join(["a"] * 127),
+            "^(100{,x}:*1)",
+            "((-2),(200#1)):^1",
+            "2^10000",
         ]
         for source in programs:
             for n in (1, 2, 3, 4, 5, 7):
@@ -135,6 +142,12 @@ class TestNativeConformance(unittest.TestCase):
                     [BINARY, "--memfs", "--heap-limit", "64K", "--steps", "200000", "--fail-every", str(n), "--conformance"],
                     input=source.encode(), capture_output=True, timeout=60)
                 self.assertIn(p.returncode, (0, 1), f"--fail-every {n}: {source[:60]!r}: {p.stderr.decode()[-200:]}")
+                self.assertNotIn("internal", p.stdout.decode())
+            for k in (1, 2, 3):
+                p = subprocess.run(
+                    [BINARY, "--memfs", "--heap-limit", "64K", "--steps", "200000", "--fail-after", str(k), "--conformance"],
+                    input=source.encode(), capture_output=True, timeout=60)
+                self.assertIn(p.returncode, (0, 1), f"--fail-after {k}: {source[:60]!r}: {p.stderr.decode()[-200:]}")
                 self.assertNotIn("internal", p.stdout.decode())
 
     def test_files_in_memory(self):

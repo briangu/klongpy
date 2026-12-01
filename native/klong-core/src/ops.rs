@@ -1391,24 +1391,50 @@ fn m_undefined(_: &mut Interp, a: Value) -> Result<Value> {
     Ok(Value::bool(matches!(a, Value::Undefined)))
 }
 
-fn shape_of(a: &Value) -> Vec<Int> {
+fn shape_of(a: &Value) -> Result<Vec<Int>> {
     match a {
-        Value::Str(s) => alloc::vec![s.len() as Int],
-        Value::Ints(x) => (0..x.rank()).map(|i| x.dim(i) as Int).collect(),
-        Value::Flts(x) => (0..x.rank()).map(|i| x.dim(i) as Int).collect(),
+        Value::Str(s) => {
+            let mut out = try_vec(1)?;
+            out.push(s.len() as Int);
+            Ok(out)
+        }
+        Value::Ints(x) => {
+            let mut out = try_vec(x.rank())?;
+            for i in 0..x.rank() {
+                out.push(x.dim(i) as Int);
+            }
+            Ok(out)
+        }
+        Value::Flts(x) => {
+            let mut out = try_vec(x.rank())?;
+            for i in 0..x.rank() {
+                out.push(x.dim(i) as Int);
+            }
+            Ok(out)
+        }
         Value::List(v) => {
             let n = v.len();
-            let mut out = alloc::vec![n as Int];
+            let mut out = try_vec(1)?;
+            out.push(n as Int);
             if n > 0 {
                 // each element's shape is computed once (twice is exponential in the depth)
-                let first = shape_of(&v[0]);
-                if !first.is_empty() && v[1..].iter().all(|q| shape_of(q) == first) {
-                    out.extend(first);
+                let first = shape_of(&v[0])?;
+                if !first.is_empty() {
+                    let mut same = true;
+                    for q in &v[1..] {
+                        if shape_of(q)? != first {
+                            same = false;
+                            break;
+                        }
+                    }
+                    if same {
+                        crate::value::try_extend(&mut out, &first)?;
+                    }
                 }
             }
-            out
+            Ok(out)
         }
-        _ => Vec::new(),
+        _ => Ok(Vec::new()),
     }
 }
 
@@ -1416,7 +1442,7 @@ fn m_shape(_: &mut Interp, a: Value) -> Result<Value> {
     if a.is_atom() {
         return Ok(Value::Int(0));
     }
-    Ok(Value::ints(shape_of(&a)))
+    Ok(Value::ints(shape_of(&a)?))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1450,7 +1476,7 @@ fn index(a: &Value, b: &Value) -> Result<Value> {
         Value::Int(i) => Ok(a.item(norm_index(*i, n, if a.is_str() { "string" } else { "list" })?)),
         Value::Flt(_) => Err(apply_err(Kind::Type, "@", "At/Index", a, b)),
         #[cfg(feature = "bigint")]
-        Value::Big(x) => Err(Error::range(crate::msg!("index {} out of range for {} of {}", crate::big::text(x), if a.is_str() { "string" } else { "list" }, n))),
+        Value::Big(x) => Err(Error::range(crate::msg!("index {} out of range for {} of {}", crate::big::try_text(x)?, if a.is_str() { "string" } else { "list" }, n))),
         _ if b.is_list() => {
             let k = b.len().unwrap_or(0);
             let mut out = try_vec(k)?;
@@ -1618,6 +1644,24 @@ pub(crate) fn amend_packed(target: &mut Value, rhs: &Value) -> Result<bool> {
     Ok(true)
 }
 
+fn try_item_at(v: &Value, i: usize) -> Result<Value> {
+    match v {
+        Value::Ints(a) if a.rank() > 1 => {
+            let w = a.row_size();
+            let mut data = try_vec(w)?;
+            data.extend_from_slice(&a.data[i * w..(i + 1) * w]);
+            Ok(Value::Ints(Rc::new(Arr::shaped(data, a.row_dims()))))
+        }
+        Value::Flts(a) if a.rank() > 1 => {
+            let w = a.row_size();
+            let mut data = try_vec(w)?;
+            data.extend_from_slice(&a.data[i * w..(i + 1) * w]);
+            Ok(Value::Flts(Rc::new(Arr::shaped(data, a.row_dims()))))
+        }
+        _ => Ok(v.item(i)),
+    }
+}
+
 fn d_amend(_: &mut Interp, a: Value, b: Value) -> Result<Value> {
     #[cfg(feature = "speed")]
     let mut a = a;
@@ -1635,7 +1679,7 @@ fn d_amend(_: &mut Interp, a: Value, b: Value) -> Result<Value> {
     if amend_packed(&mut a, &b)? {
         return Ok(a);
     }
-    let v = b.item(0);
+    let v = try_item_at(&b, 0)?;
     if let Value::Str(t) = &a {
         let ins = match text_of(&v) {
             Some(t) => t,
@@ -1649,7 +1693,7 @@ fn d_amend(_: &mut Interp, a: Value, b: Value) -> Result<Value> {
         let mut r = crate::value::Text::new(try_str(t.as_str())?);
         for k in 1..bn {
             let n = r.len();
-            let i = amend_index(&b.item(k), orig, true)?.min(n);
+            let i = amend_index(&try_item_at(&b, k)?, orig, true)?.min(n);
             let end = (i + ins_len).min(n);
             let mut next = try_string(r.as_str().len() + ins.len())?;
             next.push_str(r.slice(0, i));
@@ -1662,7 +1706,7 @@ fn d_amend(_: &mut Interp, a: Value, b: Value) -> Result<Value> {
     let mut items = a.items()?;
     let n = items.len();
     for k in 1..bn {
-        let i = amend_index(&b.item(k), n, false)?;
+        let i = amend_index(&try_item_at(&b, k)?, n, false)?;
         items[i] = v.clone();
     }
     Value::from_items(items)
@@ -2419,9 +2463,9 @@ fn parse_int(text: &str) -> Option<Int> {
 }
 
 /// `parse_int`, and beyond the build width an exact integer (feature `bigint`).
-fn parse_int_value(text: &str) -> Option<Value> {
+fn parse_int_value(text: &str) -> Result<Option<Value>> {
     if let Some(i) = parse_int(text) {
-        return Some(Value::Int(i));
+        return Ok(Some(Value::Int(i)));
     }
     #[cfg(feature = "bigint")]
     {
@@ -2429,11 +2473,16 @@ fn parse_int_value(text: &str) -> Option<Value> {
         let t = t.strip_prefix('+').unwrap_or(t);
         let body = t.strip_prefix('-').unwrap_or(t);
         if !body.is_empty() && !body.starts_with('_') && !body.ends_with('_') && !body.contains("__") && body.bytes().all(|c| c.is_ascii_digit() || c == b'_') {
-            let clean: alloc::string::String = t.chars().filter(|&c| c != '_').collect();
-            return crate::big::from_str(&clean).map(crate::big::norm);
+            let mut clean = try_string(t.len())?;
+            for c in t.chars() {
+                if c != '_' {
+                    clean.push(c);
+                }
+            }
+            return Ok(crate::big::try_from_str(&clean)?.map(crate::big::norm));
         }
     }
-    None
+    Ok(None)
 }
 
 /// Python `float(text)`.
@@ -2470,12 +2519,12 @@ fn form(ip: &mut Interp, a: &Value, b: &Value) -> Result<Value> {
             Value::Sym(s)
         }
         Value::Int(_) => match b {
-            Value::Str(s) => parse_int_value(s.as_str()).unwrap_or(Value::Undefined),
+            Value::Str(s) => parse_int_value(s.as_str())?.unwrap_or(Value::Undefined),
             _ => Value::Undefined,
         },
         #[cfg(feature = "bigint")]
         Value::Big(_) => match b {
-            Value::Str(s) => parse_int_value(s.as_str()).unwrap_or(Value::Undefined),
+            Value::Str(s) => parse_int_value(s.as_str())?.unwrap_or(Value::Undefined),
             _ => Value::Undefined,
         },
         Value::Flt(_) => match b {

@@ -2602,3 +2602,124 @@ fn set_slot(em: &mut Em, field: &str, elem: &str, size: usize, note: String) {
         None => em.slots.push(s),
     }
 }
+
+/// Emit optional WebAssembly instance shims and linear-memory helpers under `#ifdef KG_WASM_EXPORTS`.
+/// Kept outside `emit()` so standard `compile c` output, line counts, and golden C files are unchanged.
+pub fn emit_wasm_shim(program: &Program, prefix: &str) -> String {
+    let p = prefix;
+    let mut lines: Vec<String> = vec![
+        String::new(),
+        "/* ---- WebAssembly static-instance exports (enabled by -DKG_WASM_EXPORTS) ---- */".to_string(),
+        "#ifdef KG_WASM_EXPORTS".to_string(),
+        "#if defined(__wasm__) && (defined(__clang__) || defined(__GNUC__))".to_string(),
+        "#define KG_WASM_EXPORT(name) __attribute__((export_name(name)))".to_string(),
+        "#else".to_string(),
+        "#define KG_WASM_EXPORT(name)".to_string(),
+        "#endif".to_string(),
+        String::new(),
+        format!("static {}_storage_t kg_wasm_instance;", p),
+        "static int kg_wasm_ready = 0;".to_string(),
+        String::new(),
+        "#ifdef __wasm__".to_string(),
+        "extern unsigned char __heap_base;".to_string(),
+        "static size_t kg_wasm_bump = 0;".to_string(),
+        String::new(),
+        format!("KG_WASM_EXPORT(\"{}_wasm_alloc\")", p),
+        format!("void *{}_wasm_alloc(size_t bytes) {{", p),
+        "    if (kg_wasm_bump == 0) {".to_string(),
+        "        kg_wasm_bump = ((size_t)&__heap_base + 15u) & ~(size_t)15u;".to_string(),
+        "    }".to_string(),
+        "    size_t start = (kg_wasm_bump + 15u) & ~(size_t)15u;".to_string(),
+        "    size_t need = bytes == 0 ? 1u : bytes;".to_string(),
+        "    size_t end = start + need;".to_string(),
+        "    size_t have = (size_t)__builtin_wasm_memory_size(0) * 65536u;".to_string(),
+        "    if (end > have) {".to_string(),
+        "        size_t pages = (end - have + 65535u) / 65536u;".to_string(),
+        "        if (__builtin_wasm_memory_grow(0, (int)pages) < 0) {".to_string(),
+        "            __builtin_trap();".to_string(),
+        "        }".to_string(),
+        "    }".to_string(),
+        "    kg_wasm_bump = end;".to_string(),
+        "    return (void *)start;".to_string(),
+        "}".to_string(),
+        String::new(),
+        format!("KG_WASM_EXPORT(\"{}_wasm_reset\")", p),
+        format!("void {}_wasm_reset(void) {{", p),
+        "    kg_wasm_bump = ((size_t)&__heap_base + 15u) & ~(size_t)15u;".to_string(),
+        "}".to_string(),
+        "#endif /* __wasm__ */".to_string(),
+        String::new(),
+        format!("KG_WASM_EXPORT(\"{}_wasm_init\")", p),
+        format!("void {}_wasm_init(void) {{", p),
+        format!("    {}_init(&kg_wasm_instance);", p),
+        "    kg_wasm_ready = 1;".to_string(),
+        "#ifdef __wasm__".to_string(),
+        format!("    {}_wasm_reset();", p),
+        "#endif".to_string(),
+        "}".to_string(),
+        String::new(),
+        format!("KG_WASM_EXPORT(\"{}_wasm_instance_ptr\")", p),
+        format!("{}_t *{}_wasm_instance_ptr(void) {{", p, p),
+        "    if (!kg_wasm_ready) {".to_string(),
+        format!("        {}_wasm_init();", p),
+        "    }".to_string(),
+        "    return &kg_wasm_instance;".to_string(),
+        "}".to_string(),
+    ];
+    for g in program.globals.iter().filter(|g| g.param) {
+        let cid = c_identifier(&g.name);
+        lines.push(String::new());
+        lines.push(format!("KG_WASM_EXPORT(\"{}_wasm_set_{}\")", p, cid));
+        lines.push(format!("void {}_wasm_set_{}({} value) {{", p, cid, ctype_of(&g.ty.elem)));
+        lines.push("    if (!kg_wasm_ready) {".to_string());
+        lines.push(format!("        {}_wasm_init();", p));
+        lines.push("    }".to_string());
+        lines.push(format!("    {}_set_{}(&kg_wasm_instance, value);", p, cid));
+        lines.push("}".to_string());
+    }
+    for e in &program.entries {
+        let sig = &e.decl.signature;
+        let f = &e.f;
+        let want = &sig.result;
+        let mut decl: Vec<String> = Vec::new();
+        let mut args: Vec<String> = vec!["&kg_wasm_instance".to_string()];
+        let mut names: Vec<String> = Vec::new();
+        for (i, (name, ty)) in f.param_names.iter().zip(&sig.params).enumerate() {
+            let c = sanitize(&c_identifier(name));
+            let c = if !["p", "out", "i"].contains(&c.as_str()) && !names.contains(&c) && !C_KEYWORDS.contains(&c.as_str()) {
+                c
+            } else {
+                format!("a{}_{}", i, c)
+            };
+            names.push(c.clone());
+            if !ty.shape.is_empty() {
+                decl.push(format!("const {} *{}", ctype_of(&ty.elem), c));
+            } else {
+                decl.push(format!("{} {}", ctype_of(&ty.elem), c));
+            }
+            args.push(c);
+        }
+        if !want.shape.is_empty() {
+            decl.push(format!("{} *out", ctype_of(&want.elem)));
+            args.push("out".to_string());
+        }
+        let rtype = if !want.shape.is_empty() || want.elem == "void" { "void" } else { ctype_of(&want.elem) };
+        let decl_str = if decl.is_empty() { "void".to_string() } else { decl.join(", ") };
+        lines.push(String::new());
+        lines.push(format!("KG_WASM_EXPORT(\"{}_wasm_{}\")", p, e.c_name));
+        lines.push(format!("{} {}_wasm_{}({}) {{", rtype, p, e.c_name, decl_str));
+        lines.push("    if (!kg_wasm_ready) {".to_string());
+        lines.push(format!("        {}_wasm_init();", p));
+        lines.push("    }".to_string());
+        let call = format!("{}_{}({})", p, e.c_name, args.join(", "));
+        if rtype == "void" {
+            lines.push(format!("    {};", call));
+        } else {
+            lines.push(format!("    return {};", call));
+        }
+        lines.push("}".to_string());
+    }
+    lines.push("#endif /* KG_WASM_EXPORTS */".to_string());
+    lines.push(String::new());
+    lines.join("\n")
+}

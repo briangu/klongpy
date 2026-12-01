@@ -217,12 +217,23 @@ fn floor_has_profile_specific_out_of_range_results() {
     }
 
     let mut interp = Interp::new(Config { strict: 2, ..Config::default() }, Box::new(NoHooks));
-    let promoted = interp.run("_[2.5 -2.5 1e30 -1e30]", "floor.kg").unwrap().unwrap();
-    let Value::List(promoted) = promoted else { panic!("expected a list with promoted integer cells") };
-    let [Value::Int(2), Value::Int(-3), Value::Big(upper), Value::Big(lower)] = &promoted[..]
-    else { panic!("expected two machine integers followed by two promoted integers") };
-    assert_eq!(upper.to_string(), "1000000000000000019884624838656");
-    assert_eq!(lower.to_string(), "-1000000000000000019884624838656");
+    #[cfg(feature = "bigint")]
+    {
+        let promoted = interp.run("_[2.5 -2.5 1e30 -1e30]", "floor.kg").unwrap().unwrap();
+        let Value::List(promoted) = promoted else { panic!("expected a list with promoted integer cells") };
+        let [Value::Int(2), Value::Int(-3), Value::Big(upper), Value::Big(lower)] = &promoted[..]
+        else { panic!("expected two machine integers followed by two promoted integers") };
+        assert_eq!(upper.to_string(), "1000000000000000019884624838656");
+        assert_eq!(lower.to_string(), "-1000000000000000019884624838656");
+    }
+    #[cfg(not(feature = "bigint"))]
+    {
+        let saturated = interp.run("_[2.5 -2.5 1e30 -1e30]", "floor.kg").unwrap().unwrap();
+        let Value::Ints(saturated) = saturated else {
+            panic!("expected packed machine integers without bigint")
+        };
+        assert_eq!(&saturated.data[..], &[2, -3, klong_core::Int::MAX, klong_core::Int::MIN]);
+    }
     for code in ["_((1e308*1e308)*0.0)", "_(1e308*1e308)", "_(-(1e308*1e308))"] {
         let Err(error) = interp.run(code, "floor.kg") else { panic!("expected a range error for {code}") };
         assert_eq!(error.kind, Kind::Range, "{code}");
@@ -231,7 +242,13 @@ fn floor_has_profile_specific_out_of_range_results() {
     let t = prog("_x", "float[2] -> int[2]");
     let mut typed = load_program("floor.kg", Some(&t), HashMap::new()).unwrap();
     let overflow = to_host(&fv(&[1e30, -1e30]));
+    #[cfg(feature = "bigint")]
     assert_eq!(call_entry(&mut typed, "f", &[overflow], None, false).unwrap_err().kind, Kind::Type);
+    #[cfg(not(feature = "bigint"))]
+    assert_eq!(
+        call_entry(&mut typed, "f", &[overflow], None, false).unwrap(),
+        HostValue::ints(&[2], vec![i64::from(klong_core::Int::MAX), i64::from(klong_core::Int::MIN)])
+    );
 }
 
 #[test]

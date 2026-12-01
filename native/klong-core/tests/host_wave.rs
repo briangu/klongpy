@@ -2,7 +2,7 @@
 //! a missing right operand at strict level 0, float32 printing, a thread re-entering a running interpreter, and the text of an error.
 #![cfg(all(feature = "diag", feature = "host"))]
 use klong_core::value::{Dict, Ext, ExtBox, Func, Value};
-use klong_core::{Config, Interp, NoHooks};
+use klong_core::{Config, Flt, Interp, NoHooks};
 use std::rc::Rc;
 use std::sync::Mutex;
 
@@ -151,7 +151,10 @@ fn the_error_for_a_list_holding_undefined_names_it() {
 fn float32_printing_is_the_shortest_float32_text() {
     let _g = lock();
     let mut ip = interp();
+    #[cfg(not(feature = "float32"))]
     assert_eq!(show(&mut ip, "0.1+0.2"), "0.30000000000000004");
+    #[cfg(feature = "float32")]
+    assert_eq!(show(&mut ip, "0.1+0.2"), "0.3");
     klong_core::fmt::FLOAT32_DISPLAY.store(true, std::sync::atomic::Ordering::Relaxed);
     let (a, b, c, d) = (show(&mut ip, "0.1+0.2"), show(&mut ip, "1%3"), show(&mut ip, "100000000.0*3"), show(&mut ip, "1e-7"));
     klong_core::fmt::FLOAT32_DISPLAY.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -246,11 +249,14 @@ fn a_name_close_to_a_local_is_offered_and_the_module_is_named() {
 fn power_of_an_integer_by_a_float_is_the_system_pow() {
     let _g = lock();
     let mut ip = interp();
-    for (src, a, b) in [("2^-0.5", 2.0f64, -0.5f64), ("100^0.37", 100.0, 0.37), ("3^0.1", 3.0, 0.1)] {
+    for (src, a, b) in [("2^-0.5", 2.0 as Flt, -0.5 as Flt), ("100^0.37", 100.0, 0.37), ("3^0.1", 3.0, 0.1)] {
         let want = ip.format(&Value::Flt(a.powf(b)));
         assert_eq!(show(&mut ip, src), want, "{src}");
     }
+    #[cfg(not(feature = "float32"))]
     assert_eq!(show(&mut ip, "2^-0.5"), "0.7071067811865476");
+    #[cfg(feature = "float32")]
+    assert_eq!(show(&mut ip, "2^-0.5"), "0.70710677");
 }
 
 #[test]
@@ -407,9 +413,17 @@ fn destructuring_checks_local_destinations_before_external_writes() {
 fn float_width_32_computes_floats_as_float32_and_64_is_the_default() {
     let _g = lock();
     let mut ip = interp();
-    // off by default: float64 results, bit for bit
-    assert_eq!(show(&mut ip, "0.1+0.2"), "0.30000000000000004");
-    assert_eq!(show(&mut ip, "(0.1+0.2)=0.3"), "0");
+    // off by default: float64 results, bit for bit (or float32 under --features float32)
+    #[cfg(not(feature = "float32"))]
+    {
+        assert_eq!(show(&mut ip, "0.1+0.2"), "0.30000000000000004");
+        assert_eq!(show(&mut ip, "(0.1+0.2)=0.3"), "0");
+    }
+    #[cfg(feature = "float32")]
+    {
+        assert_eq!(show(&mut ip, "0.1+0.2"), "0.3");
+        assert_eq!(show(&mut ip, "(0.1+0.2)=0.3"), "1");
+    }
     ip.set_float_width(32);
     klong_core::fmt::FLOAT32_DISPLAY.store(true, std::sync::atomic::Ordering::Relaxed);
     let want = |src: &str| match ip_run(src) {
@@ -422,11 +436,11 @@ fn float_width_32_computes_floats_as_float32_and_64_is_the_default() {
         ip.run(src, "<t>").ok().flatten()
     }
     // each result is the float32 that torch gives for the same float32 operands
-    assert_eq!(want("0.1+0.2"), (0.1f32 + 0.2f32) as f64);
-    assert_eq!(want("1%3"), (1.0f32 / 3.0f32) as f64);
-    assert_eq!(want("0.1*3"), (0.1f32 * 3.0f32) as f64);
+    assert_eq!(want("0.1+0.2"), (0.1f32 + 0.2f32) as Flt);
+    assert_eq!(want("1%3"), (1.0f32 / 3.0f32) as Flt);
+    assert_eq!(want("0.1*3"), (0.1f32 * 3.0f32) as Flt);
     assert_eq!(want("16777217.0+0"), 16777216.0);
-    assert_eq!(want("a::0.1;a+a+a"), ((0.1f32 + 0.1f32) + 0.1f32) as f64);
+    assert_eq!(want("a::0.1;a+a+a"), ((0.1f32 + 0.1f32) + 0.1f32) as Flt);
     assert_eq!(show(&mut ip, "0.1+0.2"), "0.3");
     assert_eq!(show(&mut ip, "(0.1+0.2)=0.3"), "1");
     assert_eq!(show(&mut ip, "1%3"), "0.33333334");
@@ -436,5 +450,8 @@ fn float_width_32_computes_floats_as_float32_and_64_is_the_default() {
     // back to 64
     ip.set_float_width(64);
     klong_core::fmt::FLOAT32_DISPLAY.store(false, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(feature = "float32"))]
     assert_eq!(show(&mut ip, "0.1+0.2"), "0.30000000000000004");
+    #[cfg(feature = "float32")]
+    assert_eq!(show(&mut ip, "0.1+0.2"), "0.3");
 }

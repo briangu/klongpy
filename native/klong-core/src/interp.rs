@@ -297,8 +297,12 @@ pub struct Interp {
     body_next: Cell<u8>,
     layer_pool: Vec<Vec<Layer>>,
     module: Option<String>,
+    /// Executed classic `.module(...)` name while running inside a file module (`cur_mod != 0`).
+    mod_classic: Option<String>,
     /// High-water mark of `depth` (for sizing a board's stack).
     pub max_depth_seen: u32,
+    /// Set when `register` or `set_global` encounters OOM during startup.
+    startup_oom: bool,
 }
 
 /// An operator the embedder implements (see `Interp::host_op`).
@@ -313,6 +317,7 @@ struct Journal {
     scopes: usize,
     exports: usize,
     module: Option<String>,
+    mod_classic: Option<String>,
 }
 
 // One multi-name assignment records just the destinations it changes. Keeping the
@@ -398,29 +403,121 @@ impl Interp {
             body_next: Cell::new(0),
             layer_pool: Vec::new(),
             module: None,
+            mod_classic: None,
             max_depth_seen: 0,
+            startup_oom: false,
         }
+    }
+
+    pub fn try_new(cfg: Config, hooks: Box<dyn Hooks>) -> Result<Interp> {
+        let syms = Interner::try_new()?;
+        let mut scopes = try_vec(1)?;
+        scopes.push(Scope::Plain);
+        Ok(Interp {
+            syms,
+            evaluation_state: crate::value::EvaluationState::new(cfg.max_nest),
+            cfg,
+            #[cfg(feature = "speed")]
+            dot_kernel: crate::reduce::dot,
+            collect: None,
+            #[cfg(feature = "host")]
+            host_op: None,
+            #[cfg(feature = "host")]
+            host_numeric: None,
+            #[cfg(feature = "host")]
+            on_parsed: None,
+            #[cfg(feature = "wide-args")]
+            extra_args: Vec::new(),
+            #[cfg(feature = "host")]
+            adopt: None,
+            #[cfg(feature = "host")]
+            f32_floats: false,
+            #[cfg(feature = "host")]
+            ipc_float_reads: false,
+            #[cfg(feature = "host")]
+            post: false,
+            #[cfg(feature = "kgpy-only")]
+            kgpy_only: None,
+            globals: Vec::new(),
+            gscope: Vec::new(),
+            scopes,
+            exports: Vec::new(),
+            link: Vec::new(),
+            generation: 1,
+            journal: None,
+            stack_base: 0,
+            running: 0,
+            void: false,
+            max_stack_seen: 0,
+            slots: Vec::new(),
+            frames: Vec::new(),
+            lex_base: 0,
+            fmods: Vec::new(),
+            cur_mod: 0,
+            modules: Vec::new(),
+            mod_base: 0,
+            shadow: Vec::new(),
+            hooks,
+            depth: 0,
+            ticks: 0,
+            frame_seq: 0,
+            lazy_cache: core::cell::RefCell::new(Vec::new()),
+            lazy_stats: core::cell::Cell::new((0, 0, 0)),
+            body_cache: core::cell::RefCell::new([None, None, None, None, None, None, None, None]),
+            body_next: Cell::new(0),
+            layer_pool: Vec::new(),
+            module: None,
+            mod_classic: None,
+            max_depth_seen: 0,
+            startup_oom: false,
+        })
+    }
+
+    pub fn take_startup_oom(&mut self) -> bool {
+        core::mem::take(&mut self.startup_oom)
+    }
+
+    pub fn try_register(&mut self, name: &str, arity: u8, f: NativeFn) -> Result<()> {
+        let s = self.syms.intern(name);
+        if let Some(e) = self.syms.failure() {
+            return Err(e);
+        }
+        self.try_set_global_raw(s, Value::Fn(Rc::new(Func::native(s, arity, f))))
+    }
+
+    pub fn try_set_global_raw(&mut self, s: SymId, v: Value) -> Result<()> {
+        let _tag = crate::htag::Scope::new(crate::htag::GLOBALS);
+        let i = s.0 as usize;
+        if self.globals.len() <= i {
+            self.globals.try_reserve(i + 1 - self.globals.len()).map_err(|_| Error::memory())?;
+            self.globals.resize(i + 1, None);
+        }
+        if self.gscope.len() <= i {
+            self.gscope.try_reserve(i + 1 - self.gscope.len()).map_err(|_| Error::memory())?;
+            self.gscope.resize(i + 1, 0);
+        }
+        self.globals[i] = Some(v);
+        self.generation = self.generation.wrapping_add(1);
+        Ok(())
     }
 
     /// Make a system function available under `name` (`.p`, `.d`, ...). `arity` is the number
     /// of arguments, or `WILDCARD`.
     pub fn register(&mut self, name: &str, arity: u8, f: NativeFn) {
         let s = self.syms.intern(name);
+        if self.syms.oom || self.syms.long {
+            self.startup_oom = true;
+            return;
+        }
         self.set_global(s, Value::Fn(Rc::new(Func::native(s, arity, f))));
     }
 
-    /// Define a global from the embedder (a system function, a system variable). Aborts if
-    /// there is no memory for the table: for start-up only.
+    /// Define a global from the embedder (a system function, a system variable). Sets
+    /// `startup_oom` if there is no memory for the table: for start-up only.
     pub fn set_global(&mut self, s: SymId, v: Value) {
-        let i = s.0 as usize;
-        if self.globals.len() <= i {
-            self.globals.resize(i + 1, None);
+        if self.try_set_global_raw(s, v).is_err() {
+            self.startup_oom = true;
         }
-        if self.gscope.len() <= i {
-            self.gscope.resize(i + 1, 0);
-        }
-        self.globals[i] = Some(v);
-        self.generation = self.generation.wrapping_add(1);
     }
 
     /// SPIKE: remove a global (`del klong['x']`). True if it was defined.
@@ -512,6 +609,16 @@ impl Interp {
     pub fn global_plain(&self, name: &str) -> Option<Value> {
         let s = self.syms.lookup(name)?;
         self.var(s)
+    }
+
+    /// Read-only snapshot of `(slots.len(), frames.len(), lex_base, cur_mod, depth)` for verification harnesses.
+    pub fn frame_state_snapshot(&self) -> (usize, usize, usize, u16, u32) {
+        (self.slots.len(), self.frames.len(), self.lex_base, self.cur_mod, self.depth)
+    }
+
+    /// Read-only sum of active dynamic-scope shadow counts across all interned symbols.
+    pub fn shadow_sum(&self) -> u64 {
+        self.shadow.iter().map(|&c| u64::from(c)).sum()
     }
 
     /// A global of the running scope by symbol.
@@ -669,21 +776,23 @@ impl Interp {
     /// Run `text` as the body of module `id`: its top-level names are the module's, its functions run in it. The loader's frames and
     /// classic `.module` state are not seen and are given back. Streamed, as a load is.
     pub fn module_run(&mut self, id: u16, text: String, name: &str) -> Result<Option<Value>> {
-        let saved = (self.cur_mod, self.module.take());
+        let saved = (self.cur_mod, self.module.take(), self.mod_classic.take());
         self.cur_mod = id;
         let r = self.run_prog_mode(Prog::Owned(text), name, true);
         self.cur_mod = saved.0;
         self.module = saved.1;
+        self.mod_classic = saved.2;
         r
     }
 
     /// `module_run` of a text that lives for ever.
     pub fn module_run_static(&mut self, id: u16, text: &'static str, name: &str) -> Result<Option<Value>> {
-        let saved = (self.cur_mod, self.module.take());
+        let saved = (self.cur_mod, self.module.take(), self.mod_classic.take());
         self.cur_mod = id;
         let r = self.run_prog_mode(Prog::Static(text), name, true);
         self.cur_mod = saved.0;
         self.module = saved.1;
+        self.mod_classic = saved.2;
         r
     }
 
@@ -764,6 +873,15 @@ impl Interp {
 
     fn run_parsed(&mut self, prog: Prog, name: &str) -> Result<Option<Value>> {
         let p = self.parse_prog(prog, name)?;
+        let scopes_len = self.scopes.len();
+        let r = self.run_parsed_tree(&p);
+        if r.is_err() || p.saw_module || self.scopes.len() != scopes_len || (self.cur_mod != 0 && self.module != self.mod_classic) {
+            self.sync_module_from_scope();
+        }
+        r
+    }
+
+    fn run_parsed_tree(&mut self, p: &Parsed) -> Result<Option<Value>> {
         p.tree.module.set(self.cur_mod);
         #[cfg(feature = "host")]
         if self.running == 1 {
@@ -781,7 +899,7 @@ impl Interp {
                 Ok(v) => {
                     if self.running == 1 {
                         if let Some(c) = self.collect.as_mut() {
-                            c.push(v.clone());
+                            try_push(c, v.clone())?;
                         }
                     }
                     last = Some(v);
@@ -843,7 +961,8 @@ impl Interp {
             let stack = self.stack();
             let mut window = 256usize; // (a statement that needs more finds it: the parser doubles it)
             if ctx.as_ref().map(|c| (&c.module, c.strict, c.mid)) != Some((&self.module, self.cfg.strict, self.cur_mod)) {
-                ctx = Some(Rc::new(crate::value::LazyCtx { module: self.module.clone(), mid: self.cur_mod, strict: self.cfg.strict }));
+                let module = crate::value::try_opt_str(self.module.as_deref())?;
+                ctx = Some(Rc::new(crate::value::LazyCtx { module, mid: self.cur_mod, strict: self.cfg.strict }));
             }
             let next = parse::parse_next(&source, pos, source.text.len(), &mut window, ctx.clone(), &mut self.syms, &mut self.module, self.cfg.strict, self.cfg.max_depth, stack)?;
             if next.skipped {
@@ -852,25 +971,31 @@ impl Interp {
             }
             let Some(p) = next.parsed else { break };
             p.tree.module.set(self.cur_mod);
+            let scopes_len = self.scopes.len();
+            let mut res = Ok(());
             for &s in &p.stmts {
                 self.void = false;
-                self.check_statement(&p.tree, s)?;
-                match self.eval(&p.tree, s, true) {
+                match self.check_statement(&p.tree, s).and_then(|()| self.eval(&p.tree, s, true)) {
                     Ok(v) => {
                         last = Some(v);
                         if !self.modules.is_empty() {
-                        self.sweep_modules();
-                    }
+                            self.sweep_modules();
+                        }
                     }
                     Err(e) => {
                         while self.frames.len() > frames {
                             self.pop_frame();
                         }
                         self.depth = depth;
-                        return Err(e);
+                        res = Err(e);
+                        break;
                     }
                 }
             }
+            if res.is_err() || p.saw_module || self.scopes.len() != scopes_len || (self.cur_mod != 0 && self.module != self.mod_classic) {
+                self.sync_module_from_scope();
+            }
+            res?;
             if next.last {
                 break;
             }
@@ -1051,9 +1176,19 @@ impl Interp {
         let fmods = core::mem::take(&mut self.fmods);
         let shadow = core::mem::take(&mut self.shadow);
         let base = core::mem::take(&mut self.lex_base);
-        let module = core::mem::take(&mut self.cur_mod);
+        let prev_mod = core::mem::take(&mut self.cur_mod);
+        let prev_module = self.module.take();
+        self.sync_module_from_scope();
         let r = self.run(text, name);
-        self.cur_mod = module;
+        self.cur_mod = prev_mod;
+        if prev_mod != 0 && prev_module.as_deref() == self.mod_classic.as_deref() {
+            self.module = prev_module;
+        } else {
+            if self.module.is_none() {
+                self.module = prev_module;
+            }
+            self.sync_module_from_scope();
+        }
         self.lex_base = base;
         self.frames = frames;
         self.fmods = fmods;
@@ -1083,10 +1218,12 @@ impl Interp {
         if self.journal.is_some() {
             return self.run_prog_mode(prog, name, true);
         }
+        let module = crate::value::try_opt_str(self.module.as_deref())?;
+        let mod_classic = crate::value::try_opt_str(self.mod_classic.as_deref())?;
         for g in self.gscope.iter_mut() {
             *g &= !JOURNALED;
         }
-        self.journal = Some(Journal { old: Vec::new(), scopes: self.scopes.len(), exports: self.exports.len(), module: self.module.clone() });
+        self.journal = Some(Journal { old: Vec::new(), scopes: self.scopes.len(), exports: self.exports.len(), module, mod_classic });
         let r = self.run_prog_mode(prog, name, true);
         if let Some(j) = self.journal.take() {
             if r.is_err() {
@@ -1098,6 +1235,7 @@ impl Interp {
                 self.scopes.truncate(j.scopes.max(1));
                 self.exports.truncate(j.exports);
                 self.module = j.module;
+                self.mod_classic = j.mod_classic;
                 self.generation = self.generation.wrapping_add(1);
             }
         }
@@ -1116,6 +1254,7 @@ impl Interp {
     pub fn module_start(&mut self, name: &str) -> Result<()> {
         if self.cur_mod != 0 {
             // (in a module file the names of a block belong to the file's scope)
+            self.mod_classic = Some(crate::value::try_str(name)?);
             return Ok(());
         }
         let s = self.syms.intern(name);
@@ -1130,8 +1269,9 @@ impl Interp {
     pub fn set_module(&mut self, name: Option<&str>) -> Result<()> {
         match name {
             Some(n) => {
+                let owned = crate::value::try_str(n)?;
                 self.module_start(n)?;
-                self.module = Some(String::from(n));
+                self.module = Some(owned);
             }
             None => {
                 self.module_stop()?;
@@ -1144,6 +1284,7 @@ impl Interp {
     /// `.module(0)`: a new plain scope on top of the module.
     pub fn module_stop(&mut self) -> Result<()> {
         if self.cur_mod != 0 {
+            self.mod_classic = None;
             return Ok(());
         }
         self.push_scope(Scope::Plain)
@@ -1157,6 +1298,38 @@ impl Interp {
         try_push(&mut self.scopes, sc)?;
         self.generation = self.generation.wrapping_add(1);
         Ok(())
+    }
+
+    /// Synchronize `self.module` with the topmost active scope after program evaluation
+    /// (or with `self.mod_classic` inside a file module).
+    fn sync_module_from_scope(&mut self) {
+        let target = if self.cur_mod != 0 {
+            self.mod_classic.as_deref()
+        } else {
+            match self.scopes.last() {
+                Some(Scope::Module(id)) => Some(self.syms.name(*id)),
+                _ => None,
+            }
+        };
+        match target {
+            None => {
+                self.module = None;
+            }
+            Some(name) => {
+                if self.module.as_deref() == Some(name) {
+                    return;
+                }
+                if let Some(ref mut cur) = self.module {
+                    if cur.capacity() >= name.len() {
+                        cur.clear();
+                        cur.push_str(name);
+                        return;
+                    }
+                }
+                self.module = None;
+                self.module = crate::value::try_str(name).ok();
+            }
+        }
     }
 
     /// The module the parser is in (`.module` switches it while it parses).
@@ -1910,7 +2083,10 @@ impl Interp {
             best + matches(&a[..bi], &b[..bj]) + matches(&a[bi + best..], &b[bj + best..])
         }
         let name = self.plain(s);
-        let want: Vec<char> = name.chars().collect();
+        let mut want: Vec<char> = try_vec(name.len()).ok()?;
+        for ch in name.chars() {
+            try_push(&mut want, ch).ok()?;
+        }
         let mut best: Option<(f64, String)> = None;
         // the defined names: the globals and the locals of the functions that are running
         let globals = self.globals.iter().enumerate().filter(|(_, slot)| slot.is_some()).map(|(i, _)| SymId(i as u32));
@@ -1920,7 +2096,10 @@ impl Interp {
             if other == name || other.is_empty() {
                 continue;
             }
-            let cand: Vec<char> = other.chars().collect();
+            let mut cand: Vec<char> = try_vec(other.len()).ok()?;
+            for ch in other.chars() {
+                try_push(&mut cand, ch).ok()?;
+            }
             let r = 2.0 * matches(&want, &cand) as f64 / (want.len() + cand.len()) as f64;
             if r >= 0.7 {
                 // (the highest ratio; among equals the greater name, as `heapq.nlargest` on (ratio, name) gives)
@@ -1929,7 +2108,8 @@ impl Interp {
                     Some((br, bn)) => r > *br || (r == *br && other > bn.as_str()),
                 };
                 if better {
-                    best = Some((r, String::from(other)));
+                    let s = crate::value::try_str(other).ok()?;
+                    best = Some((r, s));
                 }
             }
         }
@@ -2021,6 +2201,26 @@ impl Interp {
         })
     }
 
+    /// Save `(cur_mod, module, mod_classic)` on module boundary transition; O(1) no-op when `new_mod == self.cur_mod`.
+    #[inline(always)]
+    pub(super) fn enter_mod(&mut self, new_mod: u16) -> Option<(u16, Option<String>, Option<String>)> {
+        if new_mod == self.cur_mod {
+            return None;
+        }
+        let prev_mod = core::mem::replace(&mut self.cur_mod, new_mod);
+        Some((prev_mod, self.module.take(), self.mod_classic.take()))
+    }
+
+    /// Restore `(cur_mod, module, mod_classic)` saved by `enter_mod`.
+    #[inline(always)]
+    pub(super) fn leave_mod(&mut self, saved: Option<(u16, Option<String>, Option<String>)>) {
+        if let Some((prev_mod, prev_module, prev_classic)) = saved {
+            self.cur_mod = prev_mod;
+            self.module = prev_module;
+            self.mod_classic = prev_classic;
+        }
+    }
+
     /// `run_fn` of a function kept as text (apart for the same reason).
     #[inline(never)]
     fn run_lazy(&mut self, l: &crate::value::Lazy, f: &Value, n: usize) -> Result<Value> {
@@ -2031,7 +2231,7 @@ impl Interp {
                 return Err(e);
             }
         };
-        let saved = core::mem::replace(&mut self.cur_mod, tree.module.get());
+        let saved = self.enter_mod(tree.module.get());
         let r = match self.open_fn_frame(n, f.clone(), &[]) {
             Ok(()) => {
                 let r = self.eval(&tree, node, true);
@@ -2040,7 +2240,7 @@ impl Interp {
             }
             Err(e) => Err(e),
         };
-        self.cur_mod = saved;
+        self.leave_mod(saved);
         r
     }
 
@@ -2059,7 +2259,8 @@ impl Interp {
             }
         }
         let stack = self.stack();
-        let saved = core::mem::replace(&mut self.module, l.ctx.module.clone());
+        let next_mod = crate::value::try_opt_str(l.ctx.module.as_deref())?;
+        let saved = core::mem::replace(&mut self.module, next_mod);
         let mut window = (l.end - l.start) as usize + 1;
         let r = parse::parse_next(&l.source, l.start as usize, l.end as usize, &mut window, None, &mut self.syms, &mut self.module, l.ctx.strict, self.cfg.max_depth, stack);
         self.module = saved;
@@ -2070,15 +2271,23 @@ impl Interp {
         if let Ok(mut c) = self.lazy_cache.try_borrow_mut() {
             // (about what the tree holds: a node and its span, the ids of its calls)
             let bytes = p.tree.nodes.len() * 40 + p.tree.extra.len() * 4 + 64;
-            c.push((key.0, key.1, p.tree.clone(), node, bytes));
-            let (mut n, mut b, mut ev) = self.lazy_stats.get();
-            n += 1;
-            b += bytes as u64;
-            while c.len() > LAZY_ENTRIES || (c.len() > 1 && c.iter().map(|e| e.4).sum::<usize>() > LAZY_BUDGET) {
-                c.remove(0);
-                ev += 1;
+            let reserved = if c.len() == c.capacity() {
+                let _tag = crate::htag::Scope::new(crate::htag::TREE);
+                c.try_reserve(1).is_ok()
+            } else {
+                true
+            };
+            if reserved {
+                c.push((key.0, key.1, p.tree.clone(), node, bytes));
+                let (mut n, mut b, mut ev) = self.lazy_stats.get();
+                n += 1;
+                b += bytes as u64;
+                while c.len() > LAZY_ENTRIES || (c.len() > 1 && c.iter().map(|e| e.4).sum::<usize>() > LAZY_BUDGET) {
+                    c.remove(0);
+                    ev += 1;
+                }
+                self.lazy_stats.set((n, b, ev));
             }
-            self.lazy_stats.set((n, b, ev));
         }
         Ok((p.tree, node))
     }
@@ -2122,18 +2331,18 @@ impl Interp {
         }
         self.layer_pool.clear();
         self.layer_pool.shrink_to_fit();
-        // the tables indexed by symbol grow by doubling while a library loads: what a table has beyond its symbols is kept for nothing
-        // (and the block it grew into is the last, the one that stays)
-        compact(&mut self.globals);
-        compact(&mut self.gscope);
-        compact(&mut self.link);
-        self.syms.shrink();
         if self.frames.is_empty() {
             self.frames = Vec::new();
             if self.slots.is_empty() {
                 self.slots = Vec::new();
             }
         }
+        // the tables indexed by symbol grow by doubling while a library loads: what a table has beyond its symbols is kept for nothing
+        // (and the block it grew into is the last, the one that stays)
+        compact(&mut self.globals);
+        compact(&mut self.gscope);
+        compact(&mut self.link);
+        self.syms.shrink();
     }
 
     /// KlongPy `_CALLABLE`: what a call may be made on.
@@ -3124,9 +3333,9 @@ impl Interp {
                 if m == self.cur_mod {
                     return self.eval(tree, *id, true);
                 }
-                let saved = core::mem::replace(&mut self.cur_mod, m);
+                let saved = self.enter_mod(m);
                 let r = self.eval(tree, *id, true);
-                self.cur_mod = saved;
+                self.leave_mod(saved);
                 r
             }
             Arg::Val(v) => Ok(v.clone()),
@@ -3182,7 +3391,10 @@ impl Interp {
         if layers.len() == 4 {
             self.resolve_deeper(&mut f, layers, &mut arity, &mut node)?;
         }
-        let mut lists: Vec<Vec<Option<Arg>>> = layers.drain(..).map(Self::layer_args).collect::<Result<_>>()?;
+        let mut lists: Vec<Vec<Option<Arg>>> = try_vec(layers.len())?;
+        for layer in layers.drain(..) {
+            try_push(&mut lists, Self::layer_args(layer)?)?;
+        }
         lists.reverse();
         let named = Self::params_of(&f);
         if self.cfg.strict == 2 || named.is_some() {
@@ -3231,10 +3443,12 @@ impl Interp {
         }
         #[cfg(feature = "wide-args")]
         if n > 3 && Self::is_wild(&f) {
-            let mut extra = Vec::new();
+            let extra_len = merged.iter().skip(3).flatten().count();
+            let mut extra = self.args_or(c, try_vec(extra_len))?;
             for a in merged.iter().skip(3).flatten() {
                 let v = self.eval_arg(a);
-                extra.push(self.args_or(c, v)?);
+                let v = self.args_or(c, v)?;
+                self.args_or(c, try_push(&mut extra, v))?;
             }
             self.extra_args = extra;
         }
@@ -3493,7 +3707,9 @@ impl Interp {
             let mut values = values;
             #[cfg(feature = "wide-args")]
             if given > 3 && Self::is_wild(&g) {
-                self.extra_args = values.split_off(3);
+                let mut extra = try_vec(given - 3)?;
+                extra.extend(values.drain(3..));
+                self.extra_args = extra;
             }
             for (k, v) in values.into_iter().take(3).enumerate() {
                 self.arg(k, SymId(k as u32), v)?;
@@ -3502,14 +3718,21 @@ impl Interp {
         }
 
         let keep: Vec<Value> = match &layers[0] {
-            Layer::Vals(v) => v.clone(),
+            Layer::Vals(v) => {
+                let mut out = try_vec(v.len())?;
+                out.extend(v.iter().cloned());
+                out
+            }
             _ => Vec::new(),
         };
         if layers.len() == 4 {
             self.resolve_deeper(&mut g, &mut layers, &mut f_arity, &mut node)?;
         }
         let named = Self::params_of(&g);
-        let mut lists: Vec<Vec<Option<Arg>>> = layers.into_iter().map(Self::layer_args).collect::<Result<_>>()?;
+        let mut lists: Vec<Vec<Option<Arg>>> = try_vec(layers.len())?;
+        for layer in layers {
+            try_push(&mut lists, Self::layer_args(layer)?)?;
+        }
         lists.reverse();
         if named.is_some() || self.cfg.strict == 2 {
             self.check_projection(f, &lists)?;
@@ -3556,10 +3779,12 @@ impl Interp {
         }
         #[cfg(feature = "wide-args")]
         if n > 3 && Self::is_wild(&g) {
-            let mut extra = Vec::new();
+            let extra_len = merged.iter().skip(3).flatten().count();
+            let mut extra = self.args_or(c, try_vec(extra_len))?;
             for a in merged.iter().skip(3).flatten() {
                 let v = self.eval_arg(a);
-                extra.push(self.args_or(c, v)?);
+                let v = self.args_or(c, v)?;
+                self.args_or(c, try_push(&mut extra, v))?;
             }
             self.extra_args = extra;
         }
@@ -3920,6 +4145,470 @@ mod named_frame_tests {
         assert_eq!(Rc::strong_count(&body), 1);
         ip.pop_frame();
         assert!(ip.slots.is_empty() && ip.frames.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod module_scope_sync_tests {
+    use super::*;
+
+    fn interp_with_module() -> Interp {
+        let mut ip = Interp::new(Config::default(), Box::new(NoHooks));
+        ip.register(
+            ".module",
+            1,
+            Rc::new(|ip: &mut Interp, a: &[Value]| {
+                match a.first() {
+                    Some(Value::Int(0)) => ip.module_stop()?,
+                    Some(Value::Sym(s)) => {
+                        let base = crate::value::try_str(ip.syms.name(*s).split('`').next().unwrap_or(""))?;
+                        ip.module_start(&base)?;
+                    }
+                    Some(Value::Str(s)) => ip.module_start(s.as_str())?,
+                    _ => ip.module_stop()?,
+                }
+                Ok(ip.no_value())
+            }),
+        );
+        ip.register(
+            ".try",
+            2,
+            Rc::new(|ip: &mut Interp, a: &[Value]| {
+                let r = match ip.apply(&a[0], Vec::new(), Some(0)) {
+                    Ok(v) => alloc::vec![Value::Int(1), v],
+                    Err(e) if e.kind == Kind::Interrupt => return Err(e),
+                    Err(_) => alloc::vec![Value::Int(0), Value::Int(0)],
+                };
+                Value::from_items(r)
+            }),
+        );
+        ip.register(
+            ".E",
+            1,
+            Rc::new(|ip: &mut Interp, a: &[Value]| {
+                let Some(Value::Str(s)) = a.first() else {
+                    return Err(Error::typ(".E expects string"));
+                };
+                let text = crate::value::try_str(s.as_str())?;
+                Ok(ip.run_global(&text, "<.E>")?.unwrap_or(Value::Undefined))
+            }),
+        );
+        ip
+    }
+
+    fn err_kind<T>(r: Result<T>) -> Kind {
+        match r {
+            Err(e) => e.kind,
+            Ok(_) => panic!("expected error, got Ok"),
+        }
+    }
+
+    #[test]
+    fn run_parsed_and_streamed_keep_module_synced_with_scopes_on_error() {
+        let mut ip = interp_with_module();
+
+        // 1. Post-parse eval error before `.module(:mymod)` keeps module `None` and scope `Plain`.
+        assert_eq!(err_kind(ip.run("[1]@5; .module(:mymod)", "<t1>")), Kind::Range);
+        assert_eq!(ip.current_module(), None);
+        assert!(matches!(ip.scopes.last(), Some(Scope::Plain)));
+
+        // 2. `check_statement` error before `.module(:mymod)` keeps module `None` and scope `Plain`.
+        assert_eq!(err_kind(ip.run(".extern(\"f\";\"int -> int\"); .module(:mymod)", "<t2>")), Kind::Type);
+        assert_eq!(ip.current_module(), None);
+        assert!(matches!(ip.scopes.last(), Some(Scope::Plain)));
+
+        // 3. Executed `.module(:a)` followed by error before `.module(0)` keeps `:a`.
+        assert_eq!(err_kind(ip.run(".module(:a); secret::123; [1]@5; .module(0)", "<t3>")), Kind::Range);
+        assert_eq!(ip.current_module(), Some("a"));
+        assert!(matches!(ip.scopes.last(), Some(Scope::Module(id)) if ip.syms.name(*id) == "a"));
+
+        // 4. Executed `.module(:a)` followed by error before `.module(:b)` keeps `:a`.
+        assert_eq!(err_kind(ip.run(".module(:a); avar::1; [1]@5; .module(:b)", "<t4>")), Kind::Range);
+        assert_eq!(ip.current_module(), Some("a"));
+        assert!(matches!(ip.scopes.last(), Some(Scope::Module(id)) if ip.syms.name(*id) == "a"));
+
+        // 5. `.E(...)` (`run_global`) failure restores `self.module` to `scopes.last()`.
+        assert_eq!(err_kind(ip.run_global("[1]@5; .module(:mymod)", "<.E>")), Kind::Range);
+        assert_eq!(ip.current_module(), Some("a"));
+        assert!(matches!(ip.scopes.last(), Some(Scope::Module(id)) if ip.syms.name(*id) == "a"));
+
+        // 6. Return to plain scope, then saturate `scopes` at JOURNALED - 1 = 32767.
+        ip.run(".module(0)", "<stop>").ok().unwrap();
+        assert_eq!(ip.current_module(), None);
+        if ip.scopes.len() % 2 == 0 {
+            ip.module_stop().unwrap();
+        }
+        while ip.scopes.len() < (JOURNALED - 1) as usize {
+            ip.module_start("a").unwrap();
+            ip.module_stop().unwrap();
+        }
+        assert_eq!(ip.scopes.len(), (JOURNALED - 1) as usize);
+        assert!(matches!(ip.scopes.last(), Some(Scope::Plain)));
+
+        // Both `run_parsed` and `run_streamed` keep `module == None` when `push_scope` fails.
+        assert_eq!(err_kind(ip.run(".module(:overflow)", "<ovf-parsed>")), Kind::Range);
+        assert_eq!(ip.current_module(), None);
+        assert_eq!(err_kind(ip.run_streamed_owned(String::from(".module(:overflow)"), "<ovf-stream>")), Kind::Range);
+        assert_eq!(ip.current_module(), None);
+
+        // With `Module("keep")` at the top of 32767 scopes, failed `.module(:overflow)` keeps `"keep"`.
+        ip.scopes.pop();
+        ip.module_start("keep").unwrap();
+        ip.module = Some(String::from("keep"));
+        assert_eq!(ip.scopes.len(), (JOURNALED - 1) as usize);
+        assert_eq!(err_kind(ip.run(".module(:overflow)", "<ovf-keep-parsed>")), Kind::Range);
+        assert_eq!(ip.current_module(), Some("keep"));
+        assert_eq!(err_kind(ip.run_streamed_owned(String::from(".module(:overflow)"), "<ovf-keep-stream>")), Kind::Range);
+        assert_eq!(ip.current_module(), Some("keep"));
+
+        // `.try({.module(:overflow)}; [])` returns Ok while keeping `"keep"` synced in both modes.
+        assert!(ip.run(".try({.module(:overflow)}; [])", "<try-ovf-keep-parsed>").is_ok());
+        assert_eq!(ip.current_module(), Some("keep"));
+        assert!(matches!(ip.scopes.last(), Some(Scope::Module(id)) if ip.syms.name(*id) == "keep"));
+        assert!(ip.run_streamed_owned(String::from(".try({.module(:overflow)}; [])\n:avg"), "<try-ovf-keep-stream>").is_ok());
+        assert_eq!(ip.current_module(), Some("keep"));
+    }
+
+    #[test]
+    fn run_parsed_and_streamed_sync_module_on_ok_branches_and_try() {
+        let mut ip = interp_with_module();
+
+        // 1. `.try` catches error before `.module(:mymod)` -> `None` / `Plain`.
+        assert!(ip.run(".try({[1]@5; .module(:mymod)}; [])", "<try-parsed>").is_ok());
+        assert_eq!(ip.current_module(), None);
+        assert!(matches!(ip.scopes.last(), Some(Scope::Plain)));
+        ip.run_streamed_owned(String::from(".try({[1]@5; .module(:mymod)}; [])\nplaina::1"), "<try-stream>").unwrap();
+        assert_eq!(ip.current_module(), None);
+        assert!(ip.global("plaina").is_some());
+
+        // 2. False conditional branch & uncalled lambda keep `None` / `Plain`.
+        assert_eq!(ip.run(":[0; .module(:mymod); 1]", "<cond-parsed>").unwrap().unwrap().as_int(), Some(1));
+        assert_eq!(ip.current_module(), None);
+        assert_eq!(ip.run("f::{.module(:mymod)}; 1", "<fn-parsed>").unwrap().unwrap().as_int(), Some(1));
+        assert_eq!(ip.current_module(), None);
+        ip.run_streamed_owned(String::from(":[0; .module(:mymod); 1]\nplainb::2\ng::{.module(:mymod)}; 1\nplainc::3"), "<branch-stream>").unwrap();
+        assert_eq!(ip.current_module(), None);
+        assert!(ip.global("plainb").is_some());
+        assert!(ip.global("plainc").is_some());
+
+        // Calling `f()` enters `:mymod`, and streamed `h::{.module(:mymod)}; h()` also works cleanly.
+        ip.run("f()", "<call-f>").unwrap();
+        assert_eq!(ip.current_module(), Some("mymod"));
+        assert!(matches!(ip.scopes.last(), Some(Scope::Module(id)) if ip.syms.name(*id) == "mymod"));
+        ip.run(".module(0)", "<exit-mymod>").unwrap();
+        assert_eq!(ip.current_module(), None);
+        ip.run_streamed_owned(String::from("h::{.module(:mymod)}; h()"), "<def-and-call-stream>").unwrap();
+        assert_eq!(ip.current_module(), Some("mymod"));
+        ip.run(".module(0)", "<exit-mymod2>").unwrap();
+
+        // 3. Inside `:outer`, `.try({[1]@5; .module(0)}; [])` and false `:[0; .module(0); 1]` preserve `:outer`.
+        ip.run(".module(:outer)", "<enter-outer>").unwrap();
+        assert!(ip.run(".try({[1]@5; .module(0)}; [])", "<try-stop-parsed>").is_ok());
+        assert_eq!(ip.current_module(), Some("outer"));
+        assert!(matches!(ip.scopes.last(), Some(Scope::Module(id)) if ip.syms.name(*id) == "outer"));
+        assert_eq!(ip.run(":[0; .module(0); 1]", "<cond-stop-parsed>").unwrap().unwrap().as_int(), Some(1));
+        assert_eq!(ip.current_module(), Some("outer"));
+        ip.run_streamed_owned(String::from(".try({[1]@5; .module(0)}; [])\n:[0; .module(0); 1]\ninouter::7"), "<try-stop-stream>").unwrap();
+        assert_eq!(ip.current_module(), Some("outer"));
+        assert!(ip.global("inouter`outer").is_some());
+
+        // 4. `.try({.module(:overflow)}; [])` at 32,767 `Plain` scopes keeps `None`.
+        ip.run(".module(0)", "<exit-outer>").unwrap();
+        if ip.scopes.len() % 2 == 0 {
+            ip.module_stop().unwrap();
+        }
+        while ip.scopes.len() < (JOURNALED - 1) as usize {
+            ip.module_start("a").unwrap();
+            ip.module_stop().unwrap();
+        }
+        assert!(ip.run(".try({.module(:overflow)}; [])", "<try-ovf-plain-parsed>").is_ok());
+        assert_eq!(ip.current_module(), None);
+        assert!(ip.run_streamed_owned(String::from(".try({.module(:overflow)}; [])"), "<try-ovf-plain-stream>").is_ok());
+        assert_eq!(ip.current_module(), None);
+    }
+
+    #[cfg(feature = "host")]
+    #[test]
+    fn run_parsed_on_parsed_failure_syncs_module_from_scope() {
+        let mut ip = interp_with_module();
+        ip.on_parsed = Some(Rc::new(|_| Err(Error::typ("hook failed"))));
+        assert_eq!(err_kind(ip.run("[1]; .module(:mymod)", "<hook>")), Kind::Type);
+        assert_eq!(ip.current_module(), None);
+        assert!(matches!(ip.scopes.last(), Some(Scope::Plain)));
+    }
+
+    #[test]
+    fn file_module_and_run_global_keep_mod_classic_and_module_synced() {
+        let mut ip = interp_with_module();
+
+        // Single-batch `run_parsed` at `cur_mod == 0`: `.E` sees global scope (`Plain`), not unexecuted `:bogus`.
+        let res = ip.run(":[0; .module(:bogus); 1]; .E(\":avg\")", "<batch-e>").unwrap().unwrap();
+        assert_eq!(ip.format(&res), ":avg");
+        assert_eq!(ip.current_module(), None);
+
+        // File module (`cur_mod != 0`) inside `Plain`: unexecuted/caught `.module(:bogus*)` and `.E(...)` must not leak.
+        let m1 = ip.module_new("realfmod.kg", "", false).unwrap();
+        let body = concat!(
+            ":[0; .module(:bogus1); 1]\n",
+            "s1:::avg\n",
+            ".try({[1]@5; .module(:bogus2)}; [])\n",
+            "s2:::avg\n",
+            "f::{.module(:bogus3)}; 1\n",
+            "s3:::avg\n",
+            "e1::.E(\":avg\")\n",
+            ".E(\"eleak::99\")\n",
+            ".module(:good)\n",
+            "s4:::avg\n",
+            ":[0; .module(:bogus4); 1]\n",
+            "s5:::avg\n",
+            ".try({[1]@5; .module(:bogus5)}; [])\n",
+            "s6:::avg\n",
+            "e2::.E(\":avg\")\n",
+            ".module(0)\n",
+            "s7:::avg\n",
+            "export:::{;\"s1\";s1;\"s2\";s2;\"s3\";s3;\"s4\";s4;\"s5\";s5;\"s6\";s6;\"s7\";s7;\"e1\";e1;\"e2\";e2}\n",
+        );
+        ip.module_run(m1, String::from(body), "realfmod.kg").unwrap();
+        assert_eq!(ip.current_module(), None);
+        assert_eq!(ip.mod_classic, None);
+        let Value::Dict(exp1) = ip.module_get(m1, "export").unwrap() else { panic!("expected export dict") };
+        let exp1 = exp1.borrow();
+        for (name, expected) in [
+            ("s1", ":avg"),
+            ("s2", ":avg"),
+            ("s3", ":avg"),
+            ("e1", ":avg"),
+            ("s4", ":avg`good"),
+            ("s5", ":avg`good"),
+            ("s6", ":avg`good"),
+            ("e2", ":avg"),
+            ("s7", ":avg"),
+        ] {
+            let v = exp1.get(&Value::text(name).unwrap()).unwrap();
+            assert_eq!(ip.format(v), expected, "{name} in Plain file module");
+        }
+        drop(exp1);
+        assert_eq!(ip.global("eleak").and_then(|v| v.as_int()), Some(99));
+        assert!(ip.global("eleak`bogus3").is_none());
+
+        // Inside `.module(:outer)`, a file module still isolates `:bogus*` and `.E(...)` sees `:outer`.
+        ip.run(".module(:outer)", "<enter-outer>").unwrap();
+        let m2 = ip.module_new("realfmod_outer.kg", "", false).unwrap();
+        let outer_body = concat!(
+            ":[0; .module(:bogus1); 1]\n",
+            "s1:::avg\n",
+            ".try({[1]@5; .module(:bogus2)}; [])\n",
+            "s2:::avg\n",
+            "f::{.module(:bogus3)}; 1\n",
+            "s3:::avg\n",
+            "e1::.E(\":avg\")\n",
+            ".E(\"eleak2::77\")\n",
+            ".module(:good)\n",
+            "s4:::avg\n",
+            "e2::.E(\":avg\")\n",
+            "f::{.module(:bogus4)}; .E(\":avg\")\n",
+            "s5:::avg\n",
+            ".module(0)\n",
+            "export:::{;\"s1\";s1;\"s2\";s2;\"s3\";s3;\"s4\";s4;\"s5\";s5;\"e1\";e1;\"e2\";e2}\n",
+        );
+        ip.module_run_static(m2, outer_body, "realfmod_outer.kg").unwrap();
+        assert_eq!(ip.current_module(), Some("outer"));
+        assert_eq!(ip.mod_classic, None);
+        let Value::Dict(exp2) = ip.module_get(m2, "export").unwrap() else { panic!("expected export dict") };
+        let exp2 = exp2.borrow();
+        for (name, expected) in [
+            ("s1", ":avg"),
+            ("s2", ":avg"),
+            ("s3", ":avg"),
+            ("e1", ":avg`outer"),
+            ("s4", ":avg`good"),
+            ("e2", ":avg`outer"),
+            ("s5", ":avg`good"),
+        ] {
+            let v = exp2.get(&Value::text(name).unwrap()).unwrap();
+            assert_eq!(ip.format(v), expected, "{name} in :outer file module");
+        }
+        drop(exp2);
+        assert_eq!(ip.global("eleak2`outer").and_then(|v| v.as_int()), Some(77));
+        assert!(ip.global("eleak2`bogus3").is_none());
+
+        // Failed `load` inside a file module restores `mod_classic` cleanly; nested `module_run` restores all three.
+        let m3 = ip.module_new("nested_outer.kg", "", false).unwrap();
+        let m4 = ip.module_new("nested_inner.kg", "", false).unwrap();
+        ip.register(
+            ".run_m4",
+            0,
+            Rc::new(move |ip: &mut Interp, _: &[Value]| {
+                ip.module_run_static(m4, ".module(:inner)\n[1]@5", "nested_inner.kg")?;
+                Ok(ip.no_value())
+            }),
+        );
+        ip.register(
+            ".load_bad",
+            0,
+            Rc::new(|ip: &mut Interp, _: &[Value]| {
+                ip.load(".module(:badload)\n[1]@5", "<badload>")?;
+                Ok(ip.no_value())
+            }),
+        );
+        let nested_body = concat!(
+            ".module(:outermod)\n",
+            ".try({.run_m4()}; [])\n",
+            "a1:::avg\n",
+            ".try({.load_bad()}; [])\n",
+            "a2:::avg\n",
+            ".module(0)\n",
+            "export:::{;\"a1\";a1;\"a2\";a2}\n",
+        );
+        ip.module_run_static(m3, nested_body, "nested_outer.kg").unwrap();
+        assert_eq!(ip.current_module(), Some("outer"));
+        assert_eq!(ip.mod_classic, None);
+        let Value::Dict(exp3) = ip.module_get(m3, "export").unwrap() else { panic!("expected export dict") };
+        let exp3 = exp3.borrow();
+        assert_eq!(ip.format(exp3.get(&Value::text("a1").unwrap()).unwrap()), ":avg`outermod");
+        assert_eq!(ip.format(exp3.get(&Value::text("a2").unwrap()).unwrap()), ":avg`outermod");
+    }
+
+    #[test]
+    fn indirect_fn_module_calls_sync_inside_file_module() {
+        let mut ip = interp_with_module();
+
+        // Streamed (`run_streamed`) inside `cur_mod != 0`.
+        let m_stream = ip.module_new("fcall_stream.kg", "", false).unwrap();
+        let stream_body = concat!(
+            "f::{.module(:a)}; 1\n",
+            "f()\n",
+            "s1:::avg\n",
+            "g::{.module(0)}; 1\n",
+            "g()\n",
+            "s2:::avg\n",
+            ".module(:good)\n",
+            "s3:::avg\n",
+            "g()\n",
+            "s4:::avg\n",
+            "export:::{;\"s1\";s1;\"s2\";s2;\"s3\";s3;\"s4\";s4}\n",
+        );
+        ip.module_run_static(m_stream, stream_body, "fcall_stream.kg").unwrap();
+        assert_eq!(ip.current_module(), None);
+        assert_eq!(ip.mod_classic, None);
+        let Value::Dict(exp) = ip.module_get(m_stream, "export").unwrap() else { panic!("expected export dict") };
+        let exp = exp.borrow();
+        for (name, expected) in [("s1", ":avg`a"), ("s2", ":avg"), ("s3", ":avg`good"), ("s4", ":avg")] {
+            let v = exp.get(&Value::text(name).unwrap()).unwrap();
+            assert_eq!(ip.format(v), expected, "{name} in streamed file module");
+        }
+        drop(exp);
+
+        // Parsed (`run_parsed`) inside `cur_mod != 0`.
+        let m_parsed = ip.module_new("fcall_parsed.kg", "", false).unwrap();
+        let saved = ip.enter_mod(m_parsed);
+        assert_eq!(ip.run("f::{.module(:a)}; 1", "<p1>").unwrap().unwrap().as_int(), Some(1));
+        assert_eq!(ip.current_module(), None);
+        assert_eq!(ip.mod_classic, None);
+        ip.run("f()", "<p2>").unwrap();
+        assert_eq!(ip.mod_classic.as_deref(), Some("a"));
+        assert_eq!(ip.current_module(), Some("a"));
+        let avg_a = ip.run(":avg", "<p3>").unwrap().unwrap();
+        assert_eq!(ip.format(&avg_a), ":avg`a");
+        assert_eq!(ip.run("g::{.module(0)}; 1", "<p4>").unwrap().unwrap().as_int(), Some(1));
+        assert_eq!(ip.current_module(), Some("a"));
+        ip.run("g()", "<p5>").unwrap();
+        assert_eq!(ip.mod_classic, None);
+        assert_eq!(ip.current_module(), None);
+        let avg_plain = ip.run(":avg", "<p6>").unwrap().unwrap();
+        assert_eq!(ip.format(&avg_plain), ":avg");
+        ip.run(".module(:good)", "<p7>").unwrap();
+        assert_eq!(ip.current_module(), Some("good"));
+        ip.run("g()", "<p8>").unwrap();
+        assert_eq!(ip.mod_classic, None);
+        assert_eq!(ip.current_module(), None);
+        let avg_plain2 = ip.run(":avg", "<p9>").unwrap().unwrap();
+        assert_eq!(ip.format(&avg_plain2), ":avg");
+        ip.leave_mod(saved);
+        assert_eq!(ip.current_module(), None);
+        assert_eq!(ip.mod_classic, None);
+    }
+
+    #[test]
+    fn cross_module_calls_isolate_module_and_mod_classic() {
+        let mut ip = interp_with_module();
+        let m_ef = ip.module_new("expfmod.kg", "", false).unwrap();
+        let ef_body = concat!(
+            "fnMod::{.module(:bogusrt); :avg}\n",
+            "fnModErr::{.module(:boguserr); [1]@5}\n",
+            "fnModE::{.module(:boguse); .E(\"1\"); :avg}\n",
+            "fnGlobal::{.E(\".module(:global)\")}\n",
+            "export:::{;\"fnMod\";fnMod;\"fnModErr\";fnModErr;\"fnModE\";fnModE;\"fnGlobal\";fnGlobal}\n",
+        );
+        ip.module_run_static(m_ef, ef_body, "expfmod.kg").unwrap();
+        let ef_exp = ip.module_get(m_ef, "export").unwrap();
+        let ef_sym = ip.syms.intern("ef");
+        ip.set_global(ef_sym, ef_exp);
+
+        // 1. From `cur_mod == 0` (`Plain`): `ef.fnModE()`, `ef.fnMod()`, and `.try({ef.fnModErr()}; [])`
+        //    must not leak `self.module` or `mod_classic`.
+        ip.run("ef.fnModE()", "<ef-mode-plain>").unwrap();
+        assert_eq!(ip.current_module(), None);
+        assert_eq!(ip.mod_classic, None);
+        let avg_plain = ip.run(":avg", "<avg-plain>").unwrap().unwrap();
+        assert_eq!(ip.format(&avg_plain), ":avg");
+        ip.run("eleak::777", "<eleak-plain>").unwrap();
+        assert_eq!(ip.global("eleak").and_then(|v| v.as_int()), Some(777));
+        assert!(ip.global("eleak`boguse").is_none());
+
+        ip.run("ef.fnMod()", "<ef-mod-plain>").unwrap();
+        ip.run(".try({ef.fnModErr()}; [])", "<ef-moderr-plain>").unwrap();
+        assert_eq!(ip.current_module(), None);
+        assert_eq!(ip.mod_classic, None);
+
+        // 2. From `cur_mod != 0` (`callerfmod.kg` inside `.module(:good2)`): `mod_classic` and `self.module`
+        //    stay `Some("good2")` across `ef.fnMod()`, `.try({ef.fnModErr()}; [])`, and `ef.fnModE()`.
+        let m_caller = ip.module_new("callerfmod.kg", "", false).unwrap();
+        let caller_body = concat!(
+            "ef::.E(\"ef\")\n",
+            ".module(:good2)\n",
+            "a1:::avg\n",
+            "ef.fnMod()\n",
+            ":[0; .module(:unused1); 1]\n",
+            "a2:::avg\n",
+            ".try({ef.fnModErr()}; [])\n",
+            ":[0; .module(:unused2); 1]\n",
+            "a3:::avg\n",
+            "ef.fnModE()\n",
+            ":[0; .module(:unused3); 1]\n",
+            "a4:::avg\n",
+            ".module(0)\n",
+            "export:::{;\"a1\";a1;\"a2\";a2;\"a3\";a3;\"a4\";a4}\n",
+        );
+        ip.module_run_static(m_caller, caller_body, "callerfmod.kg").unwrap();
+        assert_eq!(ip.current_module(), None);
+        assert_eq!(ip.mod_classic, None);
+        let Value::Dict(cexp) = ip.module_get(m_caller, "export").unwrap() else { panic!("expected caller export") };
+        let cexp = cexp.borrow();
+        for (name, expected) in [("a1", ":avg`good2"), ("a2", ":avg`good2"), ("a3", ":avg`good2"), ("a4", ":avg`good2")] {
+            let v = cexp.get(&Value::text(name).unwrap()).unwrap();
+            assert_eq!(ip.format(v), expected, "{name} in callerfmod.kg");
+        }
+        drop(cexp);
+
+        // 3. From `cur_mod == 0` (`.module(:outer)`): `ef.fnModE()` preserves `:outer`.
+        ip.run(".module(:outer)", "<enter-outer-ef>").unwrap();
+        ip.run("ef.fnModE()", "<ef-mode-outer>").unwrap();
+        assert_eq!(ip.current_module(), Some("outer"));
+        assert_eq!(ip.mod_classic, None);
+        let avg_outer = ip.run(":avg", "<avg-outer-ef>").unwrap().unwrap();
+        assert_eq!(ip.format(&avg_outer), ":avg`outer");
+        ip.run(".module(0)", "<exit-outer-ef>").unwrap();
+
+        // 4. `ef.fnGlobal()` calling `.E(".module(:global)")` from `cur_mod == 0` mutates `self.scopes`,
+        //    so `run_parsed` / `run_streamed` still syncs `self.module` to `Some("global")`.
+        ip.run("ef.fnGlobal()", "<ef-global>").unwrap();
+        assert_eq!(ip.current_module(), Some("global"));
+        assert_eq!(ip.mod_classic, None);
+        let avg_global = ip.run(":avg", "<avg-global>").unwrap().unwrap();
+        assert_eq!(ip.format(&avg_global), ":avg`global");
+        ip.run(".module(0)", "<exit-global>").unwrap();
+        assert_eq!(ip.current_module(), None);
     }
 }
 

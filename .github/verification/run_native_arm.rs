@@ -118,6 +118,13 @@ impl Interp {
         panic!("no code node")
     }
 
+    fn enter_mod(&mut self, new_mod: u16) -> u16 {
+        core::mem::replace(&mut self.cur_mod, new_mod)
+    }
+    fn leave_mod(&mut self, saved: u16) {
+        self.cur_mod = saved;
+    }
+
     fn tick(&mut self) -> Result<()> {
         assert!(self.stage == Stage::Ready && self.slot_count == 3);
         self.stage = Stage::Ticked;

@@ -81,3 +81,37 @@ fn deep_nesting_is_an_error_not_a_stack_overflow() {
     });
     t.expect("thread").join().expect("join");
 }
+
+#[test]
+fn failed_parse_rolls_back_module_but_successful_parse_retains_it() {
+    let mut ip = interp();
+    assert_eq!(ip.current_module(), None);
+
+    // Syntax error after .module(:mymod) rolls back module to None.
+    assert!(ip.parse(".module(:mymod); {x", "<err>").is_err());
+    assert_eq!(ip.current_module(), None);
+    let sym = ip.run(":avg", "<avg>").unwrap().unwrap();
+    assert_eq!(ip.format(&sym), ":avg");
+
+    // In strict >= 1, `.module(:mymod); @@@` fails at parse time and rolls back module.
+    let mut ip_strict = Interp::new(Config { strict: 2, ..Config::default() }, Box::new(NoHooks));
+    assert!(ip_strict.parse(".module(:mymod); @@@", "<strict-err>").is_err());
+    assert_eq!(ip_strict.current_module(), None);
+
+    // Successful multi-line and single-line .module(:prev) retains module.
+    ip.parse(".module(:prev)\nx_in_prev::10", "<ok>").unwrap();
+    assert_eq!(ip.current_module(), Some("prev"));
+
+    // Failed parse (parse_owned / parse / run_streamed_owned) while in :prev restores :prev.
+    assert!(ip.parse(".module(:next); {x", "<parse-err>").is_err());
+    assert_eq!(ip.current_module(), Some("prev"));
+    assert!(ip.run_streamed_owned(".module(:next) + {x".into(), "<stream-err>").is_err());
+    assert_eq!(ip.current_module(), Some("prev"));
+    let sym_prev = ip.run(":avg", "<avg-prev>").unwrap().unwrap();
+    assert_eq!(ip.format(&sym_prev), ":avg`prev");
+
+    // Overlong .module("...") restores prior module instead of clearing to None.
+    let too_long = format!(".module(\"{}\"); 1", "m".repeat(256));
+    assert!(ip.parse(&too_long, "<long-mod>").is_err());
+    assert_eq!(ip.current_module(), Some("prev"));
+}

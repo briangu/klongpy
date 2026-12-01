@@ -10,7 +10,7 @@ publish.workspace = true
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
 
 [features]
-tables = ["klong-core/tables", "klong-ipc?/tables"]
+tables = ["klong-core/tables", "klong-core/wide-args", "klong-ipc?/tables"]
 default = ["files", "lib", "params"]
 # .param and .float of the static profile, and Declarations::params and set_param for the host that runs such a program.
 params = []

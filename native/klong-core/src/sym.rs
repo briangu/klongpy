@@ -1,7 +1,6 @@
 //! Interned symbols. Names and operator glyphs share one table.
-use alloc::collections::BTreeMap;
-use alloc::rc::Rc;
 #[cfg(feature = "diag")]
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -55,10 +54,14 @@ pub struct Interner {
     /// Keep, in each tree, where the operands of its nodes were written (`tree::Aux`): for the tools that point at them.
     #[cfg(feature = "diag")]
     pub record_spans: bool,
-    names: Vec<Rc<str>>,
+    /// Contiguous UTF-8 storage for all interned symbol names.
+    arena: String,
+    /// `(start_byte_offset, byte_len)` slices into `arena`.
+    spans: Vec<(u32, u16)>,
     /// The qualified names the parser has read and the symbol of the first segment of each (empty in a program that has none).
     quals: Vec<QualifiedName>,
-    map: BTreeMap<Rc<str>, u32>,
+    /// Open-addressed hash table of indices + 1 into `spans` (0 = empty).
+    buckets: Vec<u32>,
     /// A name could not be stored (no memory); `x` was returned in its place. The parser
     /// reports it as a `memory` error.
     pub oom: bool,
@@ -72,9 +75,10 @@ struct QualifiedName {
     keys: u8,
 }
 
-/// The longest name, in bytes: a name is stored once and for good, and its text is copied
-/// where no failure can be reported, so it must be small (a module name and a name together
-/// stay under the size the allocator treats as "sized by data").
+/// The longest plain name, in bytes: a plain name is at most `MAX_NAME` bytes and a
+/// module-qualified name (`sym` + `` ` `` + `mod`) is at most `2 * MAX_NAME + 1` bytes.
+/// Symbol text lives in a fallible UTF-8 byte arena (`Interner::arena`) so even maximal
+/// qualified names never perform an unchecked heap allocation.
 pub const MAX_NAME: usize = 255;
 
 impl Interner {
@@ -89,8 +93,53 @@ impl Interner {
         t
     }
 
+    pub fn try_new() -> crate::error::Result<Interner> {
+        let mut t = Self::empty();
+        let total = 4 + crate::ops::OPS.len();
+        let arena_bytes: usize = 5 + crate::ops::OPS.iter().map(|op| op.glyph.len()).sum::<usize>();
+        {
+            let _tag = crate::htag::Scope::new(crate::htag::SYMBOLS);
+            t.spans.try_reserve_exact(total).map_err(|_| crate::error::Error::memory())?;
+            t.arena.try_reserve_exact(arena_bytes).map_err(|_| crate::error::Error::memory())?;
+            let cap = (total * 2).next_power_of_two();
+            let mut buckets: Vec<u32> = Vec::new();
+            buckets.try_reserve_exact(cap).map_err(|_| crate::error::Error::memory())?;
+            buckets.resize(cap, 0);
+            t.buckets = buckets;
+        }
+        for n in ["x", "y", "z", ".f"] {
+            t.intern(n);
+        }
+        for op in crate::ops::OPS.iter() {
+            t.intern(op.glyph);
+        }
+        if let Some(e) = t.failure() {
+            return Err(e);
+        }
+        Ok(t)
+    }
+
     fn empty() -> Self {
-        Interner { #[cfg(feature = "diag")] warnings: Vec::new(), #[cfg(feature = "diag")] max_warnings: MAX_WARNINGS, #[cfg(feature = "diag")] record_spans: false, names: Vec::new(), quals: Vec::new(), map: BTreeMap::new(), oom: false, long: false }
+        Interner {
+            #[cfg(feature = "diag")]
+            warnings: Vec::new(),
+            #[cfg(feature = "diag")]
+            max_warnings: MAX_WARNINGS,
+            #[cfg(feature = "diag")]
+            record_spans: false,
+            arena: String::new(),
+            spans: Vec::new(),
+            quals: Vec::new(),
+            buckets: Vec::new(),
+            oom: false,
+            long: false,
+        }
+    }
+
+    #[inline]
+    fn span_str(arena: &str, (start, len): (u32, u16)) -> &str {
+        let start = start as usize;
+        &arena[start..start + len as usize]
     }
 
     /// Empty storage for cross-crate witnesses that do not use symbol lookup.
@@ -107,27 +156,93 @@ impl Interner {
         }
     }
 
+    fn bucket_slot(buckets: &[u32], arena: &str, spans: &[(u32, u16)], s: &str, hash: u32) -> Result<usize, usize> {
+        let mask = buckets.len() - 1;
+        let mut idx = (hash as usize) & mask;
+        loop {
+            let entry = buckets[idx];
+            if entry == 0 {
+                return Err(idx);
+            }
+            let id = (entry - 1) as usize;
+            if Self::span_str(arena, spans[id]) == s {
+                return Ok(idx);
+            }
+            idx = (idx + 1) & mask;
+        }
+    }
+
+    fn ensure_bucket_room(&mut self) -> Result<(), ()> {
+        if (self.spans.len() + 1) * 2 <= self.buckets.len() {
+            return Ok(());
+        }
+        let new_cap = if self.buckets.is_empty() {
+            64
+        } else {
+            self.buckets.len().checked_mul(2).ok_or(())?
+        };
+        let _tag = crate::htag::Scope::new(crate::htag::SYMBOLS);
+        let mut new_buckets: Vec<u32> = Vec::new();
+        new_buckets.try_reserve_exact(new_cap).map_err(|_| ())?;
+        new_buckets.resize(new_cap, 0);
+        let mask = new_cap - 1;
+        for (id, &span) in self.spans.iter().enumerate() {
+            let name = Self::span_str(&self.arena, span);
+            let mut idx = (crate::value::hash_bytes(name.as_bytes()) as usize) & mask;
+            while new_buckets[idx] != 0 {
+                idx = (idx + 1) & mask;
+            }
+            new_buckets[idx] = (id as u32) + 1;
+        }
+        self.buckets = new_buckets;
+        Ok(())
+    }
+
     pub fn intern(&mut self, s: &str) -> SymId {
-        if let Some(&i) = self.map.get(s) {
-            return SymId(i);
+        if let Some(id) = self.lookup(s) {
+            return id;
         }
         // (a module-qualified name is two names and a backquote)
         if s.len() > 2 * MAX_NAME + 1 || (s.len() > MAX_NAME && !s.contains('`')) {
             self.long = true;
             return X;
         }
-        let Some(id) = SymId::for_new_name(self.names.len()) else {
+        let Some(id) = SymId::for_new_name(self.spans.len()) else {
             self.oom = true;
             return X;
         };
-        let _tag = crate::htag::Scope::new(crate::htag::SYMBOLS);
-        if self.names.try_reserve(1).is_err() {
+        let Ok(start) = u32::try_from(self.arena.len()) else {
+            self.oom = true;
+            return X;
+        };
+        let Ok(len) = u16::try_from(s.len()) else {
+            self.oom = true;
+            return X;
+        };
+        let Some(end) = self.arena.len().checked_add(s.len()) else {
+            self.oom = true;
+            return X;
+        };
+        if u32::try_from(end).is_err() {
             self.oom = true;
             return X;
         }
-        let rc: Rc<str> = Rc::from(s);
-        self.names.push(rc.clone());
-        self.map.insert(rc, id.0);
+        let _tag = crate::htag::Scope::new(crate::htag::SYMBOLS);
+        if self.spans.try_reserve(1).is_err()
+            || self.arena.try_reserve(s.len()).is_err()
+            || self.ensure_bucket_room().is_err()
+        {
+            self.oom = true;
+            return X;
+        }
+        let hash = crate::value::hash_bytes(s.as_bytes());
+        let slot = match Self::bucket_slot(&self.buckets, &self.arena, &self.spans, s, hash) {
+            Ok(slot) => return SymId(self.buckets[slot] - 1),
+            Err(slot) => slot,
+        };
+        self.arena.push_str(s);
+        self.spans.push((start, len));
+        self.buckets[slot] = id.0 + 1;
         id
     }
 
@@ -186,26 +301,39 @@ impl Interner {
     }
 
     pub fn lookup(&self, s: &str) -> Option<SymId> {
-        self.map.get(s).map(|&i| SymId(i))
+        if self.buckets.is_empty() {
+            return None;
+        }
+        let hash = crate::value::hash_bytes(s.as_bytes());
+        match Self::bucket_slot(&self.buckets, &self.arena, &self.spans, s, hash) {
+            Ok(slot) => Some(SymId(self.buckets[slot] - 1)),
+            Err(_) => None,
+        }
     }
 
     pub fn name(&self, s: SymId) -> &str {
-        self.names.get(s.0 as usize).map(|r| &**r).unwrap_or("?")
+        self.spans
+            .get(s.0 as usize)
+            .map(|&span| Self::span_str(&self.arena, span))
+            .unwrap_or("?")
     }
 
     pub fn len(&self) -> usize {
-        self.names.len()
+        self.spans.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.names.is_empty()
+        self.spans.is_empty()
     }
 
     /// Give back the room the table of names has beyond its names.
     pub fn shrink(&mut self) {
         let _tag = crate::htag::Scope::new(crate::htag::SYMBOLS);
-        if self.names.try_reserve_exact(1).is_ok() {
-            self.names.shrink_to_fit();
+        if self.spans.len() < self.spans.capacity() {
+            self.spans.shrink_to_fit();
+        }
+        if self.arena.capacity() > self.arena.len().saturating_add(512) {
+            self.arena.shrink_to(self.arena.len().saturating_add(256));
         }
     }
 }
@@ -223,21 +351,25 @@ pub fn is_arg(s: SymId) -> bool {
 
 /// The segments of a qualified name (`a.b.c`): `None` for a name that is not qualified (no dot, or one that starts with a dot: `.p`,
 /// `.srv.o` are one whole name); an error text when a segment is not a name (it starts with a digit, or is empty).
-pub fn qual_segments(v: &str) -> Option<Result<Vec<&str>, &'static str>> {
+pub fn try_qual_segments(v: &str) -> crate::error::Result<Option<Result<Vec<&str>, &'static str>>> {
     if v.starts_with('.') || !v.contains('.') {
-        return None;
+        return Ok(None);
     }
     let mut out = Vec::new();
     for seg in v.split('.') {
         let mut cs = seg.chars();
         match cs.next() {
-            None => return Some(Err("a qualified name has an empty segment (a trailing or a doubled dot)")),
+            None => return Ok(Some(Err("a qualified name has an empty segment (a trailing or a doubled dot)"))),
             Some(c) if c.is_alphabetic() => {}
-            Some(_) => return Some(Err("a segment of a qualified name cannot start with a digit: write a@5 for the entry 5")),
+            Some(_) => return Ok(Some(Err("a segment of a qualified name cannot start with a digit: write a@5 for the entry 5"))),
         }
-        out.push(seg);
+        crate::value::try_push(&mut out, seg)?;
     }
-    Some(Ok(out))
+    Ok(Some(Ok(out)))
+}
+
+pub fn qual_segments(v: &str) -> Option<Result<Vec<&str>, &'static str>> {
+    try_qual_segments(v).ok().flatten()
 }
 
 #[cfg(test)]
@@ -330,6 +462,36 @@ mod tests {
                 Some("@")
             );
         }
+    }
+
+    #[test]
+    fn maximal_511_qualified_symbols_intern_and_overlong_names_fail() {
+        let mut table = Interner::try_new().expect("try_new failed");
+        let qual511 = alloc::format!("{}`{}", "s".repeat(MAX_NAME), "m".repeat(MAX_NAME));
+        assert_eq!(qual511.len(), 2 * MAX_NAME + 1);
+        assert_eq!(table.lookup(&qual511), None);
+
+        let id = table.intern(&qual511);
+        assert!(table.failure().is_none());
+        assert_ne!(id, X);
+        assert_eq!(table.lookup(&qual511), Some(id));
+        assert_eq!(table.name(id), qual511);
+        assert_eq!(table.intern(&qual511), id);
+
+        let plain256 = "p".repeat(MAX_NAME + 1);
+        assert_eq!(table.intern(&plain256), X);
+        assert_eq!(
+            table.failure().map(|e| e.kind),
+            Some(crate::error::Kind::Range)
+        );
+
+        let qual512 = alloc::format!("{}`{}", "s".repeat(MAX_NAME + 1), "m".repeat(MAX_NAME));
+        assert_eq!(qual512.len(), 2 * MAX_NAME + 2);
+        assert_eq!(table.intern(&qual512), X);
+        assert_eq!(
+            table.failure().map(|e| e.kind),
+            Some(crate::error::Kind::Range)
+        );
     }
 }
 

@@ -19,6 +19,8 @@ pub trait Sink: core::fmt::Write {
     fn failed(&self) -> bool {
         false
     }
+    /// Record an allocation failure encountered outside `push`/`push_str`.
+    fn oom(&mut self) {}
     /// The value nests too deeply to print or contains a dictionary cycle.
     fn too_deep(&mut self) {}
 }
@@ -59,6 +61,9 @@ impl Sink for Checked {
     }
     fn too_deep(&mut self) {
         self.deep = true;
+    }
+    fn oom(&mut self) {
+        self.oom = true;
     }
 }
 
@@ -213,6 +218,74 @@ struct DictAncestor<'a> {
     parent: Option<&'a DictAncestor<'a>>,
 }
 
+fn write_ints_at<S: Sink>(data: &[crate::value::Int], len: usize, row_dims: &[u32], out: &mut S, depth: u32) -> bool {
+    if out.failed() || depth > crate::value::max_nest() {
+        return false;
+    }
+    out.push('[');
+    if let Some((&sub_len, sub_dims)) = row_dims.split_first() {
+        let inner: usize = sub_dims.iter().map(|&d| d as usize).product();
+        let stride = (sub_len as usize).saturating_mul(inner);
+        for i in 0..len {
+            if i > 0 {
+                out.push(' ');
+            }
+            let start = i * stride;
+            if out.failed() || !write_ints_at(&data[start..start + stride], sub_len as usize, sub_dims, out, depth + 1) {
+                out.push(']');
+                return false;
+            }
+        }
+    } else {
+        for (i, &x) in data.iter().take(len).enumerate() {
+            if i > 0 {
+                out.push(' ');
+            }
+            if out.failed() {
+                out.push(']');
+                return false;
+            }
+            let _ = write!(out, "{}", x);
+        }
+    }
+    out.push(']');
+    !out.failed()
+}
+
+fn write_flts_at<S: Sink>(data: &[Flt], len: usize, row_dims: &[u32], out: &mut S, depth: u32) -> bool {
+    if out.failed() || depth > crate::value::max_nest() {
+        return false;
+    }
+    out.push('[');
+    if let Some((&sub_len, sub_dims)) = row_dims.split_first() {
+        let inner: usize = sub_dims.iter().map(|&d| d as usize).product();
+        let stride = (sub_len as usize).saturating_mul(inner);
+        for i in 0..len {
+            if i > 0 {
+                out.push(' ');
+            }
+            let start = i * stride;
+            if out.failed() || !write_flts_at(&data[start..start + stride], sub_len as usize, sub_dims, out, depth + 1) {
+                out.push(']');
+                return false;
+            }
+        }
+    } else {
+        for (i, &x) in data.iter().take(len).enumerate() {
+            if i > 0 {
+                out.push(' ');
+            }
+            if out.failed() {
+                out.push(']');
+                return false;
+            }
+            write_float(x, out);
+        }
+    }
+    out.push(']');
+    !out.failed()
+}
+
 fn write_at<S: Sink>(syms: &Interner, v: &Value, display: bool, out: &mut S, depth: u32, ancestor: Option<&DictAncestor<'_>>) -> bool {
     if out.failed() {
         return false;
@@ -224,7 +297,13 @@ fn write_at<S: Sink>(syms: &Interner, v: &Value, display: bool, out: &mut S, dep
         }
         Value::Flt(f) => write_float(*f, out),
         #[cfg(feature = "bigint")]
-        Value::Big(b) => out.push_str(&crate::big::text(b)),
+        Value::Big(b) => match crate::big::try_text(b) {
+            Ok(s) => out.push_str(&s),
+            Err(_) => {
+                out.oom();
+                return false;
+            }
+        },
         Value::Sym(s) => {
             if !display {
                 out.push(':');
@@ -259,17 +338,18 @@ fn write_at<S: Sink>(syms: &Interner, v: &Value, display: bool, out: &mut S, dep
                 out.push('"');
             }
         }
-        Value::Ints(_) | Value::Flts(_) | Value::List(_) => {
+        Value::Ints(a) => return write_ints_at(&a.data, a.len(), a.row_dims(), out, depth),
+        Value::Flts(a) => return write_flts_at(&a.data, a.len(), a.row_dims(), out, depth),
+        Value::List(l) => {
             if depth > crate::value::max_nest() {
                 return false;
             }
             out.push('[');
-            let n = v.len().unwrap_or(0);
-            for i in 0..n {
+            for (i, el) in l.iter().enumerate() {
                 if i > 0 {
                     out.push(' ');
                 }
-                if out.failed() || !write_at(syms, &v.item(i), display, out, depth + 1, ancestor) {
+                if out.failed() || !write_at(syms, el, display, out, depth + 1, ancestor) {
                     out.push(']');
                     return false;
                 }

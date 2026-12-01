@@ -39,6 +39,8 @@ pub(crate) fn register(ip: &mut Interp, idle: Option<Rc<IdlePublication>>, threa
             let mut relations = Vec::new();
             let mut captures = Vec::new();
             if let Some(d) = tables {
+                relations = klong_core::value::try_vec(d.len())?;
+                captures = klong_core::value::try_vec(d.len())?;
                 for (key, value) in d.keys().iter().zip(d.vals()) {
                     let Value::Str(name) = key else {
                         return Err(Error::typ("database names must be strings"));
@@ -108,6 +110,9 @@ struct Schedule {
 
 impl Schedule {
     fn insert(&mut self, relation: Weak<LiveRelation>) {
+        if self.relations.try_reserve(1).is_err() {
+            return;
+        }
         let key = relation.as_ptr();
         let entry = match self.head {
             Some(head) => {
@@ -216,8 +221,52 @@ impl IdlePublication {
     }
 }
 
+pub(super) fn quote_ident(name: &str) -> Result<String> {
+    let mut ident = klong_core::value::try_string(name.len() + 2)?;
+    klong_core::value::try_push_char(&mut ident, '"')?;
+    for c in name.chars() {
+        if c == '"' {
+            klong_core::value::try_push_str(&mut ident, "\"\"")?;
+        } else {
+            klong_core::value::try_push_char(&mut ident, c)?;
+        }
+    }
+    klong_core::value::try_push_char(&mut ident, '"')?;
+    Ok(ident)
+}
+
+pub(super) fn join_sql(parts: &[&str]) -> Result<String> {
+    let cap = parts
+        .iter()
+        .try_fold(0usize, |acc, p| acc.checked_add(p.len()))
+        .ok_or_else(Error::memory)?;
+    let mut out = klong_core::value::try_string(cap)?;
+    for part in parts {
+        klong_core::value::try_push_str(&mut out, part)?;
+    }
+    Ok(out)
+}
+
+unsafe fn c_error(ptr: *const core::ffi::c_char, fallback: &'static str) -> Error {
+    if ptr.is_null() {
+        return Error::system(fallback);
+    }
+    let lossy = CStr::from_ptr(ptr).to_string_lossy();
+    match klong_core::value::try_str(&lossy) {
+        Ok(text) => Error::system(text),
+        Err(err) => err,
+    }
+}
+
 fn cstring(s: &str) -> Result<CString> {
-    CString::new(s).map_err(|_| Error::typ("embedded NUL in a database name, path or SQL statement"))
+    if s.as_bytes().contains(&0) {
+        return Err(Error::typ("embedded NUL in a database name, path or SQL statement"));
+    }
+    let mut buf = klong_core::value::try_vec(s.len() + 1)?;
+    buf.extend_from_slice(s.as_bytes());
+    buf.push(0);
+    CString::from_vec_with_nul(buf)
+        .map_err(|_| Error::typ("embedded NUL in a database name, path or SQL statement"))
 }
 
 struct Connection {
@@ -235,9 +284,9 @@ impl Connection {
                 let error = if message.is_null() {
                     Error::system("cannot open database")
                 } else {
-                    let text = CStr::from_ptr(message).to_string_lossy().into_owned();
+                    let error = c_error(message, "cannot open database");
                     db::duckdb_free(message.cast());
-                    Error::system(text)
+                    error
                 };
                 return Err(error);
             }
@@ -246,7 +295,9 @@ impl Connection {
             }
         }
         if let Some(n) = threads {
-            ret.query(&format!("SET threads={n}"))?;
+            let mut sql = klong_core::value::try_string(32)?;
+            let _ = core::fmt::Write::write_fmt(&mut sql, format_args!("SET threads={n}"));
+            ret.query(&sql)?;
         }
         Ok(ret)
     }
@@ -256,12 +307,7 @@ impl Connection {
         unsafe {
             let mut result = QueryResult(core::mem::zeroed());
             if db::duckdb_query(self.conn, sql.as_ptr(), &mut result.0) != db::duckdb_state_DuckDBSuccess {
-                let msg = db::duckdb_result_error(&mut result.0);
-                return Err(if msg.is_null() {
-                    Error::system("DuckDB query failed")
-                } else {
-                    Error::system(CStr::from_ptr(msg).to_string_lossy().into_owned())
-                });
+                return Err(c_error(db::duckdb_result_error(&mut result.0), "DuckDB query failed"));
             }
             Ok(result)
         }
@@ -421,7 +467,7 @@ impl QueryResult {
             if error.is_null() {
                 Ok(None)
             } else {
-                Err(Error::system(CStr::from_ptr(error).to_string_lossy().into_owned()))
+                Err(c_error(error, "DuckDB query failed"))
             }
         }
     }
@@ -441,6 +487,9 @@ impl ResultType {
                 return Self::Scalar(kind);
             }
             let mut logical = db::duckdb_column_logical_type(res, col);
+            if logical.is_null() {
+                return Self::Scalar(kind);
+            }
             let physical = db::duckdb_decimal_internal_type(logical);
             let scale = db::duckdb_decimal_scale(logical);
             db::duckdb_destroy_logical_type(&mut logical);
@@ -540,6 +589,10 @@ impl Cells<'_> {
                 return if scale == 0 {
                     integer(mantissa)
                 } else {
+                    #[cfg(feature = "bigint")]
+                    if scale > 22 || mantissa.unsigned_abs() > (1u128 << 53) {
+                        return Ok(Value::Flt(klong_core::big::decimal_to_f64(mantissa, scale) as Flt));
+                    }
                     Ok(Value::Flt((mantissa as f64 / 10_f64.powi(i32::from(scale))) as Flt))
                 };
             }

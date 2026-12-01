@@ -13,8 +13,11 @@ import importlib
 import importlib.util
 import importlib.metadata
 import os
+from pathlib import Path
 import re
+import shutil
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -671,6 +674,7 @@ subcommands (kgpy SUBCOMMAND --help lists the options of each):
   lint FILE...          check programs for the classic Klong traps
   check FILE...         check programs against the static profile
   compile c FILE...     compile static-profile programs to C99
+  compile wasm FILE...  compile static-profile programs to WebAssembly
   fpga source FILE...   (experimental) write the HLS source of FPGA kernels
   fpga build [FILE...]  (experimental) build an Alveo U250 bitstream
   fpga status [FILE...] report the progress of the build
@@ -735,6 +739,19 @@ def _compile_c_parser():
     return p
 
 
+def _compile_wasm_parser():
+    p = _leaf_parser('compile wasm', 'Compile FILEs of the static profile to WebAssembly (<name>.wasm, <name>.mjs) '
+                                     'via freestanding C99 in the directory given by -o.')
+    _add_files(p, 'the programs to compile')
+    p.add_argument('-o', '--output', metavar='DIR', help='the directory to write to (default: .)')
+    _add_int64(p)
+    p.add_argument('--float64', action='store_true', help='kg_float is double (the default is float)')
+    p.add_argument('--prefix', metavar='NAME', help='the C prefix of the public names (default: the file name)')
+    p.add_argument('--emit-only', action='store_true',
+                   help='write the freestanding C99 and .mjs loader without invoking clang/wasm-ld')
+    return p
+
+
 def _add_fpga_options(p):
     p.add_argument('--clock-mhz', metavar='N', type=int, default=300, help='the kernel clock in MHz (default: 300)')
     p.add_argument('--lanes', metavar='N', type=int, default=None,
@@ -792,10 +809,12 @@ def _ast_parser():
 
 _LEAVES = {
     ('lint',): _lint_parser, ('check',): _check_parser, ('ast',): _ast_parser,
-    ('compile', 'c'): _compile_c_parser, ('fpga', 'source'): _fpga_source_parser,
+    ('compile', 'c'): _compile_c_parser, ('compile', 'wasm'): _compile_wasm_parser,
+    ('fpga', 'source'): _fpga_source_parser,
     ('fpga', 'build'): _fpga_build_parser, ('fpga', 'status'): _fpga_status_parser,
 }
-_GROUPS = {'compile': {'c': 'compile static-profile programs to C99'},
+_GROUPS = {'compile': {'c': 'compile static-profile programs to C99',
+                       'wasm': 'compile static-profile programs to WebAssembly'},
            'fpga': {'source': '(experimental) write the HLS source of FPGA kernels', 'build': '(experimental) build an Alveo U250 bitstream',
                   'status': 'report the progress of the build'}}
 
@@ -815,6 +834,36 @@ def _check_fpga_options(p, args):
         p.error("--lanes must be 1 or more")
     if args.wrapped and (args.lanes is not None or args.reassociate):
         p.error("--lanes and --reassociate belong to the streamable kernel, not to --wrapped")
+
+
+def _find_kg_binary():
+    env_kg = os.environ.get('KLONG_NATIVE')
+    if env_kg and os.path.isfile(env_kg):
+        return env_kg
+    repo_kg = Path(__file__).resolve().parent.parent / 'native' / 'target' / 'release' / 'kg'
+    if repo_kg.is_file():
+        return str(repo_kg)
+    return shutil.which('kg')
+
+
+def _compile_wasm_delegate(args):
+    kg_bin = _find_kg_binary()
+    if not kg_bin:
+        print('kgpy compile wasm: native `kg` binary not found (build with cargo or set KLONG_NATIVE)', file=sys.stderr)
+        return 2
+    cmd = [kg_bin, 'compile', 'wasm']
+    if args.output:
+        cmd.extend(['-o', args.output])
+    if args.int64:
+        cmd.append('--int64')
+    if args.float64:
+        cmd.append('--float64')
+    if args.prefix:
+        cmd.extend(['--prefix', args.prefix])
+    if args.emit_only:
+        cmd.append('--emit-only')
+    cmd.extend(args.files)
+    return subprocess.run(cmd, check=False).returncode
 
 
 def subcommand_main(argv):
@@ -857,6 +906,8 @@ def subcommand_main(argv):
     if key == ('compile', 'c'):
         return tools.emit_main(args.files, args.output, bits, 64 if args.float64 else 32, args.line_directives,
                                args.prefix, args.dump_ir)
+    if key == ('compile', 'wasm'):
+        return _compile_wasm_delegate(args)
     if key == ('fpga', 'source'):
         _check_fpga_options(p, args)
         return tools.emit_hls_main(args.files, args.output, bits, args.prefix, args.clock_mhz, args.synth,

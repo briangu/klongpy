@@ -16,6 +16,7 @@ validation:
 # Navigation structure
 nav:
   - Home: 'index.md'
+  - Playground: 'playground.md'
   - Learn:
       - Start Here: 'getting-started.md'
       - What Runs Where: 'what-runs-where.md'
@@ -99,6 +100,13 @@ markdown_extensions:
 # google_analytics:
 #   - 'UA-XXXXX-X'
 #   - 'auto'
+
+extra_css:
+  - assets/playground/playground.css
+
+extra_javascript:
+  - path: assets/playground/playground.js
+    type: module
 
 # Versioned docs: each release line is published under its own directory on the
 # gh-pages branch by mike (see .github/workflows/gh-pages.yml); this adds the

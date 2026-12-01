@@ -7,7 +7,6 @@
 //! At strict level 0 the input the legacy grammar accepted is accepted here (KlongPy warns;
 //! warnings are not part of this spike). At level 1 and above each such place is a syntax
 //! error.
-use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -22,6 +21,7 @@ use crate::value::{Dict, Int, Value};
 pub struct Parsed {
     pub tree: Rc<Tree>,
     pub stmts: Vec<NodeId>,
+    pub saw_module: bool,
 }
 
 struct NamedDef {
@@ -39,6 +39,7 @@ pub struct Parser<'a> {
     tree: Tree,
     syms: &'a mut Interner,
     module: &'a mut Option<String>,
+    saw_module: bool,
     strict: u8,
     last_list: Option<(NodeId, usize)>,
     dicts_read: u32,
@@ -105,55 +106,63 @@ pub fn parse_owned(
     stack: Option<(usize, usize)>,
 ) -> Result<Parsed> {
     let _tag = crate::htag::Scope::new(crate::htag::TREE);
+    let saved_module = crate::value::try_opt_str(module.as_deref())?;
     let source = Rc::new(Source { name: crate::value::try_str(name)?, text: alloc::borrow::Cow::Owned(text) });
     let anchor = source.clone();
     let text: &str = &anchor.text;
-    let mut p = Parser {
-        lx: Lexer::new(text, strict == 0),
-        tree: Tree::new(Some(source.clone())),
-        syms,
-        module,
-        strict,
-        last_list: None,
-        dicts_read: 0,
-        depth: 0,
-        max_depth,
-        stack,
-        last_sp: (0, 0),
-        #[cfg(feature = "diag")]
-        rec: false,
-        #[cfg(feature = "diag")]
-        args_sp: Vec::new(),
-        #[cfg(feature = "diag")]
-        prog_sp: Vec::new(),
-    };
-    if p.lx.toks.is_empty() || !p.tree.reserve() {
-        return Err(Error::memory());
-    }
-    let r = p.prog(false).and_then(|stmts| p.finish().map(|_| stmts));
-    // tokens, nodes or names that could not be stored: whatever the parser made of the rest
-    // is meaningless
-    if p.lx.oom || p.tree.oom {
-        p.syms.failure();
-        return Err(Error::memory());
-    }
-    if let Some(e) = p.syms.failure() {
-        return Err(if e.kind == crate::error::Kind::Range { Error::syntax("a name is longer than 255 bytes") } else { e });
-    }
-    match r {
-        Ok(stmts) => {
-            let mut ids = crate::value::try_vec(stmts.len())?;
-            ids.extend(stmts.into_iter().map(NodeId));
-            p.tree.shrink();
-            Ok(Parsed { tree: Rc::new(p.tree), stmts: ids })
+    let res = (|| {
+        let mut p = Parser {
+            lx: Lexer::new(text, strict == 0),
+            tree: Tree::new(Some(source.clone())),
+            syms,
+            module,
+            saw_module: false,
+            strict,
+            last_list: None,
+            dicts_read: 0,
+            depth: 0,
+            max_depth,
+            stack,
+            last_sp: (0, 0),
+            #[cfg(feature = "diag")]
+            rec: false,
+            #[cfg(feature = "diag")]
+            args_sp: Vec::new(),
+            #[cfg(feature = "diag")]
+            prog_sp: Vec::new(),
+        };
+        if p.lx.toks.is_empty() || !p.tree.reserve() {
+            return Err(Error::memory());
         }
-        Err(mut e) => {
-            if e.source.is_none() && e.span.is_some() {
-                e.source = Some(source);
+        let r = p.prog(false).and_then(|stmts| p.finish().map(|_| stmts));
+        // tokens, nodes or names that could not be stored: whatever the parser made of the rest
+        // is meaningless
+        if p.lx.oom || p.tree.oom {
+            p.syms.failure();
+            return Err(Error::memory());
+        }
+        if let Some(e) = p.syms.failure() {
+            return Err(if e.kind == crate::error::Kind::Range { Error::syntax("a name is longer than 255 bytes") } else { e });
+        }
+        match r {
+            Ok(stmts) => {
+                let mut ids = crate::value::try_vec(stmts.len())?;
+                ids.extend(stmts.into_iter().map(NodeId));
+                p.tree.shrink();
+                Ok(Parsed { tree: Rc::new(p.tree), stmts: ids, saw_module: p.saw_module })
             }
-            Err(e)
+            Err(mut e) => {
+                if e.source.is_none() && e.span.is_some() {
+                    e.source = Some(source);
+                }
+                Err(e)
+            }
         }
+    })();
+    if res.is_err() {
+        *module = saved_module;
     }
+    res
 }
 
 /// The next top-level statement of a program, from byte `start` of `source`, parsed on its own: the tokens are those of a window of
@@ -205,18 +214,19 @@ pub fn parse_next(
     }
     #[cfg(feature = "diag")]
     let warned = syms.warnings.len();
+    let mut saved = crate::value::try_opt_str(module.as_deref())?;
     loop {
         let mut wend = start.saturating_add(*window).min(full.len());
         while !full.is_char_boundary(wend) {
             wend -= 1;
         }
         let truncated = wend < full.len();
-        let saved = module.clone();
         let mut p = Parser {
             lx: Lexer::new_window(&full[..wend], start, strict == 0, truncated),
             tree: Tree::new(Some(source.clone())),
             syms: &mut *syms,
             module: &mut *module,
+            saw_module: false,
             strict,
             last_list: None,
             dicts_read: 0,
@@ -239,12 +249,18 @@ pub fn parse_next(
             }
         }
         if p.lx.toks.is_empty() || !p.tree.reserve() {
+            *p.module = saved;
             return Err(Error::memory());
         }
         let r = p.step().and_then(|s| match s {
             Some((_, true)) | None => p.finish().map(|_| s),
             _ => Ok(s),
         });
+        if p.lx.oom || p.tree.oom {
+            p.syms.failure();
+            *p.module = saved;
+            return Err(Error::memory());
+        }
         if truncated && p.lx.touched.get() {
             // the parser reached the end of the window: what it made of it means nothing; undo the module switch and take a larger one
             *p.module = saved;
@@ -253,13 +269,11 @@ pub fn parse_next(
             #[cfg(feature = "diag")]
             syms.warnings.truncate(warned);
             *window = window.saturating_mul(2);
+            saved = crate::value::try_opt_str(module.as_deref())?;
             continue;
         }
-        if p.lx.oom || p.tree.oom {
-            p.syms.failure();
-            return Err(Error::memory());
-        }
         if let Some(e) = p.syms.failure() {
+            *p.module = saved;
             return Err(if e.kind == crate::error::Kind::Range { Error::syntax("a name is longer than 255 bytes") } else { e });
         }
         return match r {
@@ -268,13 +282,20 @@ pub fn parse_next(
                 let end = if last { full.len() } else { p.lx.offset() as usize };
                 let stmt_end = p.lx.end() as usize;
                 let stmt_span = (p.last_sp.0 as usize, p.last_sp.1 as usize);
-                let mut ids = crate::value::try_vec(1)?;
+                let mut ids = match crate::value::try_vec(1) {
+                    Ok(ids) => ids,
+                    Err(e) => {
+                        *p.module = saved;
+                        return Err(e);
+                    }
+                };
                 ids.push(NodeId(q));
                 p.tree.shrink();
                 p.tree.lazy = lazy;
-                Ok(Next { skipped: false, parsed: Some(Parsed { tree: Rc::new(p.tree), stmts: ids }), end, last, stmt_end, stmt_span })
+                Ok(Next { skipped: false, parsed: Some(Parsed { tree: Rc::new(p.tree), stmts: ids, saw_module: p.saw_module }), end, last, stmt_end, stmt_span })
             }
             Err(mut e) => {
+                *p.module = saved;
                 if e.source.is_none() && e.span.is_some() {
                     e.source = Some(source.clone());
                 }
@@ -336,7 +357,7 @@ pub fn read_datum(text: &str, syms: &mut Interner, module: &mut Option<String>, 
 /// `read_datum` that also says whether the object is complete: false when the text ended inside it (an open `[` or `:{`) or exactly where
 /// an atom could go on (`12` may be the start of `123`). A caller that can get more text reads it and tries again.
 pub fn read_datum_ex(text: &str, syms: &mut Interner, module: &mut Option<String>, max_depth: u32, stack: Option<(usize, usize)>) -> Result<Option<(usize, Value, bool)>> {
-    let mut p = Parser { lx: Lexer::new(text, true), tree: Tree::new(None), syms, module, strict: 0, last_list: None, dicts_read: 0, depth: 0, max_depth, stack, last_sp: (0, 0), #[cfg(feature = "diag")] rec: false, #[cfg(feature = "diag")] args_sp: Vec::new(), #[cfg(feature = "diag")] prog_sp: Vec::new() };
+    let mut p = Parser { lx: Lexer::new(text, true), tree: Tree::new(None), syms, module, saw_module: false, strict: 0, last_list: None, dicts_read: 0, depth: 0, max_depth, stack, last_sp: (0, 0), #[cfg(feature = "diag")] rec: false, #[cfg(feature = "diag")] args_sp: Vec::new(), #[cfg(feature = "diag")] prog_sp: Vec::new() };
     if p.lx.toks.is_empty() || !p.tree.reserve() {
         return Err(Error::memory());
     }
@@ -477,8 +498,13 @@ impl<'a> Parser<'a> {
             self.syms.long = true;
             return sym::X;
         }
-        if let Some(Ok(segs)) = sym::qual_segments(v) {
-            return self.qual_sym(v, &segs);
+        match sym::try_qual_segments(v) {
+            Ok(Some(Ok(segs))) => return self.qual_sym(v, &segs),
+            Ok(_) => {}
+            Err(_) => {
+                self.syms.oom = true;
+                return sym::X;
+            }
         }
         self.plain_sym(v)
     }
@@ -491,8 +517,14 @@ impl<'a> Parser<'a> {
             "z" => sym::Z,
             _ => match &*self.module {
                 Some(m) if !v.starts_with('.') => {
-                    // (two names: under the size the allocator treats as sized by data)
-                    let q = format!("{}`{}", v, m);
+                    // (a plain name and a module name separated by backquote, stored in the fallible byte arena)
+                    let Ok(mut q) = crate::value::try_string(v.len() + 1 + m.len()) else {
+                        self.syms.oom = true;
+                        return sym::X;
+                    };
+                    q.push_str(v);
+                    q.push('`');
+                    q.push_str(m);
                     self.syms.intern(&q)
                 }
                 _ => self.syms.intern(v),
@@ -503,7 +535,12 @@ impl<'a> Parser<'a> {
     /// The symbol of `a.b.c` and, recorded with it, the symbol of `a` and the keys `"b"` and `"c"`: `a.b` is `a@"b"` (design point 4).
     fn qual_sym(&mut self, v: &str, segs: &[&str]) -> SymId {
         let base = self.plain_sym(segs[0]);
-        let mut full = String::from(v);
+        let extra = self.module.as_ref().map_or(0, |m| 1 + m.len());
+        let Ok(mut full) = crate::value::try_string(v.len() + extra) else {
+            self.syms.oom = true;
+            return sym::X;
+        };
+        full.push_str(v);
         if let Some(m) = &*self.module {
             full.push('`');
             full.push_str(m);
@@ -531,7 +568,7 @@ impl<'a> Parser<'a> {
         if v.len() > sym::MAX_NAME {
             return Err(Error::syntax("a name is longer than 255 bytes").with_span(span));
         }
-        if let Some(Err(why)) = sym::qual_segments(v) {
+        if let Some(Err(why)) = sym::try_qual_segments(v)? {
             let e = Error::syntax(crate::msg!("{}: {}", v, why)).with_span(span);
             #[cfg(feature = "diag")]
             let e = e.with_hint("a.b means a@\"b\"; a name that starts with a dot (.p, .srv.o) is one name");
@@ -828,7 +865,7 @@ impl<'a> Parser<'a> {
                     if j == sep && !tok.ws {
                         self.keep(&mut arr, NONE.0);
                         #[cfg(feature = "diag")]
-                        asp.push((0, 0));
+                        crate::value::try_push(&mut asp, (0, 0))?;
                     }
                     sep = j + 1;
                     self.lx.pos = sep;
@@ -839,7 +876,7 @@ impl<'a> Parser<'a> {
                     if j == sep && !tok.ws {
                         self.keep(&mut arr, NONE.0);
                         #[cfg(feature = "diag")]
-                        asp.push((0, 0));
+                        crate::value::try_push(&mut asp, (0, 0))?;
                     }
                     break;
                 }
@@ -863,7 +900,7 @@ impl<'a> Parser<'a> {
             let a = self.unsemi(a);
             self.keep(&mut arr, a.0);
             #[cfg(feature = "diag")]
-            asp.push(self.last_sp);
+            crate::value::try_push(&mut asp, self.last_sp)?;
             fresh = false;
         }
         #[cfg(feature = "diag")]
@@ -944,23 +981,23 @@ impl<'a> Parser<'a> {
 
     /// The names a statement declares as locals: a non-empty data list that, leaving out
     /// ";", holds only symbols.
-    fn decl_names(&self, id: NodeId) -> Option<Vec<u32>> {
+    fn decl_names(&self, id: NodeId) -> Result<Option<Vec<u32>>> {
         let v = match self.tree.node(id) {
             Node::Lit(v) if v.is_list() && !v.is_empty() => v,
-            _ => return None,
+            _ => return Ok(None),
         };
         let mut names = Vec::new();
         for i in 0..v.len().unwrap_or(0) {
             match v.item(i) {
-                Value::Sym(s) => names.push(s.0),
+                Value::Sym(s) => crate::value::try_push(&mut names, s.0)?,
                 Value::Str(s) if s.as_str() == ";" => {}
-                _ => return None,
+                _ => return Ok(None),
             }
         }
         if names.is_empty() {
-            None
+            Ok(None)
         } else {
-            Some(names)
+            Ok(Some(names))
         }
     }
 
@@ -991,7 +1028,7 @@ impl<'a> Parser<'a> {
         if let Node::Seq(r) = self.tree.node(a) {
             let r = *r;
             if r.len > 1 {
-                if let Some(names) = self.decl_names(NodeId(self.tree.ids(r)[0])) {
+                if let Some(names) = self.decl_names(NodeId(self.tree.ids(r)[0]))? {
                     self.plain_names(&names, (st, rbrace_end))?;
                     let locals = self.tree.range(&names);
                     let stmts = Range { start: r.start + 1, len: r.len - 1 };
@@ -1004,7 +1041,7 @@ impl<'a> Parser<'a> {
             }
         }
         // The targets of a destructuring that heads the body are locals.
-        a = self.head_destructuring(a);
+        a = self.head_destructuring(a)?;
         let nt = self.tok(j + 1);
         let called = matches!(nt.k, K::LParen | K::CallP) && !nt.ws;
         let node = if called {
@@ -1035,35 +1072,41 @@ impl<'a> Parser<'a> {
         Ok(id)
     }
 
-    fn head_destructuring(&mut self, a: NodeId) -> NodeId {
+    fn head_destructuring(&mut self, a: NodeId) -> Result<NodeId> {
         let (first, stmts, mut names, params, has_params) = match self.tree.node(a) {
             Node::Body { stmts, locals, params, has_params } => {
                 if stmts.len == 0 {
-                    return a;
+                    return Ok(a);
                 }
-                (NodeId(self.tree.ids(*stmts)[0]), Some(*stmts), self.tree.ids(*locals).to_vec(), *params, *has_params)
+                let mut names = crate::value::try_vec(locals.len as usize)?;
+                names.extend_from_slice(self.tree.ids(*locals));
+                (NodeId(self.tree.ids(*stmts)[0]), Some(*stmts), names, *params, *has_params)
             }
             Node::Seq(r) => {
                 if r.len == 0 {
-                    return a;
+                    return Ok(a);
                 }
                 (NodeId(self.tree.ids(*r)[0]), Some(*r), Vec::new(), Range::default(), false)
             }
             _ => (a, None, Vec::new(), Range::default(), false),
         };
         if !Tree::is_real(first) {
-            return a;
+            return Ok(a);
         }
         let targets = match self.tree.node(first) {
             Node::Dyad { op, l, .. } if self.syms.name(*op) == "::" && Tree::is_real(*l) => match self.tree.node(*l) {
-                Node::Destructure(r) => self.tree.ids(*r).to_vec(),
-                _ => return a,
+                Node::Destructure(r) => {
+                    let mut out = crate::value::try_vec(r.len as usize)?;
+                    out.extend_from_slice(self.tree.ids(*r));
+                    out
+                }
+                _ => return Ok(a),
             },
-            _ => return a,
+            _ => return Ok(a),
         };
         for t in targets {
             if !names.contains(&t) && self.syms.qual_base(SymId(t)).is_none() {
-                names.push(t);
+                crate::value::try_push(&mut names, t)?;
             }
         }
         let stmts = match stmts {
@@ -1071,7 +1114,7 @@ impl<'a> Parser<'a> {
             None => self.tree.range(&[a.0]),
         };
         let locals = self.tree.range(&names);
-        self.add(Node::Body { stmts, locals, params, has_params }, (0, 0))
+        Ok(self.add(Node::Body { stmts, locals, params, has_params }, (0, 0)))
     }
 
     // ----- assignment targets ---------------------------------------
@@ -1120,7 +1163,7 @@ impl<'a> Parser<'a> {
                             why = Some(crate::msg!("{} is named twice", v));
                         }
                     }
-                    names.push(v);
+                    crate::value::try_push(&mut names, v)?;
                 }
                 K::LBrack => {
                     why = Some("nested lists are not supported".to_string());
@@ -1173,7 +1216,8 @@ impl<'a> Parser<'a> {
         if self.lx.text.as_bytes().get(start) == Some(&b'{') {
             return Ok(None);
         }
-        let params = self.tree.ids(args).to_vec();
+        let mut params = crate::value::try_vec(args.len as usize)?;
+        params.extend_from_slice(self.tree.ids(args));
         for &q in &params {
             if q == NONE.0 || !matches!(self.tree.node(NodeId(q)), Node::Sym(_)) {
                 return Ok(None);
@@ -1182,13 +1226,13 @@ impl<'a> Parser<'a> {
         if params.len() > u8::MAX as usize {
             return Err(Error::arity("a named function has more than 255 parameters").with_span((st, lend)));
         }
-        let ids: Vec<u32> = params
-            .iter()
-            .map(|&q| match self.tree.node(NodeId(q)) {
+        let mut ids = crate::value::try_vec(params.len())?;
+        for &q in &params {
+            ids.push(match self.tree.node(NodeId(q)) {
                 Node::Sym(s) => s.0,
                 _ => 0,
-            })
-            .collect();
+            });
+        }
         self.plain_names(&ids, (st, lend))?;
         let mut why = None;
         for (i, &s) in ids.iter().enumerate() {
@@ -1215,13 +1259,17 @@ impl<'a> Parser<'a> {
         if let Some((list, j)) = self.last_list {
             if list == a {
                 if self.destructure_ok(j)? {
-                    let names: Vec<u32> = match self.tree.node(a) {
-                        Node::Lit(v) => (0..v.len().unwrap_or(0))
-                            .filter_map(|i| match v.item(i) {
-                                Value::Sym(s) => Some(s.0),
-                                _ => None,
-                            })
-                            .collect(),
+                    let names = match self.tree.node(a) {
+                        Node::Lit(v) => {
+                            let len = v.len().unwrap_or(0);
+                            let mut out = crate::value::try_vec(len)?;
+                            for i in 0..len {
+                                if let Value::Sym(s) = v.item(i) {
+                                    out.push(s.0);
+                                }
+                            }
+                            out
+                        }
                         _ => Vec::new(),
                     };
                     let r = self.tree.range(&names);
@@ -1318,7 +1366,7 @@ impl<'a> Parser<'a> {
     /// The first `{` token between token indexes `j0` and `j1` that sits directly inside a `[ ]` list literal (which holds data, so the `{`
     /// starts no function), or `None`. `[;...]` lists and index brackets are not list literals.
     #[cfg(feature = "diag")]
-    fn brace_in_list(&mut self, j0: usize, j1: usize) -> Option<usize> {
+    fn brace_in_list(&mut self, j0: usize, j1: usize) -> Result<Option<usize>> {
         let mut stack: Vec<(K, usize)> = Vec::new();
         let mut i = j0;
         while i <= j1 {
@@ -1333,19 +1381,19 @@ impl<'a> Parser<'a> {
                         let index = matches!(prev, Some(K::Name | K::QName | K::RBrack | K::RParen | K::RBrace)) && !self.tok(b).ws;
                         let decl = prev == Some(K::LBrace) && matches!(self.kind(b + 1), K::Name | K::QName);
                         if !index && !decl {
-                            return Some(i);
+                            return Ok(Some(i));
                         }
                     }
                 }
-                stack.push((k, i));
+                crate::value::try_push(&mut stack, (k, i))?;
             } else if matches!(k, K::LParen | K::CallP | K::LBrack | K::Cond | K::Dict) {
-                stack.push((k, i));
+                crate::value::try_push(&mut stack, (k, i))?;
             } else if matches!(k, K::RParen | K::RBrack | K::RBrace) {
                 stack.pop();
             }
             i += 1;
         }
-        None
+        Ok(None)
     }
 
     /// Finish `f(a;b)::{...}`: the right side `r` (read from token `rj` on) must be a function
@@ -1355,7 +1403,7 @@ impl<'a> Parser<'a> {
             (true, Some(Node::Fn { a, has_args: false, .. })) => *a,
             _ => {
                 #[cfg(feature = "diag")]
-                if let Some(b) = self.brace_in_list(rj, self.lx.pos) {
+                if let Some(b) = self.brace_in_list(rj, self.lx.pos)? {
                     let t = self.tok(b);
                     return Err(Error::syntax("a { inside a [ ] list is not a function: a list holds data")
                         .with_span((t.start, t.end))
@@ -1690,7 +1738,7 @@ impl<'a> Parser<'a> {
                 let expr = self.unsemi(expr);
                 self.keep(&mut r, expr.0);
                 #[cfg(feature = "diag")]
-                esp.push(self.last_sp);
+                crate::value::try_push(&mut esp, self.last_sp)?;
             }
             j = self.skip_nl(self.lx.pos);
             match self.kind(j) {
@@ -1745,7 +1793,7 @@ impl<'a> Parser<'a> {
                 }
                 let expr = self.expr(true)?;
                 #[cfg(feature = "diag")]
-                dsp.push(self.last_sp);
+                crate::value::try_push(&mut dsp, self.last_sp)?;
                 let expr = self.unsemi(expr);
                 self.keep(&mut r, expr.0);
                 let tok = skip(self);
@@ -1805,13 +1853,40 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_module(&mut self, args: &[u32]) {
+        self.saw_module = true;
         let name = match args.first() {
             Some(&q) if q != NONE.0 => match self.tree.node(NodeId(q)) {
-                Node::Sym(s) | Node::QSym(s) => Some(self.syms.name(*s).split('`').next().unwrap_or("").to_string()),
+                Node::Sym(s) | Node::QSym(s) => {
+                    let base = self.syms.name(*s).split('`').next().unwrap_or("");
+                    match crate::value::try_str(base) {
+                        Ok(name) => Some(name),
+                        Err(_) => {
+                            self.syms.oom = true;
+                            None
+                        }
+                    }
+                }
                 Node::Lit(Value::Int(0)) => None,
-                Node::Lit(Value::Int(i)) => Some(format!("{}", i)),
+                Node::Lit(Value::Int(i)) => {
+                    let mut buf = crate::fmt::Checked::default();
+                    let _ = core::fmt::Write::write_fmt(&mut buf, format_args!("{}", i));
+                    if buf.oom {
+                        self.syms.oom = true;
+                        None
+                    } else {
+                        Some(buf.text)
+                    }
+                }
                 Node::Lit(v) if v.is_empty() => None,
-                Node::Lit(Value::Str(s)) if s.as_str().len() <= crate::sym::MAX_NAME => Some(String::from(s.as_str())),
+                Node::Lit(Value::Str(s)) if s.as_str().len() <= crate::sym::MAX_NAME => {
+                    match crate::value::try_str(s.as_str()) {
+                        Ok(name) => Some(name),
+                        Err(_) => {
+                            self.syms.oom = true;
+                            None
+                        }
+                    }
+                }
                 Node::Lit(Value::Str(_)) => {
                     self.syms.long = true;
                     None
@@ -2153,7 +2228,7 @@ impl<'a> Parser<'a> {
             }
             self.keep(arr, q.0);
             #[cfg(feature = "diag")]
-            psp.push(self.last_sp);
+            crate::value::try_push(psp, self.last_sp)?;
             let mut j = self.lx.pos;
             if ign {
                 j = self.skip_nl(j);
@@ -2244,7 +2319,12 @@ impl<'a> Parser<'a> {
                 self.issue("unterminated-string", "unterminated string: the closing \" is missing".to_string(), (t.start, t.end), hint, Some(TO_END))?;
             }
         }
-        let comments: Vec<(u32, u32)> = self.lx.trivia.iter().filter(|c| c.unterminated).map(|c| (c.start, c.end)).collect();
+        let mut comments: Vec<(u32, u32)> = Vec::new();
+        for c in &self.lx.trivia {
+            if c.unterminated {
+                crate::value::try_push(&mut comments, (c.start, c.end))?;
+            }
+        }
         for (a, b) in comments {
             self.issue("unterminated-comment", "unterminated comment: the closing \" is missing".to_string(), (a, b), None, Some(TO_END))?;
         }

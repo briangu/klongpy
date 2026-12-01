@@ -65,6 +65,12 @@ typedef float kg_float;
 #define KG_NAN ((kg_float)(KG_INF - KG_INF))
 #endif
 
+#if defined(__wasm__) && (defined(__clang__) || defined(__GNUC__))
+#define KG_IMPORT(mod, name) __attribute__((import_module(mod), import_name(name)))
+#else
+#define KG_IMPORT(mod, name)
+#endif
+
 /* ---- policies ----------------------------------------------------------- */
 
 #ifndef KG_BOUNDS
@@ -107,6 +113,12 @@ void kg_trap(int code, int line) {
     (void)line;
     KG_TRAP_FLAG |= 1u << (unsigned)code;
 }
+#elif defined(KG_RT_IMPLEMENTATION) && !defined(KG_NO_DEFAULT_TRAP) && defined(__wasm__)
+KG_WEAK void kg_trap(int code, int line) {
+    (void)code;
+    (void)line;
+    __builtin_trap();
+}
 #elif defined(KG_RT_IMPLEMENTATION) && !defined(KG_NO_DEFAULT_TRAP) && (defined(__GNUC__) || defined(__clang__))
 KG_WEAK void kg_trap(int code, int line) {
     (void)code;
@@ -116,11 +128,13 @@ KG_WEAK void kg_trap(int code, int line) {
 }
 #endif
 
-/* ---- freestanding memcpy and memset -------------------------------------- */
+/* ---- freestanding memcpy, memset, memmove, memcmp ------------------------ */
 
 #if defined(KG_RT_IMPLEMENTATION) && defined(KG_FREESTANDING) && !defined(KG_NO_MEM_BUILTINS)
 void *memcpy(void *dst, const void *src, size_t n);
 void *memset(void *dst, int c, size_t n);
+void *memmove(void *dst, const void *src, size_t n);
+int memcmp(const void *a, const void *b, size_t n);
 /* The empty asm statement keeps the compiler from turning the loop back into a call of the function itself. */
 #if defined(__GNUC__) || defined(__clang__)
 #define KG_NO_IDIOM() __asm__("")
@@ -143,6 +157,37 @@ KG_WEAK void *memset(void *dst, int c, size_t n) {
         KG_NO_IDIOM();
     }
     return dst;
+}
+KG_WEAK void *memmove(void *dst, const void *src, size_t n) {
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    if ((uintptr_t)d < (uintptr_t)s) {
+        while (n--) {
+            *d++ = *s++;
+            KG_NO_IDIOM();
+        }
+    } else if ((uintptr_t)d > (uintptr_t)s) {
+        d += n;
+        s += n;
+        while (n--) {
+            *--d = *--s;
+            KG_NO_IDIOM();
+        }
+    }
+    return dst;
+}
+KG_WEAK int memcmp(const void *a, const void *b, size_t n) {
+    const unsigned char *p = (const unsigned char *)a;
+    const unsigned char *q = (const unsigned char *)b;
+    while (n--) {
+        if (*p != *q) {
+            return (int)*p - (int)*q;
+        }
+        p++;
+        q++;
+        KG_NO_IDIOM();
+    }
+    return 0;
 }
 #endif
 

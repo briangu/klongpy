@@ -48,10 +48,12 @@ fn run(rt: &mut Runtime<Board>, text: &str) -> Result<String, Kind> {
     }
 }
 
+#[cfg(feature = "files")]
 fn out(rt: &mut Runtime<Board>) -> String {
     String::from_utf8(std::mem::take(&mut rt.shared.platform.borrow_mut().out)).expect("utf-8")
 }
 
+#[cfg(feature = "files")]
 #[test]
 fn files_round_trip() {
     let mut rt = rt();
@@ -64,6 +66,7 @@ fn files_round_trip() {
     assert_eq!(out(&mut rt), "");
 }
 
+#[cfg(feature = "files")]
 #[test]
 fn console_functions() {
     let mut rt = rt();
@@ -75,6 +78,7 @@ fn console_functions() {
     assert_eq!(run(&mut rt, ".rs(\"[1 :a \"\"s\"\"]\")"), Ok("[1 :a \"s\"]".into()));
 }
 
+#[cfg(feature = "files")]
 #[test]
 fn load_is_all_or_nothing() {
     let mut rt = rt();
@@ -88,7 +92,7 @@ fn load_is_all_or_nothing() {
     assert_eq!(run(&mut rt, ".l(\"nowhere\")"), Err(Kind::System));
 }
 
-#[cfg(feature = "lib")]
+#[cfg(all(feature = "lib", feature = "files"))]
 #[test]
 fn the_library_is_in_the_image() {
     let mut rt = rt();
@@ -279,7 +283,14 @@ fn json_functions() {
         (".unjson(\"[1,9223372036854775808]\")", Ok("[1 9223372036854775808]")),
         #[cfg(feature = "bigint")]
         (".unjson(\"-9223372036854775809\")", Ok("-9223372036854775809")),
+        #[cfg(any(not(feature = "int32"), feature = "bigint"))]
         (".unjson(\"-9223372036854775808\")", Ok("-9223372036854775808")),
+        #[cfg(all(feature = "int32", not(feature = "bigint")))]
+        (".unjson(\"-9223372036854775808\")", Err(Kind::Range)),
+        #[cfg(all(feature = "int32", not(feature = "bigint")))]
+        (".unjson(\"-2147483648\")", Ok("-2147483648")),
+        #[cfg(all(feature = "int32", not(feature = "bigint")))]
+        (".unjson(\"2147483648\")", Err(Kind::Range)),
         (".unjson(\"\"\"\\ud800\"\"\")", Err(Kind::Range)),
         (".unjson(\"\"\"\\ude00\"\"\")", Err(Kind::Range)),
         (".unjson(\"\"\"\\ud83d\\ude00\"\"\")", Ok("\"😀\"")),
@@ -296,6 +307,7 @@ fn json_functions() {
     assert_eq!((e.kind, &*e.message), (Kind::Type, ".json: a symbol has no JSON form at key \"a\" at index 1"));
 }
 
+#[cfg(feature = "files")]
 #[test]
 fn load_finds_a_file_next_to_the_program() {
     let mut rt = rt();
@@ -322,7 +334,7 @@ fn load_finds_a_file_next_to_the_program() {
     assert_eq!(run(&mut rt, ".l(\"only\");inc(1)"), Ok("8".into()));
 }
 
-#[cfg(feature = "diag")]
+#[cfg(all(feature = "diag", feature = "files"))]
 #[test]
 fn load_names_the_places_it_looked() {
     let mut rt = rt();
@@ -349,6 +361,7 @@ fn the_current_module_is_named() {
     assert_eq!(rt.interp.current_module(), None);
 }
 
+#[cfg(feature = "files")]
 #[test]
 fn read_takes_one_object_and_leaves_the_rest() {
     let mut rt = rt();
@@ -365,6 +378,7 @@ fn read_takes_one_object_and_leaves_the_rest() {
     assert_eq!(run(&mut rt, ".mi()"), Ok("0".into()));
 }
 
+#[cfg(feature = "files")]
 #[test]
 fn read_on_the_console_asks_for_no_more_than_the_object_needs() {
     let mut rt = rt();

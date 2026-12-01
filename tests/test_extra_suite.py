@@ -394,11 +394,11 @@ zop([
     @requires_strings
     def test_scan_converge(self):
         klong = KlongInterpreter()
-        r = klong('{(x+2%x)%2}\~2')
+        r = klong(r'{(x+2%x)%2}\~2')
         e = np.asarray([2.        , 1.5       , 1.41666667, 1.41421569])
         self.assertTrue(np.isclose(klong._backend.to_numpy(r),e).all())  # to_numpy: a tensor on any device
 
-        r = klong(',/\~["a" ["b"] "c"]')
+        r = klong(r',/\~["a" ["b"] "c"]')
         e = np.asarray([["a",["b"],"c"],["a","b","c"],"abc"],dtype=object)
         x = r
         self.assertTrue(rec_flatten(rec_fn2(e,x, lambda a,b: a == b)).all())

@@ -1017,3 +1017,246 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(any(test, kani), not(feature = "bigint")))]
+mod joint_interp_step {
+    use super::*;
+    use alloc::{boxed::Box, vec};
+    use core::cell::Cell;
+    use klong_core::tree::{Node, NodeId, Range, Tree};
+    use klong_core::value::{Arr, Func};
+    use klong_core::{sym, Config, Kind, NoHooks, SymId};
+
+    pub(super) fn run_joint_interp_step_check(
+        ip: &mut Interp,
+        outer_x: Int,
+        total: Int,
+        price: Int,
+        quantity: Int,
+        packed: bool,
+    ) {
+        for name in ["x", "y", "z", ".f"] {
+            if ip.syms.lookup(name).is_none() {
+                ip.syms.intern(name);
+            }
+        }
+        register(ip);
+
+        let add_sym = ip.syms.lookup(".exactadd").expect(".exactadd registered");
+        let mul_sym = ip.syms.lookup(".exactmul").expect(".exactmul registered");
+        let total_sym = ip.syms.intern("total");
+        let row_sym = ip.syms.intern("row");
+        let outer_x_sym = ip.syms.intern("outer_x");
+        let at_op = SymId(sym::FIRST_OP + 12); // "@"
+
+        let mut step_tree = Tree::new(None);
+        step_tree.nodes = vec![
+            Node::Lit(Value::Int(0)),
+            Node::Lit(Value::Int(1)),
+            Node::Sym(total_sym),
+            Node::Sym(row_sym),
+            Node::Dyad {
+                op: at_op,
+                l: NodeId(3),
+                r: NodeId(0),
+                missing: false,
+            },
+            Node::Dyad {
+                op: at_op,
+                l: NodeId(3),
+                r: NodeId(1),
+                missing: false,
+            },
+            Node::Sym(mul_sym),
+            Node::Fn {
+                a: NodeId(6),
+                args: Range { start: 0, len: 2 },
+                has_args: true,
+                arity: 2,
+                call: true,
+                literal: false,
+            },
+            Node::Sym(add_sym),
+            Node::Fn {
+                a: NodeId(8),
+                args: Range { start: 2, len: 2 },
+                has_args: true,
+                arity: 2,
+                call: true,
+                literal: false,
+            },
+            Node::Body {
+                stmts: Range { start: 4, len: 1 },
+                locals: Range { start: 0, len: 0 },
+                params: Range { start: 5, len: 2 },
+                has_params: true,
+            },
+            Node::Fn {
+                a: NodeId(10),
+                args: Range { start: 0, len: 0 },
+                has_args: false,
+                arity: 2,
+                call: false,
+                literal: false,
+            },
+        ];
+        step_tree.spans = vec![(0, 0); step_tree.nodes.len()];
+        step_tree.extra = vec![4, 5, 2, 7, 9, total_sym.0, row_sym.0];
+        let step_tree = Rc::new(step_tree);
+        let step_fn = Value::Fn(Rc::new(Func::code(step_tree, NodeId(11))));
+
+        let observed = Rc::new(Cell::new((false, 0 as Int)));
+        let observed_ref = Rc::clone(&observed);
+        let step_for_catch = step_fn.clone();
+        ip.register(
+            ".catchstep",
+            2,
+            Rc::new(move |ip: &mut Interp, args: &[Value]| {
+                assert_eq!(args.len(), 2);
+                let snap_before = ip.frame_state_snapshot();
+                let shadow_before = ip.shadow_sum();
+                let res = ip.apply(&step_for_catch, args.to_vec(), None);
+                assert_eq!(ip.frame_state_snapshot(), snap_before);
+                assert_eq!(ip.shadow_sum(), shadow_before);
+                match res {
+                    Ok(Value::Int(v)) => {
+                        observed_ref.set((true, v));
+                        Ok(Value::Int(1))
+                    }
+                    Err(e) if e.kind == Kind::Range => {
+                        observed_ref.set((false, 0));
+                        Ok(Value::Int(0))
+                    }
+                    Ok(_) => panic!("unexpected non-integer step result"),
+                    Err(_) => panic!("unexpected non-range step error"),
+                }
+            }),
+        );
+        let catch_sym = ip.syms.lookup(".catchstep").expect(".catchstep registered");
+
+        let mut outer_tree = Tree::new(None);
+        outer_tree.nodes = vec![
+            Node::Sym(outer_x_sym),
+            Node::Sym(total_sym),
+            Node::Sym(row_sym),
+            Node::Sym(catch_sym),
+            Node::Fn {
+                a: NodeId(3),
+                args: Range { start: 0, len: 2 },
+                has_args: true,
+                arity: 2,
+                call: true,
+                literal: false,
+            },
+            Node::Body {
+                stmts: Range { start: 2, len: 2 },
+                locals: Range { start: 0, len: 0 },
+                params: Range { start: 4, len: 3 },
+                has_params: true,
+            },
+            Node::Fn {
+                a: NodeId(5),
+                args: Range { start: 0, len: 0 },
+                has_args: false,
+                arity: 3,
+                call: false,
+                literal: false,
+            },
+        ];
+        outer_tree.spans = vec![(0, 0); outer_tree.nodes.len()];
+        outer_tree.extra = vec![1, 2, 4, 0, outer_x_sym.0, total_sym.0, row_sym.0];
+        let outer_tree = Rc::new(outer_tree);
+        let outer_fn = Value::Fn(Rc::new(Func::code(outer_tree, NodeId(6))));
+
+        let make_row = || {
+            if packed {
+                let history = Value::Ints(Rc::new(Arr::shaped(vec![price, quantity], &[1, 2])));
+                history.item(0)
+            } else {
+                Value::raw_list(vec![Value::Int(price), Value::Int(quantity)]).unwrap()
+            }
+        };
+
+        let expected = price
+            .checked_mul(quantity)
+            .and_then(|prod| total.checked_add(prod));
+
+        let snap0 = ip.frame_state_snapshot();
+        let shadow0 = ip.shadow_sum();
+
+        // 1. Direct Interp::apply(&step, [total, row])
+        let direct = core::mem::ManuallyDrop::new(
+            ip.apply(&step_fn, vec![Value::Int(total), make_row()], None),
+        );
+        assert_eq!(ip.frame_state_snapshot(), snap0);
+        assert_eq!(ip.shadow_sum(), shadow0);
+        match (expected, &*direct) {
+            (Some(v), Ok(Value::Int(got))) => assert_eq!(*got, v),
+            (None, Err(e)) => assert_eq!(e.kind, Kind::Range),
+            _ => panic!("direct Interp::apply(&step) mismatched checked arithmetic"),
+        }
+
+        // 2. Nested inside enclosing outer(outer_x; total; row) frame
+        let outer_res = core::mem::ManuallyDrop::new(ip.apply(
+            &outer_fn,
+            vec![Value::Int(outer_x), Value::Int(total), make_row()],
+            None,
+        ));
+        let Ok(Value::Int(x)) = &*outer_res else {
+            panic!("outer wrapper catches Range unwind and reads outer_x");
+        };
+        assert_eq!(*x, outer_x);
+        assert_eq!(ip.frame_state_snapshot(), snap0);
+        assert_eq!(ip.shadow_sum(), shadow0);
+        match expected {
+            Some(v) => assert_eq!(observed.get(), (true, v)),
+            None => assert_eq!(observed.get(), (false, 0)),
+        }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn joint_interp_step_call_and_unwind_preserve_outer_slots_smoke() {
+        let mut ip = Interp::new(
+            Config {
+                strict: 2,
+                ..Config::default()
+            },
+            Box::new(NoHooks),
+        );
+        for packed in [true, false] {
+            for (outer_x, total, price, quantity) in [
+                (42, 0, 10, 5),
+                (-99, 100, -7, 3),
+                (777, 0, Int::MAX, 2),
+                (-888, Int::MAX, 1, 1),
+                (123, Int::MIN, -1, 1),
+            ] {
+                run_joint_interp_step_check(&mut ip, outer_x, total, price, quantity, packed);
+            }
+        }
+    }
+
+    #[cfg(kani)]
+    fn omit_text(_: &mut dyn core::fmt::Write, _: core::fmt::Arguments<'_>) -> core::fmt::Result {
+        Ok(())
+    }
+
+    #[cfg(kani)]
+    #[kani::proof]
+    #[kani::stub(klong_core::sym::Interner::new, klong_core::sym::Interner::empty_for_verification)]
+    #[kani::stub(core::fmt::write, omit_text)]
+    #[kani::unwind(20)]
+    fn joint_interp_step_call_and_unwind_preserve_outer_slots() {
+        let (outer_x, total, price, quantity): (Int, Int, Int, Int) = kani::any();
+        let packed: bool = kani::any();
+        let mut owned = core::mem::ManuallyDrop::new(Interp::new(
+            Config {
+                strict: 2,
+                ..Config::default()
+            },
+            Box::new(NoHooks),
+        ));
+        run_joint_interp_step_check(&mut owned, outer_x, total, price, quantity, packed);
+    }
+}

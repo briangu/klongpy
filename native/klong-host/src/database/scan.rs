@@ -7,7 +7,7 @@ use core::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 use klong_core::{error::Result, table::Table, Error, Interp, Value};
-use std::{boxed::Box, format, sync::Arc, vec::Vec};
+use std::{boxed::Box, sync::Arc, vec::Vec};
 use std::{ffi::CString, sync::Mutex};
 
 pub(super) struct Relation {
@@ -52,8 +52,18 @@ impl Column {
     fn from_value(ip: &Interp, v: &Value, start: usize, end: usize, previous_type: Option<db::duckdb_type>) -> Result<Self> {
         let mut nulls = Vec::new();
         let data = match v {
-            Value::Ints(a) if a.rank() == 1 => Data::Int(a.data[start..end].iter().map(|&x| x as i64).collect()),
-            Value::Flts(a) if a.rank() == 1 => Data::Float(a.data[start..end].iter().map(|&x| x as f64).collect()),
+            Value::Ints(a) if a.rank() == 1 => {
+                let slice = &a.data[start..end];
+                let mut out = klong_core::value::try_vec(slice.len())?;
+                out.extend(slice.iter().map(|&x| x as i64));
+                Data::Int(out)
+            }
+            Value::Flts(a) if a.rank() == 1 => {
+                let slice = &a.data[start..end];
+                let mut out = klong_core::value::try_vec(slice.len())?;
+                out.extend(slice.iter().map(|&x| x as f64));
+                Data::Float(out)
+            }
             Value::List(list) => {
                 let items = &list[start..end];
                 let ty = match items.iter().find(|v| !matches!(v, Value::Undefined)) {
@@ -64,23 +74,23 @@ impl Column {
                     _ => return Err(Error::typ("unsupported SQL column value")),
                 };
                 let mut result = match ty {
-                    db::DUCKDB_TYPE_DUCKDB_TYPE_VARCHAR => Data::Text(TextColumn::default()),
-                    db::DUCKDB_TYPE_DUCKDB_TYPE_DOUBLE => Data::Float(Vec::with_capacity(items.len())),
-                    _ => Data::Int(Vec::with_capacity(items.len())),
+                    db::DUCKDB_TYPE_DUCKDB_TYPE_VARCHAR => Data::Text(TextColumn::with_capacity(items.len())?),
+                    db::DUCKDB_TYPE_DUCKDB_TYPE_DOUBLE => Data::Float(klong_core::value::try_vec(items.len())?),
+                    _ => Data::Int(klong_core::value::try_vec(items.len())?),
                 };
                 for (i, item) in items.iter().enumerate() {
                     if matches!(item, Value::Undefined) {
-                        nulls.push(start + i);
+                        klong_core::value::try_push(&mut nulls, start + i)?;
                     }
                     match (&mut result, item) {
-                        (Data::Text(col), Value::Str(s)) => col.push(s.as_str()),
-                        (Data::Text(col), Value::Char(c)) => col.push(c.encode_utf8(&mut [0; 4])),
-                        (Data::Text(col), Value::Sym(s)) => col.push(ip.syms.name(*s)),
-                        (Data::Text(col), Value::Undefined) => col.push(""),
-                        (Data::Int(col), Value::Int(i)) => col.push(*i as i64),
-                        (Data::Int(col), Value::Undefined) => col.push(0),
-                        (Data::Float(col), Value::Flt(x)) => col.push(*x as f64),
-                        (Data::Float(col), Value::Undefined) => col.push(0.0),
+                        (Data::Text(col), Value::Str(s)) => col.push(s.as_str())?,
+                        (Data::Text(col), Value::Char(c)) => col.push(c.encode_utf8(&mut [0; 4]))?,
+                        (Data::Text(col), Value::Sym(s)) => col.push(ip.syms.name(*s))?,
+                        (Data::Text(col), Value::Undefined) => col.push("")?,
+                        (Data::Int(col), Value::Int(i)) => klong_core::value::try_push(col, *i as i64)?,
+                        (Data::Int(col), Value::Undefined) => klong_core::value::try_push(col, 0)?,
+                        (Data::Float(col), Value::Flt(x)) => klong_core::value::try_push(col, *x as f64)?,
+                        (Data::Float(col), Value::Undefined) => klong_core::value::try_push(col, 0.0)?,
                         _ => return Err(Error::typ("SQL column has incompatible cell types")),
                     }
                 }
@@ -91,18 +101,34 @@ impl Column {
         Ok(Self { data, nulls })
     }
 
-    // The caller has validated every column before appending any of them.
-    fn append(&mut self, other: Column, conn: &Connection) {
+    fn reserve_append(&mut self, other: &Column) -> Result<()> {
+        self.nulls
+            .try_reserve(other.nulls.len())
+            .map_err(|_| Error::memory())?;
+        match (&mut self.data, &other.data) {
+            (Data::Int(a), Data::Int(b)) => a.try_reserve(b.len()).map_err(|_| Error::memory()),
+            (Data::Float(a), Data::Float(b)) => a.try_reserve(b.len()).map_err(|_| Error::memory()),
+            (Data::Text(a), Data::Text(b)) => a.reserve_append(b),
+            _ => unreachable!("validated column types"),
+        }
+    }
+
+    // The caller has validated and reserved every column before appending any of them.
+    fn append_reserved(&mut self, other: Column) {
         self.nulls.extend(other.nulls);
         match (&mut self.data, other.data) {
             (Data::Int(a), Data::Int(b)) => a.extend(b),
             (Data::Float(a), Data::Float(b)) => a.extend(b),
-            (Data::Text(a), Data::Text(b)) => {
-                a.append(b);
-                a.encode_pages(conn, &self.nulls);
-            }
+            (Data::Text(a), Data::Text(b)) => a.append_reserved(b),
             _ => unreachable!("validated column types"),
         }
+    }
+
+    fn encode_pages(&mut self, conn: &Connection) -> Result<()> {
+        if let Data::Text(text) = &mut self.data {
+            text.encode_pages(conn, &self.nulls)?;
+        }
+        Ok(())
     }
 
     fn can_extend_idle(&self, additional: usize, size: usize) -> bool {
@@ -164,15 +190,13 @@ impl Column {
 
 fn snapshot(conn: &Connection, v: &Value, ip: &Interp) -> Result<(u64, Arc<Snapshot>)> {
     let t = Table::from_value(v).ok_or_else(|| Error::typ(".db expects table values"))?.materialized_data()?;
-    let mut columns = Vec::new();
+    let mut columns = klong_core::value::try_vec(t.columns().len())?;
     for (name, value) in t.columns() {
         let Value::Str(name) = name else {
             return Err(Error::typ("invalid column name"));
         };
         let mut col = Column::from_value(ip, value, 0, t.row_count(), None)?;
-        if let Data::Text(text) = &mut col.data {
-            text.encode_pages(conn, &col.nulls);
-        }
+        col.encode_pages(conn)?;
         columns.push((cstring(name.as_str())?, col));
     }
     Ok((t.revision(), Arc::new(Snapshot { rows: t.row_count(), columns })))
@@ -185,7 +209,9 @@ impl Relation {
         // Every .db(dictionary) has a private catalog. The quoted function and view
         // live in distinct namespaces while the generated name avoids user input in a call.
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let scan_name = format!("kg_table_scan_{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut scan_name = klong_core::value::try_string(36)?;
+        let _ = core::fmt::Write::write_fmt(&mut scan_name, format_args!("kg_table_scan_{id}"));
         let c_name = cstring(&scan_name)?;
         unsafe {
             let mut function = db::duckdb_create_table_function();
@@ -203,8 +229,9 @@ impl Relation {
                 return Err(Error::system("could not register SQL table"));
             }
         }
-        let quoted = name.replace('"', "\"\"");
-        conn.query(&format!("CREATE TEMP VIEW \"{quoted}\" AS SELECT * FROM {scan_name}()"))?;
+        let quoted = super::quote_ident(name)?;
+        let sql = super::join_sql(&["CREATE TEMP VIEW ", &quoted, " AS SELECT * FROM ", &scan_name, "()"])?;
+        conn.query(&sql)?;
         Ok(Self { value: value.clone(), revision, defer_idle: false, shared })
     }
     /// Prepare at most one complete vector's worth of rows. Incompatible
@@ -298,16 +325,23 @@ impl Published {
         if table.columns().len() != current.columns.len() {
             return Ok(false);
         }
-        let suffix = table.columns().iter().zip(&current.columns)
-            .map(|((_, v), (_, old))| Column::from_value(ip, v, current.rows, end, Some(old.sql_type())))
-            .collect::<Result<Vec<_>>>()?;
+        let mut suffix = klong_core::value::try_vec(table.columns().len())?;
+        for ((_, v), (_, old)) in table.columns().iter().zip(&current.columns) {
+            suffix.push(Column::from_value(ip, v, current.rows, end, Some(old.sql_type()))?);
+        }
         if suffix.iter().zip(&current.columns).any(|(a, (_, b))| a.sql_type() != b.sql_type()) {
             return Ok(false);
         }
+        for ((_, col), tail) in current.columns.iter_mut().zip(&suffix) {
+            col.reserve_append(tail)?;
+        }
         for ((_, col), tail) in current.columns.iter_mut().zip(suffix) {
-            col.append(tail, conn);
+            col.append_reserved(tail);
         }
         current.rows = end;
+        for (_, col) in &mut current.columns {
+            col.encode_pages(conn)?;
+        }
         Ok(true)
     }
 }

@@ -6,7 +6,7 @@ use crate::cli::render;
 use crate::fixed as fx;
 use crate::infer::{lower, Fail, StageValue};
 use crate::ir::{dump, Program, V};
-use crate::sig::{parse_type, Ty, C_KEYWORDS};
+use crate::sig::{c_identifier, parse_type, Ty, C_KEYWORDS};
 use klong_core::tree::Tree;
 use klong_core::value::{Arr, WILDCARD};
 use klong_core::{Config, Error, Value};
@@ -495,6 +495,312 @@ pub fn compile_wasm_spec(prog: &str) -> crate::argp::Spec {
     s
 }
 
+fn supports_wasm32(cc: &str) -> bool {
+    let Ok(out) = std::process::Command::new(cc).arg("--print-targets").output() else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines().any(|l| l.split_whitespace().any(|tok| tok == "wasm32"))
+}
+
+fn find_wasm_cc() -> Result<String, String> {
+    if let Ok(cc) = std::env::var("KLONG_WASM_CC") {
+        let cc = cc.trim().to_string();
+        if !cc.is_empty() {
+            if supports_wasm32(&cc) {
+                return Ok(cc);
+            }
+            return Err(format!("KLONG_WASM_CC=`{}` does not support `--target=wasm32`", cc));
+        }
+    }
+    let candidates = [
+        "clang",
+        "/opt/homebrew/opt/llvm/bin/clang",
+        "/usr/local/opt/llvm/bin/clang",
+        "clang-21",
+        "clang-20",
+        "clang-19",
+        "clang-18",
+        "clang-17",
+    ];
+    for cand in candidates {
+        if supports_wasm32(cand) {
+            return Ok(cand.to_string());
+        }
+    }
+    Err("no clang with `wasm32` target support found (checked KLONG_WASM_CC, clang, /opt/homebrew/opt/llvm/bin/clang, /usr/local/opt/llvm/bin/clang, clang-21..17); install LLVM (`brew install llvm lld` on macOS, `apt install clang lld` on Linux), set KLONG_WASM_CC, or pass --emit-only".to_string())
+}
+
+fn is_executable_file(path: &std::path::Path) -> bool {
+    path.is_file()
+}
+
+fn find_wasm_ld(cc: &str) -> Option<String> {
+    if let Ok(ld) = std::env::var("KLONG_WASM_LD") {
+        let ld = ld.trim();
+        if !ld.is_empty() {
+            return Some(ld.to_string());
+        }
+    }
+    // Check sibling directory of `cc` first (e.g. /usr/bin/wasm-ld or /opt/homebrew/opt/llvm/bin/wasm-ld)
+    if let Some(parent) = std::path::Path::new(cc).parent().filter(|p| !p.as_os_str().is_empty()) {
+        let sibling = parent.join("wasm-ld");
+        if is_executable_file(&sibling) {
+            return Some(sibling.to_string_lossy().into_owned());
+        }
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let cand = dir.join("wasm-ld");
+            if is_executable_file(&cand) {
+                return Some(cand.to_string_lossy().into_owned());
+            }
+        }
+    }
+    for fixed in [
+        "/opt/homebrew/opt/lld/bin/wasm-ld",
+        "/opt/homebrew/opt/llvm/bin/wasm-ld",
+        "/usr/local/opt/lld/bin/wasm-ld",
+        "/usr/local/opt/llvm/bin/wasm-ld",
+    ] {
+        if is_executable_file(std::path::Path::new(fixed)) {
+            return Some(fixed.to_string());
+        }
+    }
+    // Fall back to rustup's bundled gcc-ld/wasm-ld if present
+    let rustup_home = std::env::var_os("RUSTUP_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".rustup")));
+    if let Some(rh) = rustup_home {
+        let tc_dir = rh.join("toolchains");
+        if let Ok(entries) = std::fs::read_dir(tc_dir) {
+            let mut dirs: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).collect();
+            dirs.sort_by_key(|p| {
+                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                (!name.starts_with("stable"), name.to_string())
+            });
+            for tc in dirs {
+                let rustlib = tc.join("lib").join("rustlib");
+                if let Ok(hosts) = std::fs::read_dir(rustlib) {
+                    for host in hosts.flatten() {
+                        let ld = host.path().join("bin").join("gcc-ld").join("wasm-ld");
+                        if is_executable_file(&ld) {
+                            return Some(ld.to_string_lossy().into_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn wasm_elem_kind(elem: &str, int_bits: u32, float_bits: u32) -> &'static str {
+    if elem == "float" {
+        if float_bits == 64 { "f64" } else { "f32" }
+    } else if crate::sig::is_fixed(elem) {
+        if fx::spec_of(elem).w <= 32 { "i32" } else { "i64" }
+    } else if int_bits == 64 {
+        "i64"
+    } else {
+        "i32"
+    }
+}
+
+fn js_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn render_wasm_mjs_with_bits(prog: &Program, pfx: &str, int_bits: u32, float_bits: u32) -> String {
+    let extern_names: Vec<String> = prog.externs.iter().map(|x| js_escape(&x.c_symbol)).collect();
+    let mut param_meta: Vec<String> = Vec::new();
+    for g in prog.globals.iter().filter(|g| g.param) {
+        let cid = c_identifier(&g.name);
+        let kind = wasm_elem_kind(&g.ty.elem, int_bits, float_bits);
+        param_meta.push(format!("{{ name: {}, cName: {}, kind: {} }}", js_escape(&g.name), js_escape(&cid), js_escape(kind)));
+    }
+    let mut entry_meta: Vec<String> = Vec::new();
+    for e in &prog.entries {
+        let sig = &e.decl.signature;
+        let mut pspecs: Vec<String> = Vec::new();
+        for (name, ty) in e.f.param_names.iter().zip(&sig.params) {
+            let len: usize = if ty.shape.is_empty() { 1 } else { ty.shape.iter().product() };
+            let kind = wasm_elem_kind(&ty.elem, int_bits, float_bits);
+            let shape_str = ty.shape.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(", ");
+            pspecs.push(format!(
+                "{{ name: {}, kind: {}, shape: [{}], len: {} }}",
+                js_escape(name),
+                js_escape(kind),
+                shape_str,
+                len
+            ));
+        }
+        let r = &sig.result;
+        let rkind = if r.elem == "void" { "void" } else { wasm_elem_kind(&r.elem, int_bits, float_bits) };
+        let rlen: usize = if r.elem == "void" { 0 } else if r.shape.is_empty() { 1 } else { r.shape.iter().product() };
+        let rshape = r.shape.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(", ");
+        entry_meta.push(format!(
+            "{{ name: {}, cName: {}, params: [{}], result: {{ kind: {}, shape: [{}], len: {} }} }}",
+            js_escape(&e.decl.name),
+            js_escape(&e.c_name),
+            pspecs.join(", "),
+            js_escape(rkind),
+            rshape,
+            rlen
+        ));
+    }
+    format!(
+        r#"// Generated by kg compile wasm for {pfx}
+export const META = {{
+  prefix: {pfx_json},
+  intBits: {int_bits},
+  floatBits: {float_bits},
+  externs: [{externs}],
+  params: [{params}],
+  entries: [{entries}],
+}};
+
+async function readWasmBytes(bytesOrUrl) {{
+  if (bytesOrUrl instanceof Uint8Array) return bytesOrUrl;
+  if (bytesOrUrl instanceof ArrayBuffer) return new Uint8Array(bytesOrUrl);
+  if (typeof bytesOrUrl === "string" || bytesOrUrl instanceof URL) {{
+    if (typeof process !== "undefined" && process.versions && process.versions.node) {{
+      const isFileUrl = bytesOrUrl instanceof URL && bytesOrUrl.protocol === "file:";
+      const isPlainPath = typeof bytesOrUrl === "string" && !/^https?:/i.test(bytesOrUrl);
+      if (isFileUrl || isPlainPath) {{
+        const {{ readFile }} = await import("node:fs/promises");
+        return new Uint8Array(await readFile(bytesOrUrl));
+      }}
+    }}
+    const res = await fetch(bytesOrUrl);
+    if (!res.ok) throw new Error(`failed to fetch WASM (${{res.status}}): ${{bytesOrUrl}}`);
+    return new Uint8Array(await res.arrayBuffer());
+  }}
+  throw new TypeError("loadWasm expects a Uint8Array, ArrayBuffer, URL, or file path");
+}}
+
+export async function loadWasm(bytesOrUrl, imports = {{}}) {{
+  const bytes = await readWasmBytes(bytesOrUrl);
+  const {{ instance }} = await WebAssembly.instantiate(bytes, imports);
+  return instance.exports;
+}}
+
+function viewFor(kind, buffer, ptr, len) {{
+  switch (kind) {{
+    case "f64": return new Float64Array(buffer, ptr, len);
+    case "f32": return new Float32Array(buffer, ptr, len);
+    case "i64": return new BigInt64Array(buffer, ptr, len);
+    case "i32": return new Int32Array(buffer, ptr, len);
+    default: throw new Error(`unsupported element kind: ${{kind}}`);
+  }}
+}}
+
+function elemBytes(kind) {{
+  return (kind === "f64" || kind === "i64") ? 8 : 4;
+}}
+
+export function createInstance(exports) {{
+  const prefix = META.prefix;
+  const initFn = exports[`${{prefix}}_wasm_init`];
+  const allocFn = exports[`${{prefix}}_wasm_alloc`];
+  const resetFn = exports[`${{prefix}}_wasm_reset`];
+  if (typeof initFn === "function") initFn();
+  const api = {{
+    exports,
+    memory: exports.memory,
+    init() {{
+      if (typeof initFn === "function") initFn();
+    }},
+    reset() {{
+      if (typeof resetFn === "function") resetFn();
+    }},
+  }};
+  for (const param of META.params) {{
+    const fn = exports[`${{prefix}}_wasm_set_${{param.cName}}`];
+    if (typeof fn === "function") {{
+      api[`set_${{param.cName}}`] = (v) => fn(param.kind === "i64" ? BigInt(v) : Number(v));
+    }}
+  }}
+  for (const entry of META.entries) {{
+    const fn = exports[`${{prefix}}_wasm_${{entry.cName}}`];
+    if (typeof fn !== "function") continue;
+    api[entry.cName] = (...rawArgs) => {{
+      if (rawArgs.length !== entry.params.length) {{
+        throw new Error(`${{entry.cName}} expected ${{entry.params.length}} arguments, got ${{rawArgs.length}}`);
+      }}
+      const hasArrays = entry.params.some((p) => p.shape.length > 0) || entry.result.shape.length > 0;
+      if (hasArrays && typeof resetFn === "function") resetFn();
+      const cArgs = [];
+      for (let i = 0; i < entry.params.length; i++) {{
+        const spec = entry.params[i];
+        const val = rawArgs[i];
+        if (spec.shape.length > 0) {{
+          if (typeof allocFn !== "function") throw new Error("missing wasm alloc helper");
+          if (val.length !== spec.len) {{
+            throw new Error(`${{entry.cName}} arg ${{spec.name}} expected length ${{spec.len}}, got ${{val.length}}`);
+          }}
+          const ptr = allocFn(spec.len * elemBytes(spec.kind));
+          const view = viewFor(spec.kind, exports.memory.buffer, ptr, spec.len);
+          if (spec.kind === "i64") {{
+            for (let j = 0; j < spec.len; j++) view[j] = BigInt(val[j]);
+          }} else {{
+            view.set(val);
+          }}
+          cArgs.push(ptr);
+        }} else {{
+          cArgs.push(spec.kind === "i64" ? BigInt(val) : Number(val));
+        }}
+      }}
+      let outPtr = 0;
+      if (entry.result.shape.length > 0) {{
+        if (typeof allocFn !== "function") throw new Error("missing wasm alloc helper");
+        outPtr = allocFn(entry.result.len * elemBytes(entry.result.kind));
+        cArgs.push(outPtr);
+      }}
+      const ret = fn(...cArgs);
+      let out;
+      if (entry.result.shape.length > 0) {{
+        out = viewFor(entry.result.kind, exports.memory.buffer, outPtr, entry.result.len).slice();
+      }} else if (entry.result.kind !== "void") {{
+        out = ret;
+      }}
+      if (hasArrays && typeof resetFn === "function") resetFn();
+      return out;
+    }};
+  }}
+  return api;
+}}
+
+export async function instantiate(bytesOrUrl, imports = {{}}) {{
+  const exports = await loadWasm(bytesOrUrl, imports);
+  return createInstance(exports);
+}}
+"#,
+        pfx = pfx,
+        pfx_json = js_escape(pfx),
+        int_bits = int_bits,
+        float_bits = float_bits,
+        externs = extern_names.join(", "),
+        params = param_meta.join(", "),
+        entries = entry_meta.join(", "),
+    )
+}
+
 /// `kg compile wasm ...`: `args` follow the words `compile wasm`.
 pub fn compile_wasm_cli(prog: &str, args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let spec = compile_wasm_spec(prog);
@@ -509,6 +815,10 @@ pub fn compile_wasm_cli(prog: &str, args: &[String], out: &mut dyn Write, err: &
     let emit_only = p.flag("--emit-only");
     if p.files.is_empty() {
         let _ = writeln!(err, "{}: no input files", prog);
+        return 2;
+    }
+    if prefix.is_some() && p.files.len() > 1 {
+        let _ = writeln!(err, "--prefix names one program: give one FILE");
         return 2;
     }
     let where_ = out_dir.unwrap_or(".");
@@ -526,19 +836,45 @@ pub fn compile_wasm_cli(prog: &str, args: &[String], out: &mut dyn Write, err: &
             }
         };
         let pfx = &res.emitted.prefix;
+        let h_path = py_join(where_, &format!("{}.h", pfx));
         let c_path = py_join(where_, &format!("{}.c", pfx));
         let wasm_path = py_join(where_, &format!("{}.wasm", pfx));
         let mjs_path = py_join(where_, &format!("{}.mjs", pfx));
-        let loader = format!(
-            "// Generated by kg compile wasm for {pfx}\n\
-             export async function loadWasm(bytesOrUrl, imports = {{}}) {{\n\
-               const bytes = bytesOrUrl instanceof Uint8Array\n\
-                 ? bytesOrUrl\n\
-                 : new Uint8Array(await (await fetch(bytesOrUrl)).arrayBuffer());\n\
-               const {{ instance }} = await WebAssembly.instantiate(bytes, imports);\n\
-               return instance.exports;\n\
-             }}\n"
-        );
+        let mut wasm_h = res.emitted.h.clone();
+        if !res.compiled.program.externs.is_empty() {
+            let mut seen_syms = std::collections::HashSet::new();
+            for x in &res.compiled.program.externs {
+                if !seen_syms.insert(x.c_symbol.clone()) {
+                    continue;
+                }
+                let marker = format!(" /* Klong name {}:", x.name);
+                let mut updated = Vec::new();
+                for line in wasm_h.lines() {
+                    if line.contains(&marker) && !line.starts_with("KG_IMPORT(") {
+                        updated.push(format!("KG_IMPORT(\"env\", \"{}\") {}", x.c_symbol, line));
+                    } else {
+                        updated.push(line.to_string());
+                    }
+                }
+                wasm_h = updated.join("\n");
+                if !wasm_h.ends_with('\n') {
+                    wasm_h.push('\n');
+                }
+            }
+            if let Err(e) = std::fs::write(&h_path, &wasm_h) {
+                let _ = writeln!(err, "{}: failed to write {}: {}", prog, h_path, e);
+                status = 1;
+                continue;
+            }
+        }
+        let shim = crate::emit_c::emit_wasm_shim(&res.compiled.program, pfx);
+        let full_c = format!("{}{}", res.emitted.c, shim);
+        if let Err(e) = std::fs::write(&c_path, full_c) {
+            let _ = writeln!(err, "{}: failed to write {}: {}", prog, c_path, e);
+            status = 1;
+            continue;
+        }
+        let loader = render_wasm_mjs_with_bits(&res.compiled.program, pfx, int_bits, float_bits);
         if let Err(e) = std::fs::write(&mjs_path, loader) {
             let _ = writeln!(err, "{}: failed to write {}: {}", prog, mjs_path, e);
             status = 1;
@@ -548,21 +884,34 @@ pub fn compile_wasm_cli(prog: &str, args: &[String], out: &mut dyn Write, err: &
         if emit_only {
             continue;
         }
-        let cc = std::env::var("KLONG_WASM_CC").ok().unwrap_or_else(|| "clang".to_string());
-        let compiled = std::process::Command::new(&cc)
-            .args([
-                "--target=wasm32",
-                "-nostdlib",
-                "-O2",
-                "-Wl,--no-entry",
-                "-Wl,--export-all",
-                "-I",
-                where_,
-                &c_path,
-                "-o",
-                &wasm_path,
-            ])
-            .output();
+        let cc = match find_wasm_cc() {
+            Ok(c) => c,
+            Err(msg) => {
+                let _ = writeln!(err, "{}: {}", prog, msg);
+                status = 1;
+                continue;
+            }
+        };
+        let mut cmd_args: Vec<String> = vec![
+            "--target=wasm32".to_string(),
+            "-std=c99".to_string(),
+            "-ffreestanding".to_string(),
+            "-fno-builtin".to_string(),
+            "-nostdlib".to_string(),
+            "-O2".to_string(),
+            "-DKG_FREESTANDING".to_string(),
+            "-DKG_WASM_EXPORTS".to_string(),
+            "-Wl,--no-entry".to_string(),
+            "-Wl,--export-all".to_string(),
+        ];
+        if !res.compiled.report.externs.items.is_empty() {
+            cmd_args.push("-Wl,--allow-undefined".to_string());
+        }
+        if let Some(ld) = find_wasm_ld(&cc) {
+            cmd_args.push(format!("-fuse-ld={}", ld));
+        }
+        cmd_args.extend(["-I".to_string(), where_.to_string(), c_path.clone(), "-o".to_string(), wasm_path.clone()]);
+        let compiled = std::process::Command::new(&cc).args(&cmd_args).output();
         match compiled {
             Ok(o) if o.status.success() => {
                 let _ = writeln!(out, "{}: compiled {}", path, wasm_path);
@@ -572,7 +921,9 @@ pub fn compile_wasm_cli(prog: &str, args: &[String], out: &mut dyn Write, err: &
                 let _ = writeln!(
                     err,
                     "{}: wasm32 link with `{}` failed (install LLVM with wasm-ld or set KLONG_WASM_CC, or pass --emit-only):\n{}",
-                    prog, cc, stderr.trim()
+                    prog,
+                    cc,
+                    stderr.trim()
                 );
                 status = 1;
             }
@@ -587,4 +938,38 @@ pub fn compile_wasm_cli(prog: &str, args: &[String], out: &mut dyn Write, err: &
         }
     }
     status
+}
+
+#[cfg(test)]
+mod wasm_tests {
+    use super::*;
+
+    #[test]
+    fn wasm_shim_and_mjs_include_exports_and_load_wasm() {
+        let src = "buf::[0.0 0.0 0.0 0.0]\npos::0\nstep::{buf::buf:=x,pos;pos::(pos+1)!#buf;(+/buf)%#buf}\n.entry(\"step\";\"float -> float\")\n";
+        let compiled = compile_program("mavg.kg", Some(src), 32, Some("mavg"))
+            .unwrap_or_else(|e| panic!("{}", e.render().join("\n")));
+        let shim = crate::emit_c::emit_wasm_shim(&compiled.program, "mavg");
+        assert!(shim.contains("KG_WASM_EXPORTS"));
+        assert!(shim.contains("mavg_wasm_init"));
+        assert!(shim.contains("mavg_wasm_step"));
+        let mjs = render_wasm_mjs_with_bits(&compiled.program, "mavg", 32, 32);
+        assert!(mjs.contains("export async function loadWasm"));
+        assert!(mjs.contains("export function createInstance"));
+        assert!(mjs.contains("export async function instantiate"));
+        assert!(mjs.contains("cName: \"step\""));
+    }
+
+    #[test]
+    fn wasm_shim_handles_array_entry_and_params() {
+        let src = ".param(\"gain\";\"float\";2.0)\nrun::{gain*x}\n.entry(\"run\";\"float[4] -> float[4]\")\n";
+        let compiled = compile_program("vec.kg", Some(src), 32, Some("vec"))
+            .unwrap_or_else(|e| panic!("{}", e.render().join("\n")));
+        let shim = crate::emit_c::emit_wasm_shim(&compiled.program, "vec");
+        assert!(shim.contains("vec_wasm_set_gain"));
+        assert!(shim.contains("vec_wasm_run(const kg_float *x, kg_float *out)"));
+        let mjs = render_wasm_mjs_with_bits(&compiled.program, "vec", 32, 32);
+        assert!(mjs.contains("cName: \"gain\""));
+        assert!(mjs.contains("shape: [4], len: 4"));
+    }
 }

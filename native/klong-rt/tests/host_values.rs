@@ -61,6 +61,7 @@ fn run_with_tensor(src: &str) -> String {
 fn a_host_array_is_the_list_of_arguments_of_try_and_the_argument_of_float() {
     // `,1` under the torch backend is a host array, not a native list
     assert_eq!(run_with_tensor(".try({x+y+z};t)"), "[1 6]");
+    #[cfg(feature = "params")]
     assert_eq!(run_with_tensor(".float(t)"), "[1.0 2.0 3.0]");
 }
 

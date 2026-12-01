@@ -461,7 +461,7 @@ In that run compiled moving average and PID were about 100 times faster than the
 
 - The three examples were also linked into a separate ESP32-P4 diagnostic image. Its on-device check remains pending.
 - Compile-only checks with Apple clang 21 on an Apple M-series desktop covered `thumbv6m-none-eabi`, `thumbv7em-none-eabihf`, `armv7m`, big-endian `armebv7m`, `i386` and `aarch64`. They used freestanding C with `-Werror` and checked that undefined symbols were limited to declared externs and compiler-rt helpers. The test also attempts `riscv32` when the compiler supports it.
-- There is no WebAssembly build. The emitted C is meant to build with `--target=wasm32 -ffreestanding -nostdlib` and its externs to become imports, but that is not tested.
+- `kg compile wasm` (and `kgpy compile wasm`) builds freestanding WebAssembly modules (`--target=wasm32 -ffreestanding -nostdlib -DKG_FREESTANDING`) with `"env"` imports for `.extern` declarations and generates a `<name>.mjs` loader; see the [Browser Playground](playground.md) for live compiled `mavg`, `fir`, and `pid` modules. On hosts without a `wasm32`-capable `clang`, `--emit-only` emits the freestanding C99 and `.mjs` loader.
 - A constant index table is stored as `kg_int`. `fir.kg`'s table is 15.4 KB of its 15.5 KB of constants at 32 bits; storing it in the smallest type that holds it would make it about 3.9 KB. Not done.
 - The tests need a C compiler and skip without one. Set `KG_TEST_CC` to choose it and `KG_TEST_SANITIZE=undefined` to run them under UBSan.
 
