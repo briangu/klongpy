@@ -156,6 +156,11 @@ fn try_push<S: PushSlot<T>, T>(values: &mut S, item: T) -> Result<()> {
     Ok(())
 }
 
+#[allow(dead_code)]
+fn try_vec<T>(cap: usize) -> Result<Vec<T>> {
+    Ok(Vec::with_capacity(cap))
+}
+
 struct Config {
     strict: u8,
 }
@@ -306,7 +311,7 @@ impl Interp {
         Ok(Value::Int(self.values[k]))
     }
 
-    fn args_or(&mut self, k: usize, value: Result<Value>) -> Result<Value> {
+    fn args_or<T>(&mut self, k: usize, value: Result<T>) -> Result<T> {
         assert_eq!(k, self.bound.len());
         if value.is_err() {
             self.bound.clear();
