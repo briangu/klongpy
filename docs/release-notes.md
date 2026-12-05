@@ -21,9 +21,9 @@ The 25,600-tick/s benchmark missed its 100 ms scheduled latency target on the fo
 * The [static profile](static-profile.md) and [compiling Klong to C](embedded.md).
 * [FPGA kernels](hardware.md), experimental.
 * [Strict modes](strict.md), levels 0, 1 and 2.
-* The [linter](lint.md), `kgpy lint`.
-* [Structured errors](errors.md) with a position, a kind and the source line.
-* [Language additions](language-additions.md): destructuring, named parameters, dictionary literals, calls with too few arguments, `.fmt`, `.pf` and `.grad`.
+* The [linter](lint.md), `kgpy lint`, including function-local safety rules `W025` and `W026`.
+* [Structured errors](errors.md) with a position, a kind, the source line, and compact call-stack traces across adverbs.
+* [Language additions](language-additions.md): destructuring, block-local binding (`:<`), short-circuiting `&&` and `||`, named parameters, dictionary literals and `.dget`, calls with too few arguments, `.fmt`, `.pf` and `.grad`.
 * kdb+-protocol [IPC](ipc_capabilities.md), tested against PeachQ.
 * A [REPL](repl.md) with multi-line entry, history, completion and `it`.
 

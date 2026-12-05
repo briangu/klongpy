@@ -44,6 +44,9 @@ The two operation columns give separate obligations for a glyph's monadic and dy
 | `:^` | — | Reshape in row-major order. Check cycling, zero extent, inferred extent and an empty source for a nonempty result. | `lists.reshape-2x3` |
 | `:+` | — | Rotate by the signed count modulo nonempty length. Positive counts rotate right. | `lists.rotate-right` |
 | `::` | — | Bind the evaluated right side under the active scope rules. Check failed destructuring through existing aliases. | `functions.assign-arg-x`, language forms below |
+| `:<` | — | Bind strictly in the current function frame (including `[a b]:<v` destructuring) without mutating globals or outer frames. | [Ergonomics suite](https://github.com/briangu/klongpy/blob/main/tests/v2/programs/test_ergonomics.kg) |
+| `&&` | — | Short-circuit logical and in dyadic position (lazy RHS; `0`, `0.0`, `""`, `[]`, `:undefined` falsy; returns `0` or `1`). | [Ergonomics suite](https://github.com/briangu/klongpy/blob/main/tests/v2/programs/test_ergonomics.kg) |
+| `\|\|` | — | Short-circuit logical or in dyadic position (lazy RHS; `0`, `0.0`, `""`, `[]`, `:undefined` falsy; returns `0` or `1`). Prefix `\|\|'` remains Reverse of Reverse-Each. | [Ergonomics suite](https://github.com/briangu/klongpy/blob/main/tests/v2/programs/test_ergonomics.kg) |
 | `∇` | Produce a gradient function on a supporting host. | Numerically differentiate the right function at the left point. | Gradient of a sum of squares at a nonsymmetric point |
 | `∂` | — | Return the Jacobian with documented output and parameter dimensions, including zero columns for unused parameters. | Jacobian of a nonsymmetric linear map |
 | `:>` | — | Evaluate the provider's gradient at the point for the selected function. | Analytic polynomial gradient for the selected dtype |

@@ -94,7 +94,9 @@ Classic Klong programs run as before. v2 adds forms for things that needed worka
 12
 ```
 
-**Dictionary literals and access.** `:{;k;v;k;v}` builds a dictionary from expressions. `d@k` looks a key up, `d@[k1 k2]` looks up several, `d.k` is `d@"k"`, and `d,d2` merges.
+**Dictionary literals and access.** `:{;k;v;k;v}` builds a dictionary from expressions. `d@k` looks a key up, `.dget(d;k;default)` supplies a default while preserving falsy values (`0`, `0.0`, `""`, `[]`), `d@[k1 k2]` looks up several, `d.k` is `d@"k"`, and `d,d2` merges.
+
+**Block-local binding and short-circuit logic.** Inside a function, `tmp:<expr` (and `[p q]:<expr`) binds strictly in the current frame without mutating globals or requiring a `[locals]` header (classic `:=` Amend is unchanged). `&&` and `||` provide lazy short-circuiting boolean logic in dyadic position without affecting classic prefix forms such as `||'x`. `kg lint` adds `W025` (undeclared local assignment) and `W026` (shadowing `x`/`y`/`z`), and runtime errors include compact call-stack traces across adverbs (`called from file:line:col`).
 
 ```kgpy
 ?> n::7

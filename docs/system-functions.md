@@ -10,6 +10,7 @@ An error is shown as `error: message`, without the position the REPL adds; see [
 |------|-------|-------------|
 | `.E(x)` | Evaluate | Evaluate a string of Klong at global scope and return the result. |
 | `.d(x)` | Display | Display a value without a newline (strings print without quotes). |
+| `.dget(d;k;default)` | Dictionary-Get | Look up key `k` in dictionary `d`, returning `default` only when `d` is `:undefined`, `k` is missing, or the stored value is `:undefined` (preserves falsy values `0`, `0.0`, `""`, `[]`). |
 | `.p(x)` | Print | Display a value followed by a newline. |
 | `.pf(x;y)` | Print-Format | Fill a template like `.fmt`, print the result and a newline, and return the string. |
 | `.fmt(x;y)` | Format | Fill a template string with `{}` placeholders and return the string. |
@@ -57,6 +58,21 @@ new vars would land in the (transient) calling frame and be lost.
 ```text
 Display the object "x". Backend arrays are converted to numpy for cleaner output.
 Use .bkd() for raw backend-specific display.
+```
+
+### `.dget`
+
+`.dget(d;k;default)` [Dictionary-Get]
+
+```text
+Look up key "k" in dictionary "d". If "d" is :undefined, "k" is
+absent, or the stored entry is :undefined, return "default".
+Otherwise return the stored value verbatim, preserving falsy
+values such as 0, 0.0, "" and [].
+
+Example:   d:::{;"a";0;"b";""}
+           .dget(d;"a";99)        -->  0
+           .dget(d;"missing";99)  -->  99
 ```
 
 ### `.p`

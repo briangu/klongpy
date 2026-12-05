@@ -14,6 +14,16 @@ demo.kg:5:4: range error: index 5 out of range for list of 2
 - The second line is the source line (tabs shown as single spaces, clipped to 120 columns around the caret).
 - The third line puts carets under the part of the program that failed. An operator error points at the operator; a failed call points at the whole call.
 - A `hint:` line follows when there is a piece of advice.
+- When an error occurs inside a function call or an adverb (`'`, `/`, etc.), up to 8 compact call-stack frames (`called from file:line:col: <snippet>`) follow the caret line so you can see which outer call or adverb triggered the failure:
+
+```
+$ kg -e 'inner::{x+"bad"}; outer::{inner'\''x}; outer([1 2])'
+1:10: type error: cannot apply + (Plus) to integer and string
+  inner::{x+"bad"}; outer::{inner'x}; outer([1 2])
+           ^
+  called from 1:27: inner::{x+"bad"}; outer::{inner'x}; outer([1 2])
+  called from 1:37: inner::{x+"bad"}; outer::{inner'x}; outer([1 2])
+```
 
 Two forms of an error appear in these docs. The full form above is what the REPL, `-e` and a file run print, on stderr. A transcript of a `?> ` session often shortens it to `error: MESSAGE`, the message without the position, kind, source line and caret, so that the example stays short. At the REPL the real output of `1+"a"` is `1:2: type error: cannot apply + (Plus) to integer and string` followed by the source line and the caret.
 

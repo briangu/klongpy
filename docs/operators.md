@@ -56,8 +56,10 @@ and [discussion #82](https://github.com/briangu/klongpy/discussions/82).
 |----------|------|-------------|
 | `a:=b` | Amend | Amend array or string at index; see [Indexing and amend](#indexing-and-amend) |
 | `a:-b` | Amend-in-Depth | Deep amend |
+| `a&&b` | And-Then | Short-circuit logical and: returns `0` if `a` is falsy (`0`, `0.0`, `""`, `[]`, `:undefined`) without evaluating `b`, otherwise `1` if `b` is truthy and `0` if falsy; see [Short-circuiting logic](language-additions.md#short-circuiting-logic) |
 | `a:_b` | Cut | Cut array at indices |
 | `a::b` | Define | Define variable. A list of names on the left destructures, and `f(a;b)::{...}` defines a function with named parameters; see [Language forms](#language-forms) |
+| `a:<b` | Define-Local | Bind strictly in the current function frame without mutating globals or requiring a `[locals]` header; supports destructuring `[p q]:<v`; see [Block-local binding](language-additions.md#block-local-binding) |
 | `a%b` | Divide | Division; a zero divisor gives `:undefined` |
 | `a_b` | Drop | Drop elements |
 | `a=b` | Equal | Equality test |
@@ -74,6 +76,7 @@ and [discussion #82](https://github.com/briangu/klongpy/discussions/82).
 | `a&b` | Min/And | Minimum or logical and |
 | `a-b` | Minus | Subtraction |
 | `a>b` | More | Greater than |
+| `a\|\|b` | Or-Else | Short-circuit logical or: returns `1` if `a` is truthy without evaluating `b`, otherwise `1` if `b` is truthy and `0` if falsy; see [Short-circuiting logic](language-additions.md#short-circuiting-logic) |
 | `a+b` | Plus | Addition |
 | `a^b` | Power | Exponentiation |
 | `a:^b` | Reshape | Reshape array |

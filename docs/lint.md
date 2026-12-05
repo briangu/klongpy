@@ -66,7 +66,7 @@ demo.kg:1:1: W001 'my_var' reads as my _ var: _ is the Drop operator, names cann
 0 errors, 1 warning in 1 file
 2
 $ echo 'a' | kgpy lint - --select W999 ; echo $?
-kgpy lint: unknown lint code 'W999'; codes are W001, W002, W003, W010, W011, W012, W013, W014, W015, W016, W017, W018, W019, W020, W021, W022, W023, W024, E001, E002, E003, E004, E005
+kgpy lint: unknown lint code 'W999'; codes are W001, W002, W003, W010, W011, W012, W013, W014, W015, W016, W017, W018, W019, W020, W021, W022, W023, W024, W025, W026, E001, E002, E003, E004, E005
 2
 ```
 
@@ -106,6 +106,8 @@ Lint reports from the text what the interpreter reports when it runs. This table
 | `W021` | A `name` error, or at level 0 a new entry, when the base is not a dictionary: `a.b::v` is `a@"b"` written. |
 | `W022` | None. |
 | `W024` | A `type` error when Group receives the numeric threshold. |
+| `W025` | None. The assignment silently writes to global scope instead of a function local. |
+| `W026` | None (or a `syntax` error for reserved named-parameter names). Shadowing `x`, `y`, or `z` obscures implicit arguments. |
 | `W023` | None. The program gets the local file; the engine adds a warning to its warning list. |
 | `W001` | None. `my_var` runs as `my _ var`. |
 | `W013` | None. The nested conditional is correct; the chain form is shorter. |
@@ -305,6 +307,26 @@ Klong reads `n>=2048` as `n > (=2048)`, which calls Group on an integer. For an 
 ```console
 $ echo 'full(n)::{n>=2048}' | kgpy lint -
 <stdin>:1:12: W024 >= applies Group (=) to a scalar threshold
+0 errors, 1 warning in 1 file
+```
+
+### W025: undeclared local assignment inside a function
+
+Assigning with `::` inside a function body to a name that is not declared in `[locals]`, not a named parameter, not bound with `:<`, and not defined at top level silently creates or overwrites a global variable. Use `name:<value` for a block-local binding, declare `[name]` at the top of the function, or define `name` at top level if global state mutation is intentional.
+
+```console
+$ echo 'f::{tmp::x+1; tmp}' | kgpy lint -
+<stdin>:1:5: W025 'tmp' is assigned inside a function without being declared local or defined at top level
+0 errors, 1 warning in 1 file
+```
+
+### W026: named parameter or local shadows implicit `x`, `y` or `z`
+
+Using `x`, `y`, or `z` as a named parameter (`f(a;b;z)::{...}`) or declaring it in `[locals]` (`f::{[x]; x::1; x}`) collides with Klong's implicit argument names. Rename the parameter or local to avoid ambiguity.
+
+```console
+$ echo 'f::{[x]; x::1; x}' | kgpy lint -
+<stdin>:1:6: W026 local 'x' shadows implicit argument 'x'
 0 errors, 1 warning in 1 file
 ```
 

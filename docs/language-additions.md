@@ -6,11 +6,13 @@ KlongPy adds a few forms to Klong. Each one gives a meaning to input that fails 
 |---|---|---|
 | `[a b c]::v` | [Destructuring](#destructuring): binds the members of a list to names | `a::v@0;b::v@1;c::v@2` |
 | `{[a b]::x;...}` | The same as the first statement of a function; the names are local | `{[a b];a::x@0;b::x@1;...}` |
+| `a:<v`, `[a b]:<v` | [Block-local binding](#block-local-binding): binds strictly in the current function frame without mutating globals | `{[a];a::v;...}` |
+| `a && b`, `a \|\| b` | [Short-circuiting logic](#short-circuiting-logic): lazy logical and/or returning `0` or `1` | `:[a;:[b;1;0];0]` / `:[a;1;:[b;1;0]]` |
 | `f(a;b;c;d)::{...}` | [Named parameters](#named-parameters), and more than three | `f::{...}` with `x y z`, or one list argument |
 | `:{;k1;v1;k2;v2}` | An [evaluated dictionary](#dictionaries) | `:{[k1 v1] [k2 v2]}`, or `d,k,,v` |
 | `d.k`, `d.k::v` | [Qualified names](#qualified-names): `d.k` is `d@"k"`, for reading and writing | `d@"k"`, `d::d,"k",,v` |
 | `export:::{;"k";v}`, `.l(path;...)` | [Modules](#modules): a file with private names and a dictionary of exported ones, bound by `.l` | `.l(path)` of a classic file, which writes every name of the file into your globals |
-| `d@k`, `d@[k1 k2]`, `d,d2` | Dictionary lookup with `@`, several keys at once, merge | `d?k` |
+| `d@k`, `d@[k1 k2]`, `.dget(d;k;def)`, `d,d2` | Dictionary lookup with `@`, default-preserving `.dget`, several keys at once, merge | `d?k`, `{[v];v::d?k;:[~(:undefined~v);v;def]}` |
 | `.fmt(template;args)`, `.pf(...)` | [Formatted text](#formatted-text) | joining strings with `,` and `$` |
 | `.split(s;sep)` | [Strings](#strings): the pieces of `s` between the occurrences of `sep` | a loop over `s?sep`, written for each program |
 | `.join(list;sep)` | The strings of `list` with `sep` between them | `{x,sep,y}/list`, which fails on an empty list |
@@ -123,6 +125,48 @@ error: cannot destructure: the list on the left of :: is empty
 ```
 
 Parentheses make no difference: `([a b])::v` is a destructuring.
+
+## Block-local binding
+
+Inside a function body, `name:<value` binds `name` strictly in the current function's frame—creating a new local if none exists, or updating an existing local in the current frame—without ever mutating a global or an enclosing frame's variable, and without needing a `[locals]` header at the top of the function. Destructuring (`[p q]:<value`) is supported as well. Classic `:=` (Amend) is unchanged.
+
+<!-- check-docs: strict 2 -->
+```kgpy
+?> outer::100
+100
+?> f(n)::{tmp:<n+1; outer:<999; tmp+outer}
+:monad
+?> f(5)
+1005
+?> outer
+100
+?> pairSum(p)::{[a b]:<p; a+b}
+:monad
+?> pairSum([10 20])
+30
+```
+
+When you *do* want to update a variable declared in an enclosing function (for example an accumulator inside a loop closure), declare `[acc]` in the outer function and assign with `acc::...`. `kg lint` rule `W025` flags undeclared `tmp::...` assignments inside a function that would otherwise leak to global scope, while recognizing `:<` bindings as local.
+
+## Short-circuiting logic
+
+Klong's `&` (Min/And) and `|` (Max/Or) are atomic dyads that always evaluate both operands. When you need guarded boolean logic—for example checking that a value is not `:undefined` before indexing or comparing it—use `&&` (And-Then) and `||` (Or-Else).
+
+Both evaluate the left operand first and only evaluate the right operand when needed, returning `0` or `1`. The values `0`, `0.0`, `""`, `[]`, and `:undefined` are falsy; all other values are truthy.
+
+<!-- check-docs: strict 2 -->
+```kgpy
+?> 0 && (1+"bad")
+0
+?> 1 || (1+"bad")
+1
+?> u:::undefined
+:undefined
+?> (~(:undefined~u)) && (u>0.0)
+0
+```
+
+`&&` and `||` are recognized only in dyadic position when the two glyphs are adjacent and not followed by an adverb, so classic prefix compositions such as `||'x` (Reverse of Reverse-Each) keep their original meaning.
 
 ## Named parameters
 
@@ -359,12 +403,14 @@ A dictionary literal inside a dictionary or list literal is a dictionary:
 
 ### Lookup
 
-`d?k` looks up a key, and `d@k` does the same for every kind of key. `d@[k1 k2]` is the list of values. A missing key is `:undefined`. Test for it with `:_`.
+`d?k` looks up a key, and `d@k` does the same for every kind of key. `d@[k1 k2]` is the list of values. A missing key is `:undefined`. Test for it with `:_`, or supply a default with `.dget(d;k;default)`.
+
+`.dget(d;k;default)` returns `default` only when `d` is `:undefined`, `k` is missing, or the stored entry is `:undefined`. Falsy values (`0`, `0.0`, `""`, `[]`) are preserved verbatim:
 
 <!-- check-docs: strict 2 -->
 ```kgpy
-?> d:::{["a" 1] ["b" 2]}
-:{["a" 1] ["b" 2]}
+?> d:::{["a" 1] ["b" 2] ["zero" 0] ["empty" ""]}
+:{["a" 1] ["b" 2] ["zero" 0] ["empty" ""]}
 ?> d?"a"
 1
 ?> d@"a"
@@ -377,6 +423,12 @@ A dictionary literal inside a dictionary or list literal is a dictionary:
 [1 :undefined]
 ?> :_d@"zz"
 1
+?> .dget(d;"zero";99)
+0
+?> .dget(d;"empty";"fallback")
+""
+?> .dget(d;"zz";99)
+99
 ```
 
 ### Merge, and the pair rule
