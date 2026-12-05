@@ -349,7 +349,7 @@ pub(crate) struct Chain<'a> {
 
 impl Interp {
     pub fn new(cfg: Config, hooks: Box<dyn Hooks>) -> Interp {
-        let mut ip = Interp {
+        Interp {
             syms: Interner::new(),
             evaluation_state: crate::value::EvaluationState::new(cfg.max_nest),
             cfg,
@@ -406,16 +406,14 @@ impl Interp {
             mod_classic: None,
             max_depth_seen: 0,
             startup_oom: false,
-        };
-        ip.register(".dget", 3, Rc::new(sys_dget));
-        ip
+        }
     }
 
     pub fn try_new(cfg: Config, hooks: Box<dyn Hooks>) -> Result<Interp> {
         let syms = Interner::try_new()?;
         let mut scopes = try_vec(1)?;
         scopes.push(Scope::Plain);
-        let mut ip = Interp {
+        Ok(Interp {
             syms,
             evaluation_state: crate::value::EvaluationState::new(cfg.max_nest),
             cfg,
@@ -472,9 +470,7 @@ impl Interp {
             mod_classic: None,
             max_depth_seen: 0,
             startup_oom: false,
-        };
-        ip.try_register(".dget", 3, Rc::new(sys_dget))?;
-        Ok(ip)
+        })
     }
 
     pub fn take_startup_oom(&mut self) -> bool {
@@ -4797,20 +4793,6 @@ mod named_frame_proofs {
         for i in 0..shadow.len() {
             assert!(shadow[i] == before[i]);
         }
-    }
-}
-
-fn sys_dget(_ip: &mut Interp, args: &[Value]) -> Result<Value> {
-    let d = &args[0];
-    let k = &args[1];
-    let def = &args[2];
-    match d {
-        Value::Dict(map) => match map.borrow().get(k) {
-            Some(v) if !matches!(v, Value::Undefined) => Ok(v.clone()),
-            _ => Ok(def.clone()),
-        },
-        Value::Undefined => Ok(def.clone()),
-        _ => Err(Error::typ(".dget: first argument must be a dictionary")),
     }
 }
 

@@ -307,6 +307,20 @@ fn json_functions() {
     assert_eq!((e.kind, &*e.message), (Kind::Type, ".json: a symbol has no JSON form at key \"a\" at index 1"));
 }
 
+#[test]
+fn native_dget_preserves_falsy_values() {
+    let mut rt = rt();
+    rt.run("d:::{;\"a\";0;\"b\";0.0;\"c\";\"\";\"d\";[];\"u\";:undefined}", "<test>").unwrap();
+    assert_eq!(run(&mut rt, ".dget(d;\"a\";99)"), Ok("0".to_string()));
+    assert_eq!(run(&mut rt, ".dget(d;\"b\";99.0)"), Ok("0.0".to_string()));
+    assert_eq!(run(&mut rt, ".dget(d;\"c\";\"x\")"), Ok("\"\"".to_string()));
+    assert_eq!(run(&mut rt, ".dget(d;\"d\";[1])"), Ok("[]".to_string()));
+    assert_eq!(run(&mut rt, ".dget(d;\"missing\";42)"), Ok("42".to_string()));
+    assert_eq!(run(&mut rt, ".dget(d;\"u\";42)"), Ok("42".to_string()));
+    assert_eq!(run(&mut rt, ".dget(:undefined;\"a\";42)"), Ok("42".to_string()));
+    assert_eq!(run(&mut rt, ".dget(123;\"a\";42)"), Err(Kind::Type));
+}
+
 #[cfg(feature = "files")]
 #[test]
 fn load_finds_a_file_next_to_the_program() {

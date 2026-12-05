@@ -45,18 +45,6 @@ fn short_circuit_and_or() {
 }
 
 #[test]
-fn native_dget_preserves_falsy_values() {
-    let mut ip = interp();
-    ip.run("d:::{;\"a\";0;\"b\";0.0;\"c\";\"\";\"d\";[];\"u\";:undefined}", "<test>").unwrap();
-    assert_eq!(run_with(&mut ip, ".dget(d;\"a\";99)").as_deref(), Ok("0"));
-    assert_eq!(run_with(&mut ip, ".dget(d;\"b\";99.0)").as_deref(), Ok("0.0"));
-    assert_eq!(run_with(&mut ip, ".dget(d;\"c\";\"x\")").as_deref(), Ok("\"\""));
-    assert_eq!(run_with(&mut ip, ".dget(d;\"d\";[1])").as_deref(), Ok("[]"));
-    assert_eq!(run_with(&mut ip, ".dget(d;\"missing\";42)").as_deref(), Ok("42"));
-    assert_eq!(run_with(&mut ip, ".dget(d;\"u\";42)").as_deref(), Ok("42"));
-}
-
-#[test]
 fn block_local_binding_does_not_leak_global() {
     let mut ip = interp();
     assert_eq!(
@@ -82,6 +70,7 @@ fn negative_take_slices_tail() {
     ok("(-2)#[1 2 3 4]", "[3 4]");
 }
 
+#[cfg(feature = "diag")]
 #[test]
 fn adverb_error_includes_call_stack_trace() {
     let mut ip = interp();

@@ -3,6 +3,7 @@ use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
+#[cfg(feature = "diag")]
 use alloc::vec::Vec;
 use core::fmt::Write;
 
@@ -72,6 +73,7 @@ pub struct ErrorData {
     pub message: Cow<'static, str>,
     pub span: Option<Span>,
     pub source: Option<Rc<Source>>,
+    #[cfg(feature = "diag")]
     pub trace: Vec<(Rc<Source>, Span)>,
     pub hint: Option<Cow<'static, str>>,
     /// Raised by an operator on operands it does not take (what NumPy's own exceptions are in KlongPy): the operator's application
@@ -105,6 +107,7 @@ impl Error {
             message: message.into(),
             span: None,
             source: None,
+            #[cfg(feature = "diag")]
             trace: Vec::new(),
             hint: None,
             generic: false,
@@ -134,6 +137,7 @@ impl Error {
         }
         self
     }
+    #[cfg(feature = "diag")]
     pub fn push_trace(&mut self, source: Rc<Source>, span: Span) {
         const MAX_TRACE: usize = 8;
         if self.0.trace.len() >= MAX_TRACE {
@@ -153,6 +157,8 @@ impl Error {
             self.0.trace.push((source, span));
         }
     }
+    #[cfg(not(feature = "diag"))]
+    pub fn push_trace(&mut self, _source: Rc<Source>, _span: Span) {}
     pub fn generic(mut self) -> Error {
         self.0.generic = true;
         self
@@ -227,6 +233,7 @@ impl Error {
             let shown: String = text.chars().take(120).map(|c| if c == '\t' { ' ' } else { c }).collect();
             let _ = write!(s, "\n  {}\n  {}{}", shown, " ".repeat(col.min(120)), "^".repeat(width.max(1)));
         }
+        #[cfg(feature = "diag")]
         for (tsrc, tspan) in &self.trace {
             let (tline, tcol_b) = tsrc.line_col(tspan.0);
             let ttext = tsrc.line_text(tline);

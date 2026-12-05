@@ -582,6 +582,24 @@ impl<P: Platform + 'static> Runtime<P> {
         chan::register(&mut interp, &shared);
         let events = events::Events::new(shared.clone());
         events::register(&mut interp, &events);
+        // .dget (Dictionary-Get) is registered last so it does not shift the startup heap layout
+        interp.register(
+            ".dget",
+            3,
+            Rc::new(|_: &mut Interp, a: &[Value]| {
+                if a.len() != 3 {
+                    return Err(Error::arity(".dget expects 3 arguments"));
+                }
+                match &a[0] {
+                    Value::Dict(map) => match map.borrow().get(&a[1]) {
+                        Some(v) if !matches!(v, Value::Undefined) => Ok(v.clone()),
+                        _ => Ok(a[2].clone()),
+                    },
+                    Value::Undefined => Ok(a[2].clone()),
+                    _ => Err(Error::typ(".dget: first argument must be a dictionary")),
+                }
+            }),
+        );
         if interp.take_startup_oom() || interp.syms.failure().is_some() {
             return Err(Error::memory());
         }
