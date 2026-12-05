@@ -2785,8 +2785,8 @@
 </tr>
 <tr>
 <td>Output and process</td>
-<td><code>.d</code> <code>.p</code> <code>.pf</code> <code>.fmt</code> <code>.w</code> <code>.bkd</code> <code>.bkp</code> <code>.x</code> <code>.sys</code></td>
-<td>Capture channel bytes, newline, returned value and process exit status. Check escaping and padding with multibyte text. For an external command, use a process with a known exit code.</td>
+<td><code>.d</code> <code>.dget</code> <code>.p</code> <code>.pf</code> <code>.fmt</code> <code>.w</code> <code>.bkd</code> <code>.bkp</code> <code>.x</code> <code>.sys</code></td>
+<td>Capture channel bytes, newline, returned value and process exit status. For <code>.dget(d;k;default)</code>, verify falsy values (<code>0</code>, <code>0.0</code>, <code>""</code>, <code>[]</code>) are preserved and <code>default</code> is returned on <code>:undefined</code> or missing keys. Check escaping and padding with multibyte text. For an external command, use a process with a known exit code.</td>
 </tr>
 <tr>
 <td>Error and diagnostics</td>
