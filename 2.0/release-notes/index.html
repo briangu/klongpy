@@ -2797,9 +2797,9 @@
 <li>The <a href="../static-profile/">static profile</a> and <a href="../embedded/">compiling Klong to C</a>.</li>
 <li><a href="../hardware/">FPGA kernels</a>, experimental.</li>
 <li><a href="../strict/">Strict modes</a>, levels 0, 1 and 2.</li>
-<li>The <a href="../lint/">linter</a>, <code>kgpy lint</code>.</li>
-<li><a href="../errors/">Structured errors</a> with a position, a kind and the source line.</li>
-<li><a href="../language-additions/">Language additions</a>: destructuring, named parameters, dictionary literals, calls with too few arguments, <code>.fmt</code>, <code>.pf</code> and <code>.grad</code>.</li>
+<li>The <a href="../lint/">linter</a>, <code>kgpy lint</code>, including function-local safety rules <code>W025</code> and <code>W026</code>.</li>
+<li><a href="../errors/">Structured errors</a> with a position, a kind, the source line, and compact call-stack traces across adverbs.</li>
+<li><a href="../language-additions/">Language additions</a>: destructuring, block-local binding (<code>:&lt;</code>), short-circuiting <code>&amp;&amp;</code> and <code>||</code>, named parameters, dictionary literals and <code>.dget</code>, calls with too few arguments, <code>.fmt</code>, <code>.pf</code> and <code>.grad</code>.</li>
 <li>kdb+-protocol <a href="../ipc_capabilities/">IPC</a>, tested against PeachQ.</li>
 <li>A <a href="../repl/">REPL</a> with multi-line entry, history, completion and <code>it</code>.</li>
 </ul>

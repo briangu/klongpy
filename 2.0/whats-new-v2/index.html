@@ -2531,7 +2531,8 @@
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>?&gt; area(3;4)
 <a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>12
 </code></pre></div>
-<p><strong>Dictionary literals and access.</strong> <code>:{;k;v;k;v}</code> builds a dictionary from expressions. <code>d@k</code> looks a key up, <code>d@[k1 k2]</code> looks up several, <code>d.k</code> is <code>d@"k"</code>, and <code>d,d2</code> merges.</p>
+<p><strong>Dictionary literals and access.</strong> <code>:{;k;v;k;v}</code> builds a dictionary from expressions. <code>d@k</code> looks a key up, <code>.dget(d;k;default)</code> supplies a default while preserving falsy values (<code>0</code>, <code>0.0</code>, <code>""</code>, <code>[]</code>), <code>d@[k1 k2]</code> looks up several, <code>d.k</code> is <code>d@"k"</code>, and <code>d,d2</code> merges.</p>
+<p><strong>Block-local binding and short-circuit logic.</strong> Inside a function, <code>tmp:&lt;expr</code> (and <code>[p q]:&lt;expr</code>) binds strictly in the current frame without mutating globals or requiring a <code>[locals]</code> header (classic <code>:=</code> Amend is unchanged). <code>&amp;&amp;</code> and <code>||</code> provide lazy short-circuiting boolean logic in dyadic position without affecting classic prefix forms such as <code>||'x</code>. <code>kg lint</code> adds <code>W025</code> (undeclared local assignment) and <code>W026</code> (shadowing <code>x</code>/<code>y</code>/<code>z</code>), and runtime errors include compact call-stack traces across adverbs (<code>called from file:line:col</code>).</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>?&gt; n::7
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>7
 <a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>?&gt; d:::{;"n";n;"sq";n*n}

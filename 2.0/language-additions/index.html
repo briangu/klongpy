@@ -990,6 +990,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#block-local-binding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Block-local binding
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#short-circuiting-logic" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Short-circuiting logic
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#named-parameters" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2358,6 +2380,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#block-local-binding" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Block-local binding
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#short-circuiting-logic" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Short-circuiting logic
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#named-parameters" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2604,6 +2648,16 @@
 <td><code>{[a b];a::x@0;b::x@1;...}</code></td>
 </tr>
 <tr>
+<td><code>a:&lt;v</code>, <code>[a b]:&lt;v</code></td>
+<td><a href="#block-local-binding">Block-local binding</a>: binds strictly in the current function frame without mutating globals</td>
+<td><code>{[a];a::v;...}</code></td>
+</tr>
+<tr>
+<td><code>a &amp;&amp; b</code>, <code>a \|\| b</code></td>
+<td><a href="#short-circuiting-logic">Short-circuiting logic</a>: lazy logical and/or returning <code>0</code> or <code>1</code></td>
+<td><code>:[a;:[b;1;0];0]</code> / <code>:[a;1;:[b;1;0]]</code></td>
+</tr>
+<tr>
 <td><code>f(a;b;c;d)::{...}</code></td>
 <td><a href="#named-parameters">Named parameters</a>, and more than three</td>
 <td><code>f::{...}</code> with <code>x y z</code>, or one list argument</td>
@@ -2624,9 +2678,9 @@
 <td><code>.l(path)</code> of a classic file, which writes every name of the file into your globals</td>
 </tr>
 <tr>
-<td><code>d@k</code>, <code>d@[k1 k2]</code>, <code>d,d2</code></td>
-<td>Dictionary lookup with <code>@</code>, several keys at once, merge</td>
-<td><code>d?k</code></td>
+<td><code>d@k</code>, <code>d@[k1 k2]</code>, <code>.dget(d;k;def)</code>, <code>d,d2</code></td>
+<td>Dictionary lookup with <code>@</code>, default-preserving <code>.dget</code>, several keys at once, merge</td>
+<td><code>d?k</code>, <code>{[v];v::d?k;:[~(:undefined~v);v;def]}</code></td>
 </tr>
 <tr>
 <td><code>.fmt(template;args)</code>, <code>.pf(...)</code></td>
@@ -2750,265 +2804,303 @@
 <a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>error: cannot destructure: the list on the left of :: is empty
 </code></pre></div>
 <p>Parentheses make no difference: <code>([a b])::v</code> is a destructuring.</p>
+<h2 id="block-local-binding">Block-local binding<a class="headerlink" href="#block-local-binding" title="Permanent link">&para;</a></h2>
+<p>Inside a function body, <code>name:&lt;value</code> binds <code>name</code> strictly in the current function's frame—creating a new local if none exists, or updating an existing local in the current frame—without ever mutating a global or an enclosing frame's variable, and without needing a <code>[locals]</code> header at the top of the function. Destructuring (<code>[p q]:&lt;value</code>) is supported as well. Classic <code>:=</code> (Amend) is unchanged.</p>
+<!-- check-docs: strict 2 -->
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>?&gt; outer::100
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>100
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>?&gt; f(n)::{tmp:&lt;n+1; outer:&lt;999; tmp+outer}
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>:monad
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>?&gt; f(5)
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>1005
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>?&gt; outer
+<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>100
+<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>?&gt; pairSum(p)::{[a b]:&lt;p; a+b}
+<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>:monad
+<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a>?&gt; pairSum([10 20])
+<a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a>30
+</code></pre></div>
+<p>When you <em>do</em> want to update a variable declared in an enclosing function (for example an accumulator inside a loop closure), declare <code>[acc]</code> in the outer function and assign with <code>acc::...</code>. <code>kg lint</code> rule <code>W025</code> flags undeclared <code>tmp::...</code> assignments inside a function that would otherwise leak to global scope, while recognizing <code>:&lt;</code> bindings as local.</p>
+<h2 id="short-circuiting-logic">Short-circuiting logic<a class="headerlink" href="#short-circuiting-logic" title="Permanent link">&para;</a></h2>
+<p>Klong's <code>&amp;</code> (Min/And) and <code>|</code> (Max/Or) are atomic dyads that always evaluate both operands. When you need guarded boolean logic—for example checking that a value is not <code>:undefined</code> before indexing or comparing it—use <code>&amp;&amp;</code> (And-Then) and <code>||</code> (Or-Else).</p>
+<p>Both evaluate the left operand first and only evaluate the right operand when needed, returning <code>0</code> or <code>1</code>. The values <code>0</code>, <code>0.0</code>, <code>""</code>, <code>[]</code>, and <code>:undefined</code> are falsy; all other values are truthy.</p>
+<!-- check-docs: strict 2 -->
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>?&gt; 0 &amp;&amp; (1+"bad")
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>0
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>?&gt; 1 || (1+"bad")
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>1
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>?&gt; u:::undefined
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>:undefined
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>?&gt; (~(:undefined~u)) &amp;&amp; (u&gt;0.0)
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>0
+</code></pre></div>
+<p><code>&amp;&amp;</code> and <code>||</code> are recognized only in dyadic position when the two glyphs are adjacent and not followed by an adverb, so classic prefix compositions such as <code>||'x</code> (Reverse of Reverse-Each) keep their original meaning.</p>
 <h2 id="named-parameters">Named parameters<a class="headerlink" href="#named-parameters" title="Permanent link">&para;</a></h2>
 <p><code>f(a;b)::{body}</code> defines <code>f</code> with the parameters <code>a</code> and <code>b</code>. It looks like the call it defines, and the right side must be a function in braces.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>?&gt; f(a;b)::{a+b}
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>:dyad
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>?&gt; f(1;2)
-<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>3
-<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>?&gt; f::{x+y}
-<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>:dyad
-<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>?&gt; f(1;2)
-<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>3
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>?&gt; f(a;b)::{a+b}
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>:dyad
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>?&gt; f(1;2)
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>3
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>?&gt; f::{x+y}
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>:dyad
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>?&gt; f(1;2)
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>3
 </code></pre></div>
 <p>Any number of parameters is allowed. Classic functions stop at three (<code>x y z</code>):</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>?&gt; g(a;b;c;d)::{(a*b)+c*d}
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>:fn/4
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>?&gt; g(1;2;3;4)
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>14
-<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>?&gt; g@[1 2 3 4]
-<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>14
-<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>?&gt; mx(a;b;c;d;e;f)::{a+b+c+d+e+f}
-<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>:fn/6
-<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>?&gt; mx(1;2;3;4;5;6)
-<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>21
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>?&gt; g(a;b;c;d)::{(a*b)+c*d}
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>:fn/4
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>?&gt; g(1;2;3;4)
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>14
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>?&gt; g@[1 2 3 4]
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>14
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>?&gt; mx(a;b;c;d;e;f)::{a+b+c+d+e+f}
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>:fn/6
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>?&gt; mx(1;2;3;4;5;6)
+<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>21
 </code></pre></div>
 <p>A function of four or more parameters displays as <code>:fn/N</code>, N being the number of parameters (<code>:fn/4</code>, <code>:fn/6</code>), which is how it is shown (over <a href="../ipc_capabilities/">IPC</a> a function travels as its source text, named parameters included); <code>:nilad</code>, <code>:monad</code>, <code>:dyad</code> and <code>:triad</code> stay for zero to three. A function with no parameters is written <code>h()::{...}</code>:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>?&gt; h()::{42}
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>:nilad
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>?&gt; h()
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>42
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>?&gt; h()::{42}
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>:nilad
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>?&gt; h()
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>42
 </code></pre></div>
 <p>With four inputs and classic Klong, pass a list and take it apart with a head <a href="#in-a-function">destructuring</a>: <code>g::{[a b c d]::x;(a*b)+c*d}</code> called as <code>g([1 2 3 4])</code>.</p>
 <h3 id="rules">Rules<a class="headerlink" href="#rules" title="Permanent link">&para;</a></h3>
 <p>The parameter names are local to the function. They shadow a global of the same name and leave it alone, and they need no locals list at strict level 1 or 2. The body may still start with a locals list, or with a head destructuring.</p>
 <p>A function with named parameters starts a new lookup scope. It reads its own parameters and locals, then the globals. A classic function called from its body can see those parameters and locals. A classic callback passed to another named function can still read the local names of the function that created it while that invocation is active. See the tutorial on <a href="../tutorial/#dynamic-scoping">dynamic scoping</a>.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>?&gt; a::100
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>100
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>?&gt; k(a;b)::{[t];t::a*b;t+1}
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>:dyad
-<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>?&gt; k(3;4)
-<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>13
-<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>?&gt; a
-<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>100
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>?&gt; a::100
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>100
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>?&gt; k(a;b)::{[t];t::a*b;t+1}
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>:dyad
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>?&gt; k(3;4)
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a>13
+<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a>?&gt; a
+<a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>100
 </code></pre></div>
 <p><code>x</code>, <code>y</code> and <code>z</code> are not parameters of such a function. Using one directly is a syntax error found when the function is defined. A nested function literal has its own <code>x y z</code>, so it may use them:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>?&gt; m(a;b)::{a+x}
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>error: x is not available in a function with named parameters
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>?&gt; m(a;b)::{{x+1}'[;a;b]}
-<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>:dyad
-<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>?&gt; m(1;2)
-<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>[2 3]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>?&gt; m(a;b)::{a+x}
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>error: x is not available in a function with named parameters
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>?&gt; m(a;b)::{{x+1}'[;a;b]}
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>:dyad
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>?&gt; m(1;2)
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>[2 3]
 </code></pre></div>
 <p>A named-parameter definition takes a function body in braces. Each parameter must be a distinct plain name. The parser reports a repeated name or a reserved <code>x</code>, <code>y</code> or <code>z</code> at the definition at every strict level, including level 0.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>?&gt; f(a;b)::5
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>error: named-parameter definition needs a function body in braces
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>?&gt; f(a;a)::{a}
-<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>error: cannot define f with named parameters: a is named twice
-<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>?&gt; f(x)::{x+1}
-<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a>error: cannot define f with named parameters: x, y and z cannot be parameter names
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>?&gt; f(a;b)::5
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>error: named-parameter definition needs a function body in braces
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>?&gt; f(a;a)::{a}
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>error: cannot define f with named parameters: a is named twice
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>?&gt; f(x)::{x+1}
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>error: cannot define f with named parameters: x, y and z cannot be parameter names
 </code></pre></div>
 <p>A call with an expression or an empty slot on the left of <code>::</code>, such as <code>f(a;1)::{a}</code>, still follows the ordinary assignment rules. At level 0 it leaves <code>f</code> unbound if <code>f</code> had no earlier definition. Levels 1 and 2 report an invalid assignment target.</p>
 <h3 id="calling">Calling<a class="headerlink" href="#calling" title="Permanent link">&para;</a></h3>
 <p>A call works as for any function, and a function may be recursive by its own name or by <code>.f</code>:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>?&gt; fib(n)::{:[n&lt;2;n;fib(n-1)+fib(n-2)]}
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>:monad
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>?&gt; fib(10)
-<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>55
-<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>?&gt; fact(n)::{:[n&lt;2;1;n*.f(n-1)]}
-<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>:monad
-<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a>?&gt; fact(5)
-<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a>120
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>?&gt; fib(n)::{:[n&lt;2;n;fib(n-1)+fib(n-2)]}
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>:monad
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>?&gt; fib(10)
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a>55
+<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a>?&gt; fact(n)::{:[n&lt;2;1;n*.f(n-1)]}
+<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a>:monad
+<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a>?&gt; fact(5)
+<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a>120
 </code></pre></div>
 <p>Leaving an argument empty, or leaving arguments off the end, makes a projection that takes the rest by position, for any number of parameters. <code>g(1;2)</code> is the same projection as <code>g(1;2;;)</code>. <code>f@list</code> spreads a list as the arguments. A function of one or two parameters works with the adverbs; one of more than two gives an arity error from the adverb.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>?&gt; g(a;b;c;d)::{(a*b)+c*d}
-<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>:fn/4
-<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>?&gt; p::g(1;;3;4)
-<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>:monad
-<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>?&gt; p(10)
-<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>22
-<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>?&gt; sub(a;b)::{a-b}
-<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a>:dyad
-<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a>?&gt; sub/[10 3]
-<a id="__codelineno-14-10" name="__codelineno-14-10" href="#__codelineno-14-10"></a>7
-<a id="__codelineno-14-11" name="__codelineno-14-11" href="#__codelineno-14-11"></a>?&gt; 3 sub 4
-<a id="__codelineno-14-12" name="__codelineno-14-12" href="#__codelineno-14-12"></a>-1
-<a id="__codelineno-14-13" name="__codelineno-14-13" href="#__codelineno-14-13"></a>?&gt; g'[1 2]
-<a id="__codelineno-14-14" name="__codelineno-14-14" href="#__codelineno-14-14"></a>error: g takes 4 arguments, got 1
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>?&gt; g(a;b;c;d)::{(a*b)+c*d}
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>:fn/4
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>?&gt; p::g(1;;3;4)
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a>:monad
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a>?&gt; p(10)
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a>22
+<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a>?&gt; sub(a;b)::{a-b}
+<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a>:dyad
+<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a>?&gt; sub/[10 3]
+<a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a>7
+<a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a>?&gt; 3 sub 4
+<a id="__codelineno-16-12" name="__codelineno-16-12" href="#__codelineno-16-12"></a>-1
+<a id="__codelineno-16-13" name="__codelineno-16-13" href="#__codelineno-16-13"></a>?&gt; g'[1 2]
+<a id="__codelineno-16-14" name="__codelineno-16-14" href="#__codelineno-16-14"></a>error: g takes 4 arguments, got 1
 </code></pre></div>
 <p>More arguments than parameters raise an arity error at every strict level. A call with fewer arguments returns a projection, including when <code>f@list</code> supplies the arguments.</p>
 <!-- check-docs: continue -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>?&gt; g(1;2;3;4;5)
-<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>error: g takes 4 arguments, got 5
-<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>?&gt; (g@[1 2])@[3 4]
-<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a>14
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>?&gt; g(1;2;3;4;5)
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>error: g takes 4 arguments, got 5
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>?&gt; (g@[1 2])@[3 4]
+<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a>14
 </code></pre></div>
 <h3 id="from-python">From Python<a class="headerlink" href="#from-python" title="Permanent link">&para;</a></h3>
 <p><code>klong['f']</code> is a Python callable. Arguments are positional or keyword, by parameter name. For a function written with <code>x</code>, <code>y</code> and <code>z</code> the keywords are <code>x</code>, <code>y</code> and <code>z</code>. Python callers do not get projections: too few, too many, an unknown keyword or a parameter given twice raises <code>KlongArityError</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">klongpy</span><span class="w"> </span><span class="kn">import</span> <span class="n">KlongInterpreter</span>
-<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>
-<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="n">klong</span> <span class="o">=</span> <span class="n">KlongInterpreter</span><span class="p">()</span>
-<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="n">klong</span><span class="p">(</span><span class="s1">'f(a;b;c;d)::{a+b*c-d}'</span><span class="p">)</span>
-<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="n">f</span> <span class="o">=</span> <span class="n">klong</span><span class="p">[</span><span class="s1">'f'</span><span class="p">]</span>
-<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="n">f</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span>          <span class="c1"># -1</span>
-<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a><span class="n">f</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">d</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">c</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>      <span class="c1"># -1</span>
-<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a><span class="n">f</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>             <span class="c1"># KlongArityError: f takes 4 arguments, got 3</span>
-<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a><span class="n">f</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="n">e</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>     <span class="c1"># KlongArityError</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">klongpy</span><span class="w"> </span><span class="kn">import</span> <span class="n">KlongInterpreter</span>
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="n">klong</span> <span class="o">=</span> <span class="n">KlongInterpreter</span><span class="p">()</span>
+<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="n">klong</span><span class="p">(</span><span class="s1">'f(a;b;c;d)::{a+b*c-d}'</span><span class="p">)</span>
+<a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="n">f</span> <span class="o">=</span> <span class="n">klong</span><span class="p">[</span><span class="s1">'f'</span><span class="p">]</span>
+<a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a><span class="n">f</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span>          <span class="c1"># -1</span>
+<a id="__codelineno-18-7" name="__codelineno-18-7" href="#__codelineno-18-7"></a><span class="n">f</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">d</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">c</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>      <span class="c1"># -1</span>
+<a id="__codelineno-18-8" name="__codelineno-18-8" href="#__codelineno-18-8"></a><span class="n">f</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>             <span class="c1"># KlongArityError: f takes 4 arguments, got 3</span>
+<a id="__codelineno-18-9" name="__codelineno-18-9" href="#__codelineno-18-9"></a><span class="n">f</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="n">e</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>     <span class="c1"># KlongArityError</span>
 </code></pre></div>
 <h3 id="how-many-arguments-a-function-takes">How many arguments a function takes<a class="headerlink" href="#how-many-arguments-a-function-takes" title="Permanent link">&para;</a></h3>
 <p>The arity of a function written with <code>x</code>, <code>y</code> and <code>z</code> is the highest of the three that its body uses, not counting nested function literals. It is what the display shows (<code>:monad</code>, <code>:dyad</code>), what Python callers pass, what an adverb dispatches on, and the limit at <a href="../strict/#too-many-arguments">strict level 2</a>.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>?&gt; f::{1}
-<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>:nilad
-<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>?&gt; f::{-x}
-<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a>:monad
-<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a>?&gt; f::{#x}
-<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a>:monad
-<a id="__codelineno-17-7" name="__codelineno-17-7" href="#__codelineno-17-7"></a>?&gt; f::{y}
-<a id="__codelineno-17-8" name="__codelineno-17-8" href="#__codelineno-17-8"></a>:dyad
-<a id="__codelineno-17-9" name="__codelineno-17-9" href="#__codelineno-17-9"></a>?&gt; f::{x+z}
-<a id="__codelineno-17-10" name="__codelineno-17-10" href="#__codelineno-17-10"></a>:triad
-<a id="__codelineno-17-11" name="__codelineno-17-11" href="#__codelineno-17-11"></a>?&gt; {-x}'[1 2]
-<a id="__codelineno-17-12" name="__codelineno-17-12" href="#__codelineno-17-12"></a>[-1 -2]
-<a id="__codelineno-17-13" name="__codelineno-17-13" href="#__codelineno-17-13"></a>?&gt; {y}/[1 2 3]
-<a id="__codelineno-17-14" name="__codelineno-17-14" href="#__codelineno-17-14"></a>3
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>?&gt; f::{1}
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>:nilad
+<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>?&gt; f::{-x}
+<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>:monad
+<a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a>?&gt; f::{#x}
+<a id="__codelineno-19-6" name="__codelineno-19-6" href="#__codelineno-19-6"></a>:monad
+<a id="__codelineno-19-7" name="__codelineno-19-7" href="#__codelineno-19-7"></a>?&gt; f::{y}
+<a id="__codelineno-19-8" name="__codelineno-19-8" href="#__codelineno-19-8"></a>:dyad
+<a id="__codelineno-19-9" name="__codelineno-19-9" href="#__codelineno-19-9"></a>?&gt; f::{x+z}
+<a id="__codelineno-19-10" name="__codelineno-19-10" href="#__codelineno-19-10"></a>:triad
+<a id="__codelineno-19-11" name="__codelineno-19-11" href="#__codelineno-19-11"></a>?&gt; {-x}'[1 2]
+<a id="__codelineno-19-12" name="__codelineno-19-12" href="#__codelineno-19-12"></a>[-1 -2]
+<a id="__codelineno-19-13" name="__codelineno-19-13" href="#__codelineno-19-13"></a>?&gt; {y}/[1 2 3]
+<a id="__codelineno-19-14" name="__codelineno-19-14" href="#__codelineno-19-14"></a>3
 </code></pre></div>
 <p>A function that uses <code>x</code> only under a monad such as <code>-x</code> has one argument, so <code>f::{-x}</code> displays as <code>:monad</code>. <code>{y}</code> has two, so a call with one argument is a projection that waits for the second: <code>p::{y}(1);p(2)</code> is 2, and so is <code>{y}(1;2)</code>.</p>
 <h2 id="dictionaries">Dictionaries<a class="headerlink" href="#dictionaries" title="Permanent link">&para;</a></h2>
 <p>A dictionary literal is <code>:{[key value] [key value]}</code>. KlongPy keeps that form and adds an evaluated one, <code>:{;key;value;key;value}</code>: after <code>:{</code> a <code>;</code> with no space before it starts a list of expressions that alternate key and value. They are evaluated left to right each time the literal is evaluated.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>?&gt; n::7
-<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>7
-<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>?&gt; e:::{;"n";n;"sq";n*n}
-<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a>:{["n" 7] ["sq" 49]}
-<a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a>?&gt; :{["n" n]}
-<a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a>:{["n" :n]}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>?&gt; n::7
+<a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>7
+<a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>?&gt; e:::{;"n";n;"sq";n*n}
+<a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a>:{["n" 7] ["sq" 49]}
+<a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>?&gt; :{["n" n]}
+<a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a>:{["n" :n]}
 </code></pre></div>
 <p>The plain literal does not evaluate its entries; <code>n</code> in it is the symbol <code>:n</code>. Classic Klong builds a dictionary from values by joining a pair <code>[key value]</code> onto a dictionary with <code>,</code>. The empty dictionary is <code>:{}</code>:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>?&gt; n::7
-<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>7
-<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>?&gt; e:::{}
-<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>:{}
-<a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a>?&gt; e::e,"n",,n
-<a id="__codelineno-19-6" name="__codelineno-19-6" href="#__codelineno-19-6"></a>:{["n" 7]}
-<a id="__codelineno-19-7" name="__codelineno-19-7" href="#__codelineno-19-7"></a>?&gt; e::e,"sq",,n*n
-<a id="__codelineno-19-8" name="__codelineno-19-8" href="#__codelineno-19-8"></a>:{["n" 7] ["sq" 49]}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>?&gt; n::7
+<a id="__codelineno-21-2" name="__codelineno-21-2" href="#__codelineno-21-2"></a>7
+<a id="__codelineno-21-3" name="__codelineno-21-3" href="#__codelineno-21-3"></a>?&gt; e:::{}
+<a id="__codelineno-21-4" name="__codelineno-21-4" href="#__codelineno-21-4"></a>:{}
+<a id="__codelineno-21-5" name="__codelineno-21-5" href="#__codelineno-21-5"></a>?&gt; e::e,"n",,n
+<a id="__codelineno-21-6" name="__codelineno-21-6" href="#__codelineno-21-6"></a>:{["n" 7]}
+<a id="__codelineno-21-7" name="__codelineno-21-7" href="#__codelineno-21-7"></a>?&gt; e::e,"sq",,n*n
+<a id="__codelineno-21-8" name="__codelineno-21-8" href="#__codelineno-21-8"></a>:{["n" 7] ["sq" 49]}
 </code></pre></div>
 <p>The literal <code>:{;}</code> is the empty dictionary too. An odd number of expressions, an empty slot and a trailing <code>;</code> are syntax errors. A key is a number, a string, a character or a symbol. A list, a dictionary, an operator or a function cannot be one.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>?&gt; :{;"a"}
-<a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>error: the last key of the dictionary literal has no value
-<a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>?&gt; :{;"a";1;}
-<a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a>error: missing expression in a dictionary literal
-<a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>?&gt; :{;[1 2];3}
-<a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a>error: a list cannot be a dictionary key
+<div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a>?&gt; :{;"a"}
+<a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a>error: the last key of the dictionary literal has no value
+<a id="__codelineno-22-3" name="__codelineno-22-3" href="#__codelineno-22-3"></a>?&gt; :{;"a";1;}
+<a id="__codelineno-22-4" name="__codelineno-22-4" href="#__codelineno-22-4"></a>error: missing expression in a dictionary literal
+<a id="__codelineno-22-5" name="__codelineno-22-5" href="#__codelineno-22-5"></a>?&gt; :{;[1 2];3}
+<a id="__codelineno-22-6" name="__codelineno-22-6" href="#__codelineno-22-6"></a>error: a list cannot be a dictionary key
 </code></pre></div>
 <p>In the plain literal each entry must be exactly <code>[key value]</code>: one key and one value, in brackets. An entry of any other shape and an operator as a key are syntax errors, found before the program runs.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>?&gt; :{[1 2 3]}
-<a id="__codelineno-21-2" name="__codelineno-21-2" href="#__codelineno-21-2"></a>error: each entry of a dictionary literal must be a [key value] pair
-<a id="__codelineno-21-3" name="__codelineno-21-3" href="#__codelineno-21-3"></a>?&gt; :{[+ 1]}
-<a id="__codelineno-21-4" name="__codelineno-21-4" href="#__codelineno-21-4"></a>error: an operator cannot be a dictionary key
+<div class="highlight"><pre><span></span><code><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a>?&gt; :{[1 2 3]}
+<a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a>error: each entry of a dictionary literal must be a [key value] pair
+<a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>?&gt; :{[+ 1]}
+<a id="__codelineno-23-4" name="__codelineno-23-4" href="#__codelineno-23-4"></a>error: an operator cannot be a dictionary key
 </code></pre></div>
 <p>A dictionary literal inside a dictionary or list literal is a dictionary:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a>?&gt; d:::{["GET" :{["/" 2]}]}
-<a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a>:{["GET" :{["/" 2]}]}
-<a id="__codelineno-22-3" name="__codelineno-22-3" href="#__codelineno-22-3"></a>?&gt; d@"GET"
-<a id="__codelineno-22-4" name="__codelineno-22-4" href="#__codelineno-22-4"></a>:{["/" 2]}
-<a id="__codelineno-22-5" name="__codelineno-22-5" href="#__codelineno-22-5"></a>?&gt; (d@"GET")@"/"
-<a id="__codelineno-22-6" name="__codelineno-22-6" href="#__codelineno-22-6"></a>2
+<div class="highlight"><pre><span></span><code><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a>?&gt; d:::{["GET" :{["/" 2]}]}
+<a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>:{["GET" :{["/" 2]}]}
+<a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a>?&gt; d@"GET"
+<a id="__codelineno-24-4" name="__codelineno-24-4" href="#__codelineno-24-4"></a>:{["/" 2]}
+<a id="__codelineno-24-5" name="__codelineno-24-5" href="#__codelineno-24-5"></a>?&gt; (d@"GET")@"/"
+<a id="__codelineno-24-6" name="__codelineno-24-6" href="#__codelineno-24-6"></a>2
 </code></pre></div>
 <h3 id="lookup">Lookup<a class="headerlink" href="#lookup" title="Permanent link">&para;</a></h3>
-<p><code>d?k</code> looks up a key, and <code>d@k</code> does the same for every kind of key. <code>d@[k1 k2]</code> is the list of values. A missing key is <code>:undefined</code>. Test for it with <code>:_</code>.</p>
+<p><code>d?k</code> looks up a key, and <code>d@k</code> does the same for every kind of key. <code>d@[k1 k2]</code> is the list of values. A missing key is <code>:undefined</code>. Test for it with <code>:_</code>, or supply a default with <code>.dget(d;k;default)</code>.</p>
+<p><code>.dget(d;k;default)</code> returns <code>default</code> only when <code>d</code> is <code>:undefined</code>, <code>k</code> is missing, or the stored entry is <code>:undefined</code>. Falsy values (<code>0</code>, <code>0.0</code>, <code>""</code>, <code>[]</code>) are preserved verbatim:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a>?&gt; d:::{["a" 1] ["b" 2]}
-<a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a>:{["a" 1] ["b" 2]}
-<a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>?&gt; d?"a"
-<a id="__codelineno-23-4" name="__codelineno-23-4" href="#__codelineno-23-4"></a>1
-<a id="__codelineno-23-5" name="__codelineno-23-5" href="#__codelineno-23-5"></a>?&gt; d@"a"
-<a id="__codelineno-23-6" name="__codelineno-23-6" href="#__codelineno-23-6"></a>1
-<a id="__codelineno-23-7" name="__codelineno-23-7" href="#__codelineno-23-7"></a>?&gt; d@["a" "b"]
-<a id="__codelineno-23-8" name="__codelineno-23-8" href="#__codelineno-23-8"></a>[1 2]
-<a id="__codelineno-23-9" name="__codelineno-23-9" href="#__codelineno-23-9"></a>?&gt; d@"zz"
-<a id="__codelineno-23-10" name="__codelineno-23-10" href="#__codelineno-23-10"></a>:undefined
-<a id="__codelineno-23-11" name="__codelineno-23-11" href="#__codelineno-23-11"></a>?&gt; d@["a" "zz"]
-<a id="__codelineno-23-12" name="__codelineno-23-12" href="#__codelineno-23-12"></a>[1 :undefined]
-<a id="__codelineno-23-13" name="__codelineno-23-13" href="#__codelineno-23-13"></a>?&gt; :_d@"zz"
-<a id="__codelineno-23-14" name="__codelineno-23-14" href="#__codelineno-23-14"></a>1
+<div class="highlight"><pre><span></span><code><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a>?&gt; d:::{["a" 1] ["b" 2] ["zero" 0] ["empty" ""]}
+<a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a>:{["a" 1] ["b" 2] ["zero" 0] ["empty" ""]}
+<a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a>?&gt; d?"a"
+<a id="__codelineno-25-4" name="__codelineno-25-4" href="#__codelineno-25-4"></a>1
+<a id="__codelineno-25-5" name="__codelineno-25-5" href="#__codelineno-25-5"></a>?&gt; d@"a"
+<a id="__codelineno-25-6" name="__codelineno-25-6" href="#__codelineno-25-6"></a>1
+<a id="__codelineno-25-7" name="__codelineno-25-7" href="#__codelineno-25-7"></a>?&gt; d@["a" "b"]
+<a id="__codelineno-25-8" name="__codelineno-25-8" href="#__codelineno-25-8"></a>[1 2]
+<a id="__codelineno-25-9" name="__codelineno-25-9" href="#__codelineno-25-9"></a>?&gt; d@"zz"
+<a id="__codelineno-25-10" name="__codelineno-25-10" href="#__codelineno-25-10"></a>:undefined
+<a id="__codelineno-25-11" name="__codelineno-25-11" href="#__codelineno-25-11"></a>?&gt; d@["a" "zz"]
+<a id="__codelineno-25-12" name="__codelineno-25-12" href="#__codelineno-25-12"></a>[1 :undefined]
+<a id="__codelineno-25-13" name="__codelineno-25-13" href="#__codelineno-25-13"></a>?&gt; :_d@"zz"
+<a id="__codelineno-25-14" name="__codelineno-25-14" href="#__codelineno-25-14"></a>1
+<a id="__codelineno-25-15" name="__codelineno-25-15" href="#__codelineno-25-15"></a>?&gt; .dget(d;"zero";99)
+<a id="__codelineno-25-16" name="__codelineno-25-16" href="#__codelineno-25-16"></a>0
+<a id="__codelineno-25-17" name="__codelineno-25-17" href="#__codelineno-25-17"></a>?&gt; .dget(d;"empty";"fallback")
+<a id="__codelineno-25-18" name="__codelineno-25-18" href="#__codelineno-25-18"></a>""
+<a id="__codelineno-25-19" name="__codelineno-25-19" href="#__codelineno-25-19"></a>?&gt; .dget(d;"zz";99)
+<a id="__codelineno-25-20" name="__codelineno-25-20" href="#__codelineno-25-20"></a>99
 </code></pre></div>
 <h3 id="merge-and-the-pair-rule">Merge, and the pair rule<a class="headerlink" href="#merge-and-the-pair-rule" title="Permanent link">&para;</a></h3>
 <p><code>d,d2</code> copies the entries of <code>d2</code> into <code>d</code> and returns <code>d</code>, and an entry of <code>d2</code> replaces one with the same key. It changes <code>d</code> in place, so another name for the same dictionary sees the new entries:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a>?&gt; d:::{["x" 1]}
-<a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>:{["x" 1]}
-<a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a>?&gt; alias::d
-<a id="__codelineno-24-4" name="__codelineno-24-4" href="#__codelineno-24-4"></a>:{["x" 1]}
-<a id="__codelineno-24-5" name="__codelineno-24-5" href="#__codelineno-24-5"></a>?&gt; d::d,:{["x" 5] ["y" 6]}
-<a id="__codelineno-24-6" name="__codelineno-24-6" href="#__codelineno-24-6"></a>:{["x" 5] ["y" 6]}
-<a id="__codelineno-24-7" name="__codelineno-24-7" href="#__codelineno-24-7"></a>?&gt; alias
-<a id="__codelineno-24-8" name="__codelineno-24-8" href="#__codelineno-24-8"></a>:{["x" 5] ["y" 6]}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>?&gt; d:::{["x" 1]}
+<a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a>:{["x" 1]}
+<a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a>?&gt; alias::d
+<a id="__codelineno-26-4" name="__codelineno-26-4" href="#__codelineno-26-4"></a>:{["x" 1]}
+<a id="__codelineno-26-5" name="__codelineno-26-5" href="#__codelineno-26-5"></a>?&gt; d::d,:{["x" 5] ["y" 6]}
+<a id="__codelineno-26-6" name="__codelineno-26-6" href="#__codelineno-26-6"></a>:{["x" 5] ["y" 6]}
+<a id="__codelineno-26-7" name="__codelineno-26-7" href="#__codelineno-26-7"></a>?&gt; alias
+<a id="__codelineno-26-8" name="__codelineno-26-8" href="#__codelineno-26-8"></a>:{["x" 5] ["y" 6]}
 </code></pre></div>
 <p>Joining a list of two members to a dictionary adds an entry, whichever side the list is on: <code>d,[k v]</code>, <code>d,k,,v</code>, <code>[k v],d</code>. Anything else on the right of a dictionary is an error. The same rule means that <code>list,dict</code> does not append the dictionary to the list. To append it, wrap the dictionary with <code>,</code>:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a>?&gt; l::[1 2]
-<a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a>[1 2]
-<a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a>?&gt; l,:{[3 4]}
-<a id="__codelineno-25-4" name="__codelineno-25-4" href="#__codelineno-25-4"></a>:{[3 4] [1 2]}
-<a id="__codelineno-25-5" name="__codelineno-25-5" href="#__codelineno-25-5"></a>?&gt; l,,:{[3 4]}
-<a id="__codelineno-25-6" name="__codelineno-25-6" href="#__codelineno-25-6"></a>[1 2 :{[3 4]}]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a>?&gt; l::[1 2]
+<a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>[1 2]
+<a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a>?&gt; l,:{[3 4]}
+<a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a>:{[3 4] [1 2]}
+<a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a>?&gt; l,,:{[3 4]}
+<a id="__codelineno-27-6" name="__codelineno-27-6" href="#__codelineno-27-6"></a>[1 2 :{[3 4]}]
 </code></pre></div>
 <p><a href="../lint/#w020-a-two-element-list-joined-to-a-dictionary">Lint W020</a> flags a list of two members joined to a dictionary. A right operand that is neither a pair nor a dictionary is an error:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>?&gt; :{["a" 1]},[1 2 3]
-<a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a>error: ,: a dictionary can only be joined with a tuple (a list of two members) or a dictionary
+<div class="highlight"><pre><span></span><code><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a>?&gt; :{["a" 1]},[1 2 3]
+<a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a>error: ,: a dictionary can only be joined with a tuple (a list of two members) or a dictionary
 </code></pre></div>
 <p><code>$d</code> is the written form of the dictionary, as a string.</p>
 <h2 id="qualified-names">Qualified names<a class="headerlink" href="#qualified-names" title="Permanent link">&para;</a></h2>
 <p><code>a.b</code> is <code>a@"b"</code>: the entry <code>"b"</code> of the dictionary <code>a</code>. It reads, it writes and it calls, on any dictionary, and the parts chain.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a>?&gt; cfg:::{;"run";:{;"days";30;"seed";7}}
-<a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>:{["run" :{["days" 30] ["seed" 7]}]}
-<a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a>?&gt; cfg.run.days
-<a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a>30
-<a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a>?&gt; cfg.run.days::90
-<a id="__codelineno-27-6" name="__codelineno-27-6" href="#__codelineno-27-6"></a>90
-<a id="__codelineno-27-7" name="__codelineno-27-7" href="#__codelineno-27-7"></a>?&gt; cfg.run
-<a id="__codelineno-27-8" name="__codelineno-27-8" href="#__codelineno-27-8"></a>:{["days" 90] ["seed" 7]}
-<a id="__codelineno-27-9" name="__codelineno-27-9" href="#__codelineno-27-9"></a>?&gt; ops:::{;"inc";{x+1}}
-<a id="__codelineno-27-10" name="__codelineno-27-10" href="#__codelineno-27-10"></a>:{["inc" :monad]}
-<a id="__codelineno-27-11" name="__codelineno-27-11" href="#__codelineno-27-11"></a>?&gt; ops.inc(4)
-<a id="__codelineno-27-12" name="__codelineno-27-12" href="#__codelineno-27-12"></a>5
+<div class="highlight"><pre><span></span><code><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a>?&gt; cfg:::{;"run";:{;"days";30;"seed";7}}
+<a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a>:{["run" :{["days" 30] ["seed" 7]}]}
+<a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a>?&gt; cfg.run.days
+<a id="__codelineno-29-4" name="__codelineno-29-4" href="#__codelineno-29-4"></a>30
+<a id="__codelineno-29-5" name="__codelineno-29-5" href="#__codelineno-29-5"></a>?&gt; cfg.run.days::90
+<a id="__codelineno-29-6" name="__codelineno-29-6" href="#__codelineno-29-6"></a>90
+<a id="__codelineno-29-7" name="__codelineno-29-7" href="#__codelineno-29-7"></a>?&gt; cfg.run
+<a id="__codelineno-29-8" name="__codelineno-29-8" href="#__codelineno-29-8"></a>:{["days" 90] ["seed" 7]}
+<a id="__codelineno-29-9" name="__codelineno-29-9" href="#__codelineno-29-9"></a>?&gt; ops:::{;"inc";{x+1}}
+<a id="__codelineno-29-10" name="__codelineno-29-10" href="#__codelineno-29-10"></a>:{["inc" :monad]}
+<a id="__codelineno-29-11" name="__codelineno-29-11" href="#__codelineno-29-11"></a>?&gt; ops.inc(4)
+<a id="__codelineno-29-12" name="__codelineno-29-12" href="#__codelineno-29-12"></a>5
 </code></pre></div>
 <p>Writing <code>a.b::v</code> replaces the entry, or adds it when <code>a</code> has no entry <code>"b"</code>. In <code>a.b.c::v</code> every part before the last must exist. Reading a missing entry is a name error that names the dictionary and the key, and a name that holds something other than a dictionary is a type error:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a>?&gt; d:::{;"x";1}
-<a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a>:{["x" 1]}
-<a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a>?&gt; d.y
-<a id="__codelineno-28-4" name="__codelineno-28-4" href="#__codelineno-28-4"></a>error: d has no entry "y"
-<a id="__codelineno-28-5" name="__codelineno-28-5" href="#__codelineno-28-5"></a>?&gt; n::5
-<a id="__codelineno-28-6" name="__codelineno-28-6" href="#__codelineno-28-6"></a>5
-<a id="__codelineno-28-7" name="__codelineno-28-7" href="#__codelineno-28-7"></a>?&gt; n.y
-<a id="__codelineno-28-8" name="__codelineno-28-8" href="#__codelineno-28-8"></a>error: n.y: n is not a dictionary (it is integer)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a>?&gt; d:::{;"x";1}
+<a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>:{["x" 1]}
+<a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a>?&gt; d.y
+<a id="__codelineno-30-4" name="__codelineno-30-4" href="#__codelineno-30-4"></a>error: d has no entry "y"
+<a id="__codelineno-30-5" name="__codelineno-30-5" href="#__codelineno-30-5"></a>?&gt; n::5
+<a id="__codelineno-30-6" name="__codelineno-30-6" href="#__codelineno-30-6"></a>5
+<a id="__codelineno-30-7" name="__codelineno-30-7" href="#__codelineno-30-7"></a>?&gt; n.y
+<a id="__codelineno-30-8" name="__codelineno-30-8" href="#__codelineno-30-8"></a>error: n.y: n is not a dictionary (it is integer)
 </code></pre></div>
 <p>A dot is part of no name. <code>shout.up</code> does not name a variable: it reads the entry <code>"up"</code> of <code>shout</code>, so <code>shout</code> must be a dictionary. A program that defined a global named <code>a.b</code> needs a plain name, or a dictionary.</p>
 <h2 id="modules">Modules<a class="headerlink" href="#modules" title="Permanent link">&para;</a></h2>
 <p>A module is a Klong file that keeps its names private and offers a dictionary of them. The file states its interface with the top-level variable <code>export</code>, which holds a dictionary written as a literal. <code>.l</code> runs the file in a scope of its own and binds the module.</p>
 <p>The file <code>stats.kg</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a>sq(v)::{v*v}
-<a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a>mean(v)::{(+/v)%#v}
-<a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a>var(v)::{mean(sq'v)-sq(mean(v))}
-<a id="__codelineno-29-4" name="__codelineno-29-4" href="#__codelineno-29-4"></a>export:::{;"mean";mean;"var";var}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a>sq(v)::{v*v}
+<a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a>mean(v)::{(+/v)%#v}
+<a id="__codelineno-31-3" name="__codelineno-31-3" href="#__codelineno-31-3"></a>var(v)::{mean(sq'v)-sq(mean(v))}
+<a id="__codelineno-31-4" name="__codelineno-31-4" href="#__codelineno-31-4"></a>export:::{;"mean";mean;"var";var}
 </code></pre></div>
 <p>A program that uses it:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a>.l("stats")
-<a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>stats.mean([1 2 3 4])
-<a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a>stats.var([1 2 3 4])
+<div class="highlight"><pre><span></span><code><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a>.l("stats")
+<a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a>stats.mean([1 2 3 4])
+<a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a>stats.var([1 2 3 4])
 </code></pre></div>
 <p><code>.l</code> has three forms. Each returns the module when the file is a module, and each is the Klong form of a Python import:</p>
 <table>
@@ -3057,127 +3149,127 @@
 <p>The static checker follows a top-level <code>.l</code> with a literal path, so a module can be compiled. It reads <code>export</code> without running the file, so the compiler requires the literal form <code>export:::{;"key";value;...}</code> with names or numbers as values; any other right side is a diagnostic. <a href="../lint/#codes">Lint</a> has the rules for modules. <code>examples/modules</code> is a program of twelve files that uses all of this.</p>
 <h3 id="host-functions">Host functions<a class="headerlink" href="#host-functions" title="Permanent link">&para;</a></h3>
 <p><code>.extern(c_symbol;signature)</code> returns a host function as a value: <code>adc::.extern("read_adc";"int -&gt; float")</code>. The first argument is the C symbol, a C identifier (underscore allowed, no dot, not a C keyword, no <code>kg_</code> prefix). A target's functions live in an ordinary module file, <code>read.kg</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a>adc::.extern("read_adc";"int -&gt; float")
-<a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a>export:::{;"adc";adc}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a>adc::.extern("read_adc";"int -&gt; float")
+<a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a>export:::{;"adc";adc}
 </code></pre></div>
 <p>A program uses it as <code>.l("read")</code> and <code>read.adc(3)</code>. A statement that discards the value of <code>.extern</code>, the old form <code>.extern("read.adc";"int -&gt; float")</code>, is an error that names the new form. A host registers its implementation by C symbol, and <code>klong.externs["read_adc"]</code> in Python is keyed the same way. Declaring a symbol twice with the same signature gives one function, and with different signatures is an error. A function of more than three parameters works as a value like any other. <a href="../embedded/">Compiling Klong to C</a> has the rest.</p>
 <h2 id="formatted-text">Formatted text<a class="headerlink" href="#formatted-text" title="Permanent link">&para;</a></h2>
 <p><code>.fmt(template;args)</code> returns a string, and <code>.pf(template;args)</code> prints it with a newline and returns it. A call can leave out <code>args</code> when the template has no placeholders. The classic way is to join strings:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a>?&gt; x::3;y::4
-<a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a>4
-<a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a>?&gt; .p("x=",($x),", y=",$y)
-<a id="__codelineno-32-4" name="__codelineno-32-4" href="#__codelineno-32-4"></a>x=3, y=4
-<a id="__codelineno-32-5" name="__codelineno-32-5" href="#__codelineno-32-5"></a>"x=3, y=4"
-<a id="__codelineno-32-6" name="__codelineno-32-6" href="#__codelineno-32-6"></a>?&gt; .pf("x={}, y={}";[;x;y])
-<a id="__codelineno-32-7" name="__codelineno-32-7" href="#__codelineno-32-7"></a>x=3, y=4
-<a id="__codelineno-32-8" name="__codelineno-32-8" href="#__codelineno-32-8"></a>"x=3, y=4"
-<a id="__codelineno-32-9" name="__codelineno-32-9" href="#__codelineno-32-9"></a>?&gt; .fmt("x={}, y={}";[;x;y])
-<a id="__codelineno-32-10" name="__codelineno-32-10" href="#__codelineno-32-10"></a>"x=3, y=4"
+<div class="highlight"><pre><span></span><code><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a>?&gt; x::3;y::4
+<a id="__codelineno-34-2" name="__codelineno-34-2" href="#__codelineno-34-2"></a>4
+<a id="__codelineno-34-3" name="__codelineno-34-3" href="#__codelineno-34-3"></a>?&gt; .p("x=",($x),", y=",$y)
+<a id="__codelineno-34-4" name="__codelineno-34-4" href="#__codelineno-34-4"></a>x=3, y=4
+<a id="__codelineno-34-5" name="__codelineno-34-5" href="#__codelineno-34-5"></a>"x=3, y=4"
+<a id="__codelineno-34-6" name="__codelineno-34-6" href="#__codelineno-34-6"></a>?&gt; .pf("x={}, y={}";[;x;y])
+<a id="__codelineno-34-7" name="__codelineno-34-7" href="#__codelineno-34-7"></a>x=3, y=4
+<a id="__codelineno-34-8" name="__codelineno-34-8" href="#__codelineno-34-8"></a>"x=3, y=4"
+<a id="__codelineno-34-9" name="__codelineno-34-9" href="#__codelineno-34-9"></a>?&gt; .fmt("x={}, y={}";[;x;y])
+<a id="__codelineno-34-10" name="__codelineno-34-10" href="#__codelineno-34-10"></a>"x=3, y=4"
 </code></pre></div>
 <p><code>{}</code> takes the next argument, <code>{0}</code> and <code>{1}</code> take by position, and the two styles cannot be mixed. <code>{{</code> and <code>}}</code> are literal braces. A placeholder may carry a format after a colon, which is a number given to the <a href="../operators/">Format2</a> operator <code>n$value</code>: a positive width pads on the right, a negative width on the left, and <code>5.2</code> means five integer digits and two decimals. The format is not Python's: a width pads with spaces, and a format with a leading zero, such as <code>{:02}</code>, is a range error.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a>?&gt; .fmt("{1} {0}";["a" "b"])
-<a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a>"b a"
-<a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a>?&gt; .fmt("{:8}|";42)
-<a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a>"42      |"
-<a id="__codelineno-33-5" name="__codelineno-33-5" href="#__codelineno-33-5"></a>?&gt; .fmt("{:-8}|";42)
-<a id="__codelineno-33-6" name="__codelineno-33-6" href="#__codelineno-33-6"></a>"      42|"
-<a id="__codelineno-33-7" name="__codelineno-33-7" href="#__codelineno-33-7"></a>?&gt; .fmt("{:5.2}";3)
-<a id="__codelineno-33-8" name="__codelineno-33-8" href="#__codelineno-33-8"></a>"    3.00"
-<a id="__codelineno-33-9" name="__codelineno-33-9" href="#__codelineno-33-9"></a>?&gt; .fmt("{{}} {}";7)
-<a id="__codelineno-33-10" name="__codelineno-33-10" href="#__codelineno-33-10"></a>"{} 7"
-<a id="__codelineno-33-11" name="__codelineno-33-11" href="#__codelineno-33-11"></a>?&gt; .fmt("{:02}";5)
-<a id="__codelineno-33-12" name="__codelineno-33-12" href="#__codelineno-33-12"></a>error: .fmt: bad format '02' in placeholder '{:02}': zero padding is not supported, a width pads with spaces in template '{:02}'
+<div class="highlight"><pre><span></span><code><a id="__codelineno-35-1" name="__codelineno-35-1" href="#__codelineno-35-1"></a>?&gt; .fmt("{1} {0}";["a" "b"])
+<a id="__codelineno-35-2" name="__codelineno-35-2" href="#__codelineno-35-2"></a>"b a"
+<a id="__codelineno-35-3" name="__codelineno-35-3" href="#__codelineno-35-3"></a>?&gt; .fmt("{:8}|";42)
+<a id="__codelineno-35-4" name="__codelineno-35-4" href="#__codelineno-35-4"></a>"42      |"
+<a id="__codelineno-35-5" name="__codelineno-35-5" href="#__codelineno-35-5"></a>?&gt; .fmt("{:-8}|";42)
+<a id="__codelineno-35-6" name="__codelineno-35-6" href="#__codelineno-35-6"></a>"      42|"
+<a id="__codelineno-35-7" name="__codelineno-35-7" href="#__codelineno-35-7"></a>?&gt; .fmt("{:5.2}";3)
+<a id="__codelineno-35-8" name="__codelineno-35-8" href="#__codelineno-35-8"></a>"    3.00"
+<a id="__codelineno-35-9" name="__codelineno-35-9" href="#__codelineno-35-9"></a>?&gt; .fmt("{{}} {}";7)
+<a id="__codelineno-35-10" name="__codelineno-35-10" href="#__codelineno-35-10"></a>"{} 7"
+<a id="__codelineno-35-11" name="__codelineno-35-11" href="#__codelineno-35-11"></a>?&gt; .fmt("{:02}";5)
+<a id="__codelineno-35-12" name="__codelineno-35-12" href="#__codelineno-35-12"></a>error: .fmt: bad format '02' in placeholder '{:02}': zero padding is not supported, a width pads with spaces in template '{:02}'
 </code></pre></div>
 <p>Each argument is shown as <code>.d</code> shows it: strings and characters without quotes, lists as <code>[1 2 3]</code>, <code>:undefined</code> as <code>undefined</code>. If <code>args</code> is a list, its members are the arguments; any other value is the single argument. To pass one list as the only argument, wrap it with <code>,</code>. Build an argument list from variables with <code>[;a;b]</code>; <code>[a b]</code> would hold the symbols.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a>?&gt; .fmt("{}";[1 2 3])
-<a id="__codelineno-34-2" name="__codelineno-34-2" href="#__codelineno-34-2"></a>error: .fmt: 1 placeholder(s) but 3 argument(s) in template '{}'
-<a id="__codelineno-34-3" name="__codelineno-34-3" href="#__codelineno-34-3"></a>?&gt; .fmt("{}";,[1 2 3])
-<a id="__codelineno-34-4" name="__codelineno-34-4" href="#__codelineno-34-4"></a>"[1 2 3]"
-<a id="__codelineno-34-5" name="__codelineno-34-5" href="#__codelineno-34-5"></a>?&gt; .fmt("{} {}";[1])
-<a id="__codelineno-34-6" name="__codelineno-34-6" href="#__codelineno-34-6"></a>error: .fmt: 2 placeholder(s) but 1 argument(s) in template '{} {}'
-<a id="__codelineno-34-7" name="__codelineno-34-7" href="#__codelineno-34-7"></a>?&gt; .fmt("{} {1}";[1 2])
-<a id="__codelineno-34-8" name="__codelineno-34-8" href="#__codelineno-34-8"></a>error: .fmt: cannot mix {} and {N} placeholders in template '{} {1}'
+<div class="highlight"><pre><span></span><code><a id="__codelineno-36-1" name="__codelineno-36-1" href="#__codelineno-36-1"></a>?&gt; .fmt("{}";[1 2 3])
+<a id="__codelineno-36-2" name="__codelineno-36-2" href="#__codelineno-36-2"></a>error: .fmt: 1 placeholder(s) but 3 argument(s) in template '{}'
+<a id="__codelineno-36-3" name="__codelineno-36-3" href="#__codelineno-36-3"></a>?&gt; .fmt("{}";,[1 2 3])
+<a id="__codelineno-36-4" name="__codelineno-36-4" href="#__codelineno-36-4"></a>"[1 2 3]"
+<a id="__codelineno-36-5" name="__codelineno-36-5" href="#__codelineno-36-5"></a>?&gt; .fmt("{} {}";[1])
+<a id="__codelineno-36-6" name="__codelineno-36-6" href="#__codelineno-36-6"></a>error: .fmt: 2 placeholder(s) but 1 argument(s) in template '{} {}'
+<a id="__codelineno-36-7" name="__codelineno-36-7" href="#__codelineno-36-7"></a>?&gt; .fmt("{} {1}";[1 2])
+<a id="__codelineno-36-8" name="__codelineno-36-8" href="#__codelineno-36-8"></a>error: .fmt: cannot mix {} and {N} placeholders in template '{} {1}'
 </code></pre></div>
 <p>A template with no placeholders can be given alone, as in <code>.pf("done")</code>, which prints <code>done</code>. A template that has placeholders needs its arguments, and the error counts them. A list of numbers is an array, so mixed integers and floats in one argument list all print as floats: in <code>[;3;2.5]</code> the <code>3</code> is already <code>3.0</code> when <code>.fmt</code> sees it. Write <code>$n</code> to keep an integer's form.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-35-1" name="__codelineno-35-1" href="#__codelineno-35-1"></a>?&gt; .fmt("done")
-<a id="__codelineno-35-2" name="__codelineno-35-2" href="#__codelineno-35-2"></a>"done"
-<a id="__codelineno-35-3" name="__codelineno-35-3" href="#__codelineno-35-3"></a>?&gt; .fmt("{}")
-<a id="__codelineno-35-4" name="__codelineno-35-4" href="#__codelineno-35-4"></a>error: .fmt: 1 placeholder(s) ({}) but no arguments; call .fmt(template;arguments) in template '{}'
-<a id="__codelineno-35-5" name="__codelineno-35-5" href="#__codelineno-35-5"></a>?&gt; .fmt("{} {}";[;3;2.5])
-<a id="__codelineno-35-6" name="__codelineno-35-6" href="#__codelineno-35-6"></a>"3.0 2.5"
-<a id="__codelineno-35-7" name="__codelineno-35-7" href="#__codelineno-35-7"></a>?&gt; .fmt("{} {}";[;$3;2.5])
-<a id="__codelineno-35-8" name="__codelineno-35-8" href="#__codelineno-35-8"></a>"3 2.5"
+<div class="highlight"><pre><span></span><code><a id="__codelineno-37-1" name="__codelineno-37-1" href="#__codelineno-37-1"></a>?&gt; .fmt("done")
+<a id="__codelineno-37-2" name="__codelineno-37-2" href="#__codelineno-37-2"></a>"done"
+<a id="__codelineno-37-3" name="__codelineno-37-3" href="#__codelineno-37-3"></a>?&gt; .fmt("{}")
+<a id="__codelineno-37-4" name="__codelineno-37-4" href="#__codelineno-37-4"></a>error: .fmt: 1 placeholder(s) ({}) but no arguments; call .fmt(template;arguments) in template '{}'
+<a id="__codelineno-37-5" name="__codelineno-37-5" href="#__codelineno-37-5"></a>?&gt; .fmt("{} {}";[;3;2.5])
+<a id="__codelineno-37-6" name="__codelineno-37-6" href="#__codelineno-37-6"></a>"3.0 2.5"
+<a id="__codelineno-37-7" name="__codelineno-37-7" href="#__codelineno-37-7"></a>?&gt; .fmt("{} {}";[;$3;2.5])
+<a id="__codelineno-37-8" name="__codelineno-37-8" href="#__codelineno-37-8"></a>"3 2.5"
 </code></pre></div>
 <h2 id="strings">Strings<a class="headerlink" href="#strings" title="Permanent link">&para;</a></h2>
 <p>KlongPy has five functions for text that every program otherwise writes for itself. Each takes strings only; any other argument is a type error that names the function. Each counts characters, not bytes, as the rest of the language does. They are the same in the <a href="../native/">native runtime</a>, which runs the same <a href="../conformance/">conformance cases</a>.</p>
 <p><code>.split(s;sep)</code> returns the pieces of <code>s</code> between the occurrences of <code>sep</code>, a string of one or more characters or a character. Empty pieces are kept, so there is one more piece than there are separators, and the split of <code>""</code> is <code>[""]</code>. The result is always a list of strings. An empty <code>sep</code> is a range error. The classic way is a function that finds the separators with <code>?</code> and cuts between them; this one handles a single-character separator only:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-36-1" name="__codelineno-36-1" href="#__codelineno-36-1"></a>?&gt; sp::{[p s e t];t::x;p::x?y;s::0,1+p;e::p,#x;{((e@x)-s@x)#(s@x)_t}'!#s}
-<a id="__codelineno-36-2" name="__codelineno-36-2" href="#__codelineno-36-2"></a>:dyad
-<a id="__codelineno-36-3" name="__codelineno-36-3" href="#__codelineno-36-3"></a>?&gt; sp("a,,b";",")
-<a id="__codelineno-36-4" name="__codelineno-36-4" href="#__codelineno-36-4"></a>["a" "" "b"]
-<a id="__codelineno-36-5" name="__codelineno-36-5" href="#__codelineno-36-5"></a>?&gt; .split("a,,b";",")
-<a id="__codelineno-36-6" name="__codelineno-36-6" href="#__codelineno-36-6"></a>["a" "" "b"]
-<a id="__codelineno-36-7" name="__codelineno-36-7" href="#__codelineno-36-7"></a>?&gt; .split("";",")
-<a id="__codelineno-36-8" name="__codelineno-36-8" href="#__codelineno-36-8"></a>[""]
-<a id="__codelineno-36-9" name="__codelineno-36-9" href="#__codelineno-36-9"></a>?&gt; .split("a::b::";"::")
-<a id="__codelineno-36-10" name="__codelineno-36-10" href="#__codelineno-36-10"></a>["a" "b" ""]
-<a id="__codelineno-36-11" name="__codelineno-36-11" href="#__codelineno-36-11"></a>?&gt; .split("hé,é";0c,)
-<a id="__codelineno-36-12" name="__codelineno-36-12" href="#__codelineno-36-12"></a>["hé" "é"]
-<a id="__codelineno-36-13" name="__codelineno-36-13" href="#__codelineno-36-13"></a>?&gt; .split("abc";"")
-<a id="__codelineno-36-14" name="__codelineno-36-14" href="#__codelineno-36-14"></a>error: .split: y must not be empty
+<div class="highlight"><pre><span></span><code><a id="__codelineno-38-1" name="__codelineno-38-1" href="#__codelineno-38-1"></a>?&gt; sp::{[p s e t];t::x;p::x?y;s::0,1+p;e::p,#x;{((e@x)-s@x)#(s@x)_t}'!#s}
+<a id="__codelineno-38-2" name="__codelineno-38-2" href="#__codelineno-38-2"></a>:dyad
+<a id="__codelineno-38-3" name="__codelineno-38-3" href="#__codelineno-38-3"></a>?&gt; sp("a,,b";",")
+<a id="__codelineno-38-4" name="__codelineno-38-4" href="#__codelineno-38-4"></a>["a" "" "b"]
+<a id="__codelineno-38-5" name="__codelineno-38-5" href="#__codelineno-38-5"></a>?&gt; .split("a,,b";",")
+<a id="__codelineno-38-6" name="__codelineno-38-6" href="#__codelineno-38-6"></a>["a" "" "b"]
+<a id="__codelineno-38-7" name="__codelineno-38-7" href="#__codelineno-38-7"></a>?&gt; .split("";",")
+<a id="__codelineno-38-8" name="__codelineno-38-8" href="#__codelineno-38-8"></a>[""]
+<a id="__codelineno-38-9" name="__codelineno-38-9" href="#__codelineno-38-9"></a>?&gt; .split("a::b::";"::")
+<a id="__codelineno-38-10" name="__codelineno-38-10" href="#__codelineno-38-10"></a>["a" "b" ""]
+<a id="__codelineno-38-11" name="__codelineno-38-11" href="#__codelineno-38-11"></a>?&gt; .split("hé,é";0c,)
+<a id="__codelineno-38-12" name="__codelineno-38-12" href="#__codelineno-38-12"></a>["hé" "é"]
+<a id="__codelineno-38-13" name="__codelineno-38-13" href="#__codelineno-38-13"></a>?&gt; .split("abc";"")
+<a id="__codelineno-38-14" name="__codelineno-38-14" href="#__codelineno-38-14"></a>error: .split: y must not be empty
 </code></pre></div>
 <p><code>.join(list;sep)</code> is the inverse: the strings of <code>list</code> with <code>sep</code> between neighbours. The empty list gives <code>""</code>. A member may be a character; a member of any other type is a type error, and so is a string given as the list. The classic way is a fold, which fails on an empty list:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-37-1" name="__codelineno-37-1" href="#__codelineno-37-1"></a>?&gt; {x,", ",y}/["a" "b" "c"]
-<a id="__codelineno-37-2" name="__codelineno-37-2" href="#__codelineno-37-2"></a>"a, b, c"
-<a id="__codelineno-37-3" name="__codelineno-37-3" href="#__codelineno-37-3"></a>?&gt; .join(["a" "b" "c"];", ")
-<a id="__codelineno-37-4" name="__codelineno-37-4" href="#__codelineno-37-4"></a>"a, b, c"
-<a id="__codelineno-37-5" name="__codelineno-37-5" href="#__codelineno-37-5"></a>?&gt; .join([];", ")
-<a id="__codelineno-37-6" name="__codelineno-37-6" href="#__codelineno-37-6"></a>""
-<a id="__codelineno-37-7" name="__codelineno-37-7" href="#__codelineno-37-7"></a>?&gt; .join([0ca "bc"];"-")
-<a id="__codelineno-37-8" name="__codelineno-37-8" href="#__codelineno-37-8"></a>"a-bc"
-<a id="__codelineno-37-9" name="__codelineno-37-9" href="#__codelineno-37-9"></a>?&gt; .join(["a" 1];",")
-<a id="__codelineno-37-10" name="__codelineno-37-10" href="#__codelineno-37-10"></a>error: .join: x must be a list of strings, got a list with integer
-<a id="__codelineno-37-11" name="__codelineno-37-11" href="#__codelineno-37-11"></a>?&gt; .join(.split("a,,b";",");",")
-<a id="__codelineno-37-12" name="__codelineno-37-12" href="#__codelineno-37-12"></a>"a,,b"
+<div class="highlight"><pre><span></span><code><a id="__codelineno-39-1" name="__codelineno-39-1" href="#__codelineno-39-1"></a>?&gt; {x,", ",y}/["a" "b" "c"]
+<a id="__codelineno-39-2" name="__codelineno-39-2" href="#__codelineno-39-2"></a>"a, b, c"
+<a id="__codelineno-39-3" name="__codelineno-39-3" href="#__codelineno-39-3"></a>?&gt; .join(["a" "b" "c"];", ")
+<a id="__codelineno-39-4" name="__codelineno-39-4" href="#__codelineno-39-4"></a>"a, b, c"
+<a id="__codelineno-39-5" name="__codelineno-39-5" href="#__codelineno-39-5"></a>?&gt; .join([];", ")
+<a id="__codelineno-39-6" name="__codelineno-39-6" href="#__codelineno-39-6"></a>""
+<a id="__codelineno-39-7" name="__codelineno-39-7" href="#__codelineno-39-7"></a>?&gt; .join([0ca "bc"];"-")
+<a id="__codelineno-39-8" name="__codelineno-39-8" href="#__codelineno-39-8"></a>"a-bc"
+<a id="__codelineno-39-9" name="__codelineno-39-9" href="#__codelineno-39-9"></a>?&gt; .join(["a" 1];",")
+<a id="__codelineno-39-10" name="__codelineno-39-10" href="#__codelineno-39-10"></a>error: .join: x must be a list of strings, got a list with integer
+<a id="__codelineno-39-11" name="__codelineno-39-11" href="#__codelineno-39-11"></a>?&gt; .join(.split("a,,b";",");",")
+<a id="__codelineno-39-12" name="__codelineno-39-12" href="#__codelineno-39-12"></a>"a,,b"
 </code></pre></div>
 <p><code>.words(s)</code> returns the non-empty pieces of <code>s</code> between runs of white space, and <code>.trim(s)</code> returns <code>s</code> without white space at its start and end. White space is the space, the tab, the newline and the carriage return.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-38-1" name="__codelineno-38-1" href="#__codelineno-38-1"></a>?&gt; .words("  to be  or not ")
-<a id="__codelineno-38-2" name="__codelineno-38-2" href="#__codelineno-38-2"></a>["to" "be" "or" "not"]
-<a id="__codelineno-38-3" name="__codelineno-38-3" href="#__codelineno-38-3"></a>?&gt; #.words("   ")
-<a id="__codelineno-38-4" name="__codelineno-38-4" href="#__codelineno-38-4"></a>0
-<a id="__codelineno-38-5" name="__codelineno-38-5" href="#__codelineno-38-5"></a>?&gt; .trim("  a b  ")
-<a id="__codelineno-38-6" name="__codelineno-38-6" href="#__codelineno-38-6"></a>"a b"
+<div class="highlight"><pre><span></span><code><a id="__codelineno-40-1" name="__codelineno-40-1" href="#__codelineno-40-1"></a>?&gt; .words("  to be  or not ")
+<a id="__codelineno-40-2" name="__codelineno-40-2" href="#__codelineno-40-2"></a>["to" "be" "or" "not"]
+<a id="__codelineno-40-3" name="__codelineno-40-3" href="#__codelineno-40-3"></a>?&gt; #.words("   ")
+<a id="__codelineno-40-4" name="__codelineno-40-4" href="#__codelineno-40-4"></a>0
+<a id="__codelineno-40-5" name="__codelineno-40-5" href="#__codelineno-40-5"></a>?&gt; .trim("  a b  ")
+<a id="__codelineno-40-6" name="__codelineno-40-6" href="#__codelineno-40-6"></a>"a b"
 </code></pre></div>
 <p><code>.num(s)</code> returns the number that the whole of <code>s</code> spells: an integer, or a real in Klong's number syntax, with an optional <code>-</code> and optional white space around it. Anything else is <code>:undefined</code>: two numbers, text, or nothing. The classic way is <code>.rs</code>, which reads any data object and stops after the first one, so <code>.rs("7 8")</code> is <code>7</code> and <code>.rs("x")</code> is the symbol <code>x</code>.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-39-1" name="__codelineno-39-1" href="#__codelineno-39-1"></a>?&gt; .num("12")
-<a id="__codelineno-39-2" name="__codelineno-39-2" href="#__codelineno-39-2"></a>12
-<a id="__codelineno-39-3" name="__codelineno-39-3" href="#__codelineno-39-3"></a>?&gt; .num("-3.5")
-<a id="__codelineno-39-4" name="__codelineno-39-4" href="#__codelineno-39-4"></a>-3.5
-<a id="__codelineno-39-5" name="__codelineno-39-5" href="#__codelineno-39-5"></a>?&gt; .num(" 7 ")
-<a id="__codelineno-39-6" name="__codelineno-39-6" href="#__codelineno-39-6"></a>7
-<a id="__codelineno-39-7" name="__codelineno-39-7" href="#__codelineno-39-7"></a>?&gt; .num("7 8")
-<a id="__codelineno-39-8" name="__codelineno-39-8" href="#__codelineno-39-8"></a>:undefined
-<a id="__codelineno-39-9" name="__codelineno-39-9" href="#__codelineno-39-9"></a>?&gt; .num("x")
-<a id="__codelineno-39-10" name="__codelineno-39-10" href="#__codelineno-39-10"></a>:undefined
-<a id="__codelineno-39-11" name="__codelineno-39-11" href="#__codelineno-39-11"></a>?&gt; .num("")
-<a id="__codelineno-39-12" name="__codelineno-39-12" href="#__codelineno-39-12"></a>:undefined
-<a id="__codelineno-39-13" name="__codelineno-39-13" href="#__codelineno-39-13"></a>?&gt; .rs("7 8")
-<a id="__codelineno-39-14" name="__codelineno-39-14" href="#__codelineno-39-14"></a>7
+<div class="highlight"><pre><span></span><code><a id="__codelineno-41-1" name="__codelineno-41-1" href="#__codelineno-41-1"></a>?&gt; .num("12")
+<a id="__codelineno-41-2" name="__codelineno-41-2" href="#__codelineno-41-2"></a>12
+<a id="__codelineno-41-3" name="__codelineno-41-3" href="#__codelineno-41-3"></a>?&gt; .num("-3.5")
+<a id="__codelineno-41-4" name="__codelineno-41-4" href="#__codelineno-41-4"></a>-3.5
+<a id="__codelineno-41-5" name="__codelineno-41-5" href="#__codelineno-41-5"></a>?&gt; .num(" 7 ")
+<a id="__codelineno-41-6" name="__codelineno-41-6" href="#__codelineno-41-6"></a>7
+<a id="__codelineno-41-7" name="__codelineno-41-7" href="#__codelineno-41-7"></a>?&gt; .num("7 8")
+<a id="__codelineno-41-8" name="__codelineno-41-8" href="#__codelineno-41-8"></a>:undefined
+<a id="__codelineno-41-9" name="__codelineno-41-9" href="#__codelineno-41-9"></a>?&gt; .num("x")
+<a id="__codelineno-41-10" name="__codelineno-41-10" href="#__codelineno-41-10"></a>:undefined
+<a id="__codelineno-41-11" name="__codelineno-41-11" href="#__codelineno-41-11"></a>?&gt; .num("")
+<a id="__codelineno-41-12" name="__codelineno-41-12" href="#__codelineno-41-12"></a>:undefined
+<a id="__codelineno-41-13" name="__codelineno-41-13" href="#__codelineno-41-13"></a>?&gt; .rs("7 8")
+<a id="__codelineno-41-14" name="__codelineno-41-14" href="#__codelineno-41-14"></a>7
 </code></pre></div>
 <p>To read a column of numbers from text, apply <code>.num</code> to each piece. A piece that is not a number gives <code>:undefined</code>, which the match operator <code>~</code> tests for:</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-40-1" name="__codelineno-40-1" href="#__codelineno-40-1"></a>?&gt; .num'.split("3,4.5";",")
-<a id="__codelineno-40-2" name="__codelineno-40-2" href="#__codelineno-40-2"></a>[3.0 4.5]
-<a id="__codelineno-40-3" name="__codelineno-40-3" href="#__codelineno-40-3"></a>?&gt; :undefined~.num("x")
-<a id="__codelineno-40-4" name="__codelineno-40-4" href="#__codelineno-40-4"></a>1
+<div class="highlight"><pre><span></span><code><a id="__codelineno-42-1" name="__codelineno-42-1" href="#__codelineno-42-1"></a>?&gt; .num'.split("3,4.5";",")
+<a id="__codelineno-42-2" name="__codelineno-42-2" href="#__codelineno-42-2"></a>[3.0 4.5]
+<a id="__codelineno-42-3" name="__codelineno-42-3" href="#__codelineno-42-3"></a>?&gt; :undefined~.num("x")
+<a id="__codelineno-42-4" name="__codelineno-42-4" href="#__codelineno-42-4"></a>1
 </code></pre></div>
 <h2 id="json">JSON<a class="headerlink" href="#json" title="Permanent link">&para;</a></h2>
 <p><code>.json(x)</code> returns the JSON text of a value, and <code>.unjson(s)</code> returns the value of JSON text. Both are built in and use no package. They are the same function pair that a <a href="../web_server/#json">web handler</a> uses to answer and read JSON, and the <a href="../native/">native runtime</a> has them too, with the same <a href="../conformance/">conformance cases</a>. An escaped lone surrogate (<code>"\ud800"</code>) is a range error there; an integer beyond 64 bits is exact, as in KlongPy, in a desktop build (a board build without the <code>bigint</code> feature gives a range error).</p>
@@ -3217,42 +3309,42 @@
 </table>
 <p>The text has no spaces after <code>,</code> and <code>:</code>. <code>.unjson</code> reads an object as a dictionary, an array as a list (an array of numbers is an array), <code>null</code> as <code>:undefined</code>, and <code>true</code> and <code>false</code> as 1 and 0, so <code>.json</code> after <code>.unjson</code> returns <code>1</code> and <code>0</code>, not <code>true</code> and <code>false</code>. Text that is not exactly one JSON value is a range error with the line, column and character position.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-41-1" name="__codelineno-41-1" href="#__codelineno-41-1"></a>?&gt; t::.json(:{;"name";"ada";"scores";[1 2 3];"mean";2.5;"note";:undefined})
-<a id="__codelineno-41-2" name="__codelineno-41-2" href="#__codelineno-41-2"></a>"{""name"":""ada"",""scores"":[1,2,3],""mean"":2.5,""note"":null}"
-<a id="__codelineno-41-3" name="__codelineno-41-3" href="#__codelineno-41-3"></a>?&gt; d::.unjson(t)
-<a id="__codelineno-41-4" name="__codelineno-41-4" href="#__codelineno-41-4"></a>:{["name" "ada"] ["scores" [1 2 3]] ["mean" 2.5] ["note" :undefined]}
-<a id="__codelineno-41-5" name="__codelineno-41-5" href="#__codelineno-41-5"></a>?&gt; d@"scores"
-<a id="__codelineno-41-6" name="__codelineno-41-6" href="#__codelineno-41-6"></a>[1 2 3]
-<a id="__codelineno-41-7" name="__codelineno-41-7" href="#__codelineno-41-7"></a>?&gt; .json(:{;"f";{x}})
-<a id="__codelineno-41-8" name="__codelineno-41-8" href="#__codelineno-41-8"></a>error: .json: a function has no JSON form at key "f"
-<a id="__codelineno-41-9" name="__codelineno-41-9" href="#__codelineno-41-9"></a>?&gt; .unjson("[1,")
-<a id="__codelineno-41-10" name="__codelineno-41-10" href="#__codelineno-41-10"></a>error: .unjson: Expecting value at line 1 column 4 (character 3)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-43-1" name="__codelineno-43-1" href="#__codelineno-43-1"></a>?&gt; t::.json(:{;"name";"ada";"scores";[1 2 3];"mean";2.5;"note";:undefined})
+<a id="__codelineno-43-2" name="__codelineno-43-2" href="#__codelineno-43-2"></a>"{""name"":""ada"",""scores"":[1,2,3],""mean"":2.5,""note"":null}"
+<a id="__codelineno-43-3" name="__codelineno-43-3" href="#__codelineno-43-3"></a>?&gt; d::.unjson(t)
+<a id="__codelineno-43-4" name="__codelineno-43-4" href="#__codelineno-43-4"></a>:{["name" "ada"] ["scores" [1 2 3]] ["mean" 2.5] ["note" :undefined]}
+<a id="__codelineno-43-5" name="__codelineno-43-5" href="#__codelineno-43-5"></a>?&gt; d@"scores"
+<a id="__codelineno-43-6" name="__codelineno-43-6" href="#__codelineno-43-6"></a>[1 2 3]
+<a id="__codelineno-43-7" name="__codelineno-43-7" href="#__codelineno-43-7"></a>?&gt; .json(:{;"f";{x}})
+<a id="__codelineno-43-8" name="__codelineno-43-8" href="#__codelineno-43-8"></a>error: .json: a function has no JSON form at key "f"
+<a id="__codelineno-43-9" name="__codelineno-43-9" href="#__codelineno-43-9"></a>?&gt; .unjson("[1,")
+<a id="__codelineno-43-10" name="__codelineno-43-10" href="#__codelineno-43-10"></a>error: .unjson: Expecting value at line 1 column 4 (character 3)
 </code></pre></div>
 <h2 id="gradient">Gradient<a class="headerlink" href="#gradient" title="Permanent link">&para;</a></h2>
 <p><code>.grad(f;x)</code> is the numeric gradient of <code>f</code> at <code>x</code>, the same as <code>x∇f</code>, for keyboards without the <code>∇</code> character.</p>
 <p>The ASCII forms are <code>.grad(f;x)</code> for <code>x∇f</code> and <code>.jacobian(f;x)</code> for <code>x∂f</code>; both take the function first, and the operators take the point first. <a href="../operators/#comparison">Operators</a> has the table that compares all the gradient operators.</p>
 <p>The monad <code>∇f</code> and the multi-parameter <code>[w b]∂f</code> are available only as glyphs. The point is taken by value, so <code>.grad(f;p)</code> with a variable <code>p</code> uses its value.</p>
 <!-- check-docs: strict 2 -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-42-1" name="__codelineno-42-1" href="#__codelineno-42-1"></a>?&gt; f::{x^2}
-<a id="__codelineno-42-2" name="__codelineno-42-2" href="#__codelineno-42-2"></a>:monad
-<a id="__codelineno-42-3" name="__codelineno-42-3" href="#__codelineno-42-3"></a>?&gt; 3∇f
-<a id="__codelineno-42-4" name="__codelineno-42-4" href="#__codelineno-42-4"></a>6.000000000838668
-<a id="__codelineno-42-5" name="__codelineno-42-5" href="#__codelineno-42-5"></a>?&gt; .grad(f;3)
-<a id="__codelineno-42-6" name="__codelineno-42-6" href="#__codelineno-42-6"></a>6.000000000838668
-<a id="__codelineno-42-7" name="__codelineno-42-7" href="#__codelineno-42-7"></a>?&gt; .grad({+/x^2};[1 2 3])
-<a id="__codelineno-42-8" name="__codelineno-42-8" href="#__codelineno-42-8"></a>[2.000000000279556 3.9999999996709334 6.000000000838668]
-<a id="__codelineno-42-9" name="__codelineno-42-9" href="#__codelineno-42-9"></a>?&gt; [1 2 3]∇{+/x^2}
-<a id="__codelineno-42-10" name="__codelineno-42-10" href="#__codelineno-42-10"></a>[2.000000000279556 3.9999999996709334 6.000000000838668]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-44-1" name="__codelineno-44-1" href="#__codelineno-44-1"></a>?&gt; f::{x^2}
+<a id="__codelineno-44-2" name="__codelineno-44-2" href="#__codelineno-44-2"></a>:monad
+<a id="__codelineno-44-3" name="__codelineno-44-3" href="#__codelineno-44-3"></a>?&gt; 3∇f
+<a id="__codelineno-44-4" name="__codelineno-44-4" href="#__codelineno-44-4"></a>6.000000000838668
+<a id="__codelineno-44-5" name="__codelineno-44-5" href="#__codelineno-44-5"></a>?&gt; .grad(f;3)
+<a id="__codelineno-44-6" name="__codelineno-44-6" href="#__codelineno-44-6"></a>6.000000000838668
+<a id="__codelineno-44-7" name="__codelineno-44-7" href="#__codelineno-44-7"></a>?&gt; .grad({+/x^2};[1 2 3])
+<a id="__codelineno-44-8" name="__codelineno-44-8" href="#__codelineno-44-8"></a>[2.000000000279556 3.9999999996709334 6.000000000838668]
+<a id="__codelineno-44-9" name="__codelineno-44-9" href="#__codelineno-44-9"></a>?&gt; [1 2 3]∇{+/x^2}
+<a id="__codelineno-44-10" name="__codelineno-44-10" href="#__codelineno-44-10"></a>[2.000000000279556 3.9999999996709334 6.000000000838668]
 </code></pre></div>
 <p>How to type <code>∇</code> and <code>∂</code> is in <a href="../torch_backend/#typing-the-gradient-symbols">PyTorch Backend and Autograd</a>.</p>
 <h2 id="the-it-variable">The <code>it</code> variable<a class="headerlink" href="#the-it-variable" title="Permanent link">&para;</a></h2>
 <p>In the REPL, <code>it</code> holds the value of the last expression that printed a result. In a program you assign the result yourself. Errors, <code>]</code> commands and expressions with no result leave <code>it</code> as it was, and a file run or <code>-e</code> never changes it. See <a href="../repl/#the-it-variable">the REPL</a>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-43-1" name="__codelineno-43-1" href="#__codelineno-43-1"></a>?&gt; 1+2
-<a id="__codelineno-43-2" name="__codelineno-43-2" href="#__codelineno-43-2"></a>3
-<a id="__codelineno-43-3" name="__codelineno-43-3" href="#__codelineno-43-3"></a>?&gt; it*2
-<a id="__codelineno-43-4" name="__codelineno-43-4" href="#__codelineno-43-4"></a>6
-<a id="__codelineno-43-5" name="__codelineno-43-5" href="#__codelineno-43-5"></a>?&gt; r::it+1
-<a id="__codelineno-43-6" name="__codelineno-43-6" href="#__codelineno-43-6"></a>7
+<div class="highlight"><pre><span></span><code><a id="__codelineno-45-1" name="__codelineno-45-1" href="#__codelineno-45-1"></a>?&gt; 1+2
+<a id="__codelineno-45-2" name="__codelineno-45-2" href="#__codelineno-45-2"></a>3
+<a id="__codelineno-45-3" name="__codelineno-45-3" href="#__codelineno-45-3"></a>?&gt; it*2
+<a id="__codelineno-45-4" name="__codelineno-45-4" href="#__codelineno-45-4"></a>6
+<a id="__codelineno-45-5" name="__codelineno-45-5" href="#__codelineno-45-5"></a>?&gt; r::it+1
+<a id="__codelineno-45-6" name="__codelineno-45-6" href="#__codelineno-45-6"></a>7
 </code></pre></div>
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
 <p><a href="../whats-new-v2/">What's new in v2</a>, <a href="../migrating-to-v2/">Migrating to v2</a>, <a href="../differences/">Differences from Klong</a>, <a href="../conformance/">Conformance Suite</a>, <a href="../roadmap/">Roadmap</a>.</p>

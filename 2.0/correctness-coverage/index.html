@@ -2623,6 +2623,24 @@
 <td><code>functions.assign-arg-x</code>, language forms below</td>
 </tr>
 <tr>
+<td><code>:&lt;</code></td>
+<td>—</td>
+<td>Bind strictly in the current function frame (including <code>[a b]:&lt;v</code> destructuring) without mutating globals or outer frames.</td>
+<td><a href="https://github.com/briangu/klongpy/blob/main/tests/v2/programs/test_ergonomics.kg">Ergonomics suite</a></td>
+</tr>
+<tr>
+<td><code>&amp;&amp;</code></td>
+<td>—</td>
+<td>Short-circuit logical and in dyadic position (lazy RHS; <code>0</code>, <code>0.0</code>, <code>""</code>, <code>[]</code>, <code>:undefined</code> falsy; returns <code>0</code> or <code>1</code>).</td>
+<td><a href="https://github.com/briangu/klongpy/blob/main/tests/v2/programs/test_ergonomics.kg">Ergonomics suite</a></td>
+</tr>
+<tr>
+<td><code>\|\|</code></td>
+<td>—</td>
+<td>Short-circuit logical or in dyadic position (lazy RHS; <code>0</code>, <code>0.0</code>, <code>""</code>, <code>[]</code>, <code>:undefined</code> falsy; returns <code>0</code> or <code>1</code>). Prefix <code>\|\|'</code> remains Reverse of Reverse-Each.</td>
+<td><a href="https://github.com/briangu/klongpy/blob/main/tests/v2/programs/test_ergonomics.kg">Ergonomics suite</a></td>
+</tr>
+<tr>
 <td><code>∇</code></td>
 <td>Produce a gradient function on a supporting host.</td>
 <td>Numerically differentiate the right function at the left point.</td>

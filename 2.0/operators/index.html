@@ -3162,6 +3162,11 @@ and <a href="https://github.com/briangu/klongpy/discussions/82">discussion #82</
 <td>Deep amend</td>
 </tr>
 <tr>
+<td><code>a&amp;&amp;b</code></td>
+<td>And-Then</td>
+<td>Short-circuit logical and: returns <code>0</code> if <code>a</code> is falsy (<code>0</code>, <code>0.0</code>, <code>""</code>, <code>[]</code>, <code>:undefined</code>) without evaluating <code>b</code>, otherwise <code>1</code> if <code>b</code> is truthy and <code>0</code> if falsy; see <a href="../language-additions/#short-circuiting-logic">Short-circuiting logic</a></td>
+</tr>
+<tr>
 <td><code>a:_b</code></td>
 <td>Cut</td>
 <td>Cut array at indices</td>
@@ -3170,6 +3175,11 @@ and <a href="https://github.com/briangu/klongpy/discussions/82">discussion #82</
 <td><code>a::b</code></td>
 <td>Define</td>
 <td>Define variable. A list of names on the left destructures, and <code>f(a;b)::{...}</code> defines a function with named parameters; see <a href="#language-forms">Language forms</a></td>
+</tr>
+<tr>
+<td><code>a:&lt;b</code></td>
+<td>Define-Local</td>
+<td>Bind strictly in the current function frame without mutating globals or requiring a <code>[locals]</code> header; supports destructuring <code>[p q]:&lt;v</code>; see <a href="../language-additions/#block-local-binding">Block-local binding</a></td>
 </tr>
 <tr>
 <td><code>a%b</code></td>
@@ -3250,6 +3260,11 @@ and <a href="https://github.com/briangu/klongpy/discussions/82">discussion #82</
 <td><code>a&gt;b</code></td>
 <td>More</td>
 <td>Greater than</td>
+</tr>
+<tr>
+<td><code>a\|\|b</code></td>
+<td>Or-Else</td>
+<td>Short-circuit logical or: returns <code>1</code> if <code>a</code> is truthy without evaluating <code>b</code>, otherwise <code>1</code> if <code>b</code> is truthy and <code>0</code> if falsy; see <a href="../language-additions/#short-circuiting-logic">Short-circuiting logic</a></td>
 </tr>
 <tr>
 <td><code>a+b</code></td>
