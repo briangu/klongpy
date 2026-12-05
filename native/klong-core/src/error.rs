@@ -3,6 +3,7 @@ use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt::Write;
 
 /// `[start, end)` byte offsets into a source text.
@@ -71,6 +72,7 @@ pub struct ErrorData {
     pub message: Cow<'static, str>,
     pub span: Option<Span>,
     pub source: Option<Rc<Source>>,
+    pub trace: Vec<(Rc<Source>, Span)>,
     pub hint: Option<Cow<'static, str>>,
     /// Raised by an operator on operands it does not take (what NumPy's own exceptions are in KlongPy): the operator's application
     /// rewrites the message to name the whole operands (`cannot apply + (Plus) to list of 3 and list of 2`).
@@ -103,6 +105,7 @@ impl Error {
             message: message.into(),
             span: None,
             source: None,
+            trace: Vec::new(),
             hint: None,
             generic: false,
             #[cfg(feature = "host")]
@@ -130,6 +133,25 @@ impl Error {
             self.0.span = Some(span);
         }
         self
+    }
+    pub fn push_trace(&mut self, source: Rc<Source>, span: Span) {
+        const MAX_TRACE: usize = 8;
+        if self.0.trace.len() >= MAX_TRACE {
+            return;
+        }
+        if self.0.span == Some(span)
+            && self.0.source.as_ref().is_some_and(|s| Rc::ptr_eq(s, &source))
+        {
+            return;
+        }
+        if let Some((last_src, last_sp)) = self.0.trace.last() {
+            if Rc::ptr_eq(last_src, &source) && *last_sp == span {
+                return;
+            }
+        }
+        if self.0.trace.try_reserve(1).is_ok() {
+            self.0.trace.push((source, span));
+        }
     }
     pub fn generic(mut self) -> Error {
         self.0.generic = true;
@@ -207,6 +229,18 @@ impl Error {
         }
         if let Some(h) = &self.hint {
             let _ = write!(s, "\n  hint: {}", h);
+        }
+        for (tsrc, tspan) in &self.trace {
+            let (tline, tcol_b) = tsrc.line_col(tspan.0);
+            let ttext = tsrc.line_text(tline);
+            let tcol = ttext.char_indices().take_while(|&(i, _)| i < (tcol_b - 1) as usize).count() + 1;
+            let snippet = ttext.trim();
+            let shown: String = snippet.chars().take(80).map(|c| if c == '\t' { ' ' } else { c }).collect();
+            if !tsrc.name.is_empty() && !tsrc.name.starts_with('<') {
+                let _ = write!(s, "\n  called from {}:{}:{}: {}", tsrc.name, tline, tcol, shown);
+            } else {
+                let _ = write!(s, "\n  called from {}:{}: {}", tline, tcol, shown);
+            }
         }
         s
     }

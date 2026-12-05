@@ -150,7 +150,7 @@ pub fn scan(toks: &[Tok], text: &str) -> Scan {
                 K::RBrack if ck == FK::Data => {
                     let f = close!(&[FK::Data]);
                     if let Some(f) = f {
-                        if i + 1 < n && is_cop(toks, text, i + 1, "::") {
+                        if i + 1 < n && (is_cop(toks, text, i + 1, "::") || is_cop(toks, text, i + 1, ":<")) {
                             frames[f].is_target = true;
                         }
                     }

@@ -1,0 +1,48 @@
+:" TDD regression suite for KlongPy 2 ergonomics: &&, ||, :<, .dget, negative take "
+
+fail::0
+chk::{:[x~y;0;{.p("FAIL: ",x);fail::fail+1}(z)]}
+
+:" 1. Short-circuiting && and || "
+chk(0 && (1+"bad"); 0; "0 && rhs short-circuit")
+chk(1 || (1+"bad"); 1; "1 || rhs short-circuit")
+chk(0 && 1; 0; "0 && 1")
+chk(1 && 0; 0; "1 && 0")
+chk(1 && 1; 1; "1 && 1")
+chk(0 || 0; 0; "0 || 0")
+chk(0 || 1; 1; "0 || 1")
+chk(1 || 0; 1; "1 || 0")
+
+u:::undefined
+chk((~(:undefined~u)) && (u>0.0); 0; "undefined guard &&")
+v::3.5
+chk((~(:undefined~v)) && (v>0.0); 1; "defined guard &&")
+
+:" 2. Native .dget(d;k;default) "
+d:::{;"a";0;"b";0.0;"c";"";"d";[];"u";:undefined}
+chk(.dget(d;"a";99); 0; "dget preserves 0")
+chk(.dget(d;"b";99.0); 0.0; "dget preserves 0.0")
+chk(.dget(d;"c";"x"); ""; "dget preserves empty string")
+chk(.dget(d;"d";[1]); []; "dget preserves empty list")
+chk(.dget(d;"missing";42); 42; "dget missing key default")
+chk(.dget(d;"u";42); 42; "dget undefined value default")
+
+:" 3. Block-local binding :< (classic := Amend remains intact) "
+outerG::100
+fLoc::{tmp:<x+1; outerG:<999; tmp+outerG}
+chk(fLoc(5); 1005; ":< binds locally")
+chk(outerG; 100; ":< does not mutate global outerG")
+
+fRebind::{a:<1; a:<a+2; a}
+chk(fRebind(); 3; ":< updates existing local")
+
+fDestr::{[p q]:<[10 20]; p+q}
+chk(fDestr(); 30; ":< destructures locally")
+
+chk([1 2 3]:=[9 1]; [1 9 3]; "classic := Amend preserved")
+
+:" 4. Negative take (-n)#v "
+chk((-7)#"2026-12-04"; "6-12-04"; "negative take string")
+chk((-2)#[1 2 3 4]; [3 4]; "negative take list")
+
+:[fail=0; .p("PASS: test_ergonomics.kg"); .x(1)]

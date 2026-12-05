@@ -97,7 +97,7 @@ at!(d_eq, Atomic::Eq);
 
 /// The operator table. Order is fixed: the glyphs are interned in this order after x, y, z
 /// and .f, so an operator's symbol id minus `FIRST_OP` is its index here.
-pub static OPS: [OpDef; 31] = [
+pub static OPS: [OpDef; 34] = [
     op!("+", "Transpose", Some(m_transpose), "Plus", Some(d_add), Some(Atomic::Add)),
     op!("-", "Negate", Some(m_negate), "Minus", Some(d_sub), Some(Atomic::Sub)),
     op!("*", "First", Some(m_first), "Times", Some(d_mul), Some(Atomic::Mul)),
@@ -126,6 +126,9 @@ pub static OPS: [OpDef; 31] = [
     op!(":^", "", None, "Reshape", Some(d_reshape), None),
     op!(":+", "", None, "Rotate", Some(d_rotate), None),
     op!("::", "", None, "Define", Some(define_d), None),
+    op!(":<", "", None, "Define-Local", Some(define_d), None),
+    op!("&&", "", None, "And-Then", Some(define_d), None),
+    op!("||", "", None, "Or-Else", Some(define_d), None),
     // Desktop only (autograd): known to the parser so that trees agree; absent at run time.
     op!("\u{2207}", "Grad", Some(absent_m), "Grad", Some(absent_grad), None),
     op!("\u{2202}", "", None, "Jacobian", Some(absent_jac), None),

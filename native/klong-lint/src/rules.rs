@@ -70,7 +70,7 @@ impl<'a> Linter<'a> {
     /// Every rule, in the order of `lint.py`. A rule must never take the linter down: one that panics is reported on
     /// standard error and the others still run.
     pub fn run(&mut self) {
-        let rules: [(&str, fn(&mut Linter<'a>)); 17] = [
+        let rules: [(&str, fn(&mut Linter<'a>)); 19] = [
             ("e001", Linter::e001),
             ("w001", Linter::w001),
             ("w010", Linter::w010),
@@ -84,6 +84,8 @@ impl<'a> Linter<'a> {
             ("w019", Linter::w019),
             ("w020", Linter::w020),
             ("w024", Linter::w024),
+            ("w025", Linter::w025),
+            ("w026", Linter::w026),
             ("w003", Linter::w003),
             ("w002", Linter::w002),
             ("e002", Linter::e002),
@@ -131,6 +133,81 @@ impl<'a> Linter<'a> {
             };
             self.add("W024", self.span_of(i, Some(i + 1)), format!("{}= applies Group (=) to a scalar threshold", comparison),
                      Some(&format!("use ~{}{}{} for an inclusive comparison", left, opposite, threshold)));
+        }
+    }
+
+    // -- W025: undeclared local assignment inside a function -------------------------------------------
+    fn w025(&mut self) {
+        let an = self.an;
+        let toks = &an.toks;
+        let builtins: HashSet<&str> = builtin_names().iter().map(|s| s.as_str()).collect();
+        let imported: HashSet<&str> = an
+            .imports
+            .iter()
+            .flat_map(|(_, ns)| ns.iter().map(|s| s.as_str()))
+            .chain(an.import_anywhere.iter().map(|s| s.as_str()))
+            .collect();
+        for i in 0..toks.len().saturating_sub(1) {
+            let t = &toks[i];
+            if t.k != K::Name || t.is_qualified(&an.src.text) || !an.is_cop(i + 1, "::") {
+                continue;
+            }
+            let fi = an.ctx[i];
+            let f = &an.frames[fi];
+            if f.kind.is_data() || f.is_header || f.fnf.is_none() {
+                continue;
+            }
+            let nm = an.val(i);
+            if is_arg(nm) || nm.starts_with('.') || self.underscored.contains(&i) || self.define.contains(nm) || builtins.contains(nm) {
+                continue;
+            }
+            if self.declared_at(fi).contains(nm) || an.defs.contains_key(nm) || imported.contains(nm) {
+                continue;
+            }
+            self.add(
+                "W025",
+                (t.s, toks[i + 1].e),
+                format!("'{}' is assigned inside a function without being declared local or defined at top level", nm),
+                Some(&format!("use {}:<... for a block-local binding, declare [{}], or define {} at top level", nm, nm, nm)),
+            );
+        }
+    }
+
+    // -- W026: named parameter or local shadows implicit x, y or z -------------------------------------
+    fn w026(&mut self) {
+        let an = self.an;
+        let toks = &an.toks;
+        for f in &an.frames {
+            if f.kind == FK::Call && f.is_header {
+                let end = f.close.unwrap_or(toks.len());
+                for j in f.o() + 1..end {
+                    if toks[j].k == K::Name && is_arg(an.val(j)) {
+                        let nm = an.val(j);
+                        self.add(
+                            "W026",
+                            self.span_of(j, None),
+                            format!("named parameter '{}' shadows implicit argument '{}'", nm, nm),
+                            Some("rename the parameter to avoid colliding with implicit x, y, z"),
+                        );
+                    }
+                }
+            } else if f.kind == FK::Fn && !f.locals.is_empty() {
+                if let Some((dstart, dend)) = f.decl {
+                    let end = f.close.unwrap_or(toks.len());
+                    for j in f.o() + 1..end {
+                        let t = &toks[j];
+                        if matches!(t.k, K::Name | K::QName) && dstart <= t.s && t.s < dend && is_arg(an.val(j)) {
+                            let nm = an.val(j);
+                            self.add(
+                                "W026",
+                                self.span_of(j, None),
+                                format!("local '{}' shadows implicit argument '{}'", nm, nm),
+                                Some("rename the local to avoid shadowing implicit x, y, z"),
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -391,6 +468,9 @@ impl<'a> Linter<'a> {
             names.extend(fr.locals.iter().map(|s| s.as_str()));
             if let Some(p) = &fr.params {
                 names.extend(p.iter().map(|s| s.as_str()));
+            }
+            if let Some(bl) = an.block_locals.get(&g) {
+                names.extend(bl.iter().map(|s| s.as_str()));
             }
             fnf = fr.parent.and_then(|p| an.frames[p].fnf);
         }
@@ -857,7 +937,7 @@ impl<'a> Linter<'a> {
             if failed_names.contains(nm) || failed_params.contains(&(i, nm)) {
                 continue;
             }
-            if an.is_cop(i + 1, "::") && !toks[i].is_qualified(&an.src.text) {
+            if (an.is_cop(i + 1, "::") || an.is_cop(i + 1, ":<")) && !toks[i].is_qualified(&an.src.text) {
                 continue;
             }
             if i + 1 < n && matches!(toks[i + 1].k, K::LParen | K::CallP) && !toks[i + 1].ws {

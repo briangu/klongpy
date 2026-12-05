@@ -57,6 +57,8 @@ pub struct Analysis {
     pub defs: BTreeMap<String, Vec<Def>>,
     pub fn_assigned: HashSet<String>,
     pub local_names: HashSet<String>,
+    /// Block-local bindings (`name:<val`) per enclosing function frame.
+    pub block_locals: HashMap<usize, HashSet<String>>,
     /// (index of the token that ends the `.l` statement, the names it brings)
     pub imports: Vec<(usize, Vec<String>)>,
     pub import_anywhere: HashSet<String>,
@@ -116,6 +118,7 @@ impl Analysis {
             defs: BTreeMap::new(),
             fn_assigned: HashSet::new(),
             local_names: HashSet::new(),
+            block_locals: HashMap::new(),
             imports: Vec::new(),
             import_anywhere: HashSet::new(),
             unknown: false,
@@ -229,8 +232,14 @@ impl Analysis {
             let nxt = if i + 1 < n { Some(&self.toks[i + 1]) } else { None };
             let mut fn_rhs: Option<usize> = None;
             let mut is_def = false;
+            let mut is_local_def = false;
             if self.is_cop(i + 1, "::") {
                 is_def = true;
+                if i + 2 < n && self.toks[i + 2].k == K::LBrace {
+                    fn_rhs = self.open_frame.get(&(i + 2)).copied();
+                }
+            } else if self.is_cop(i + 1, ":<") {
+                is_local_def = true;
                 if i + 2 < n && self.toks[i + 2].k == K::LBrace {
                     fn_rhs = self.open_frame.get(&(i + 2)).copied();
                 }
@@ -247,7 +256,15 @@ impl Analysis {
                 }
             }
             let call_next = matches!(nxt, Some(nx) if matches!(nx.k, K::LParen | K::CallP) && !nx.ws);
-            if is_def {
+            if is_local_def {
+                if let Some(fnf) = self.frames[f].fnf {
+                    self.local_names.insert(nm.clone());
+                    self.block_locals.entry(fnf).or_default().insert(nm);
+                } else {
+                    let s = self.stmt_start(i);
+                    self.add_def(&nm, i, s, fn_rhs);
+                }
+            } else if is_def {
                 if self.frames[f].fnf.is_none() {
                     let (s, _) = (self.stmt_start(i), ());
                     self.add_def(&nm, i, s, fn_rhs);
@@ -264,7 +281,7 @@ impl Analysis {
                 self.param_(i, f);
             }
         }
-        // destructuring [a b]::... defines its names
+        // destructuring [a b]::... or [a b]:<... defines its names
         for fi in 0..self.frames.len() {
             let (kind, is_target, close, fnf, open) = {
                 let f = &self.frames[fi];
@@ -272,12 +289,22 @@ impl Analysis {
             };
             if kind == FK::Data && is_target && close.is_some() {
                 let close = close.unwrap();
+                let is_local = self.is_cop(close + 1, ":<");
                 if fnf.is_none() {
                     let start = self.stmt_start(open);
                     for j in open + 1..close {
                         if self.toks[j].k == K::Name && self.ctx[j] == fi {
                             let nm = self.val(j).to_string();
                             self.add_def(&nm, j, start, None);
+                        }
+                    }
+                } else if is_local {
+                    let fnf_id = fnf.unwrap();
+                    for j in open + 1..close {
+                        if self.toks[j].k == K::Name && self.ctx[j] == fi {
+                            let nm = self.val(j).to_string();
+                            self.local_names.insert(nm.clone());
+                            self.block_locals.entry(fnf_id).or_default().insert(nm);
                         }
                     }
                 } else {

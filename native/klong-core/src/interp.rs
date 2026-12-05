@@ -349,7 +349,7 @@ pub(crate) struct Chain<'a> {
 
 impl Interp {
     pub fn new(cfg: Config, hooks: Box<dyn Hooks>) -> Interp {
-        Interp {
+        let mut ip = Interp {
             syms: Interner::new(),
             evaluation_state: crate::value::EvaluationState::new(cfg.max_nest),
             cfg,
@@ -406,14 +406,16 @@ impl Interp {
             mod_classic: None,
             max_depth_seen: 0,
             startup_oom: false,
-        }
+        };
+        ip.register(".dget", 3, Rc::new(sys_dget));
+        ip
     }
 
     pub fn try_new(cfg: Config, hooks: Box<dyn Hooks>) -> Result<Interp> {
         let syms = Interner::try_new()?;
         let mut scopes = try_vec(1)?;
         scopes.push(Scope::Plain);
-        Ok(Interp {
+        let mut ip = Interp {
             syms,
             evaluation_state: crate::value::EvaluationState::new(cfg.max_nest),
             cfg,
@@ -470,7 +472,9 @@ impl Interp {
             mod_classic: None,
             max_depth_seen: 0,
             startup_oom: false,
-        })
+        };
+        ip.try_register(".dget", 3, Rc::new(sys_dget))?;
+        Ok(ip)
     }
 
     pub fn take_startup_oom(&mut self) -> bool {
@@ -1932,6 +1936,34 @@ impl Interp {
 
     /// `name::value` (KlongPy `KlongContext.__setitem__`): assign where the name lives; a new
     /// name is created in the innermost frame.
+    /// Bind `s` strictly in the current function's top frame (for `:=`), never mutating globals or outer frames.
+    /// At top level (outside any function), binds as a normal global.
+    pub fn assign_local(&mut self, s: SymId, v: Value) -> Result<()> {
+        if let Some(base) = self.syms.qual_base(s) {
+            return self.qual_set(s, base, v, None);
+        }
+        if !self.in_fn() {
+            return self.assign_global_slot(s, v, self.module_private_global(s), None);
+        }
+        let i = s.0 as usize;
+        self.grow_shadow(i)?;
+        if let Some(n) = self.frames.len().checked_sub(1) {
+            let r = self.frame_range(n);
+            let end = r.end;
+            for (k, slot) in self.slots[r].iter_mut() {
+                if *k == s {
+                    *slot = Some(v);
+                    return Ok(());
+                }
+            }
+            self.slots.try_reserve(1).map_err(|_| Error::memory())?;
+            self.slots.insert(end, (s, Some(v)));
+            self.frames[n].len += 1;
+            self.shadow[i] += 1;
+        }
+        Ok(())
+    }
+
     pub fn assign(&mut self, s: SymId, v: Value) -> Result<()> {
         self.assign_recorded(s, v, None)
     }
@@ -2490,6 +2522,10 @@ impl Interp {
                         e.span = Some(sp);
                         e.source = tree.source.clone();
                     }
+                } else if matches!(tree.node(id), Node::Fn { .. } | Node::Adv { .. }) {
+                    if let (Some(src), Some(sp)) = (tree.source.as_ref(), tree.span(id)) {
+                        e.push_trace(Rc::clone(src), sp);
+                    }
                 }
                 Err(e)
             }
@@ -2843,6 +2879,31 @@ impl Interp {
     fn eval_dyad<const SUM_PRODUCT: bool>(&mut self, tree: &Rc<Tree>, id: NodeId, op: SymId, l: NodeId, r: NodeId) -> Result<Value> {
         let def = self.op_def(op)?;
         let f = def.dyad.ok_or_else(|| self.unknown_op(op))?;
+        if def.glyph == "&&" {
+            let x = self.eval_op(tree, l, false)?;
+            if matches!(x, Value::Undefined) || !x.truthy() {
+                return Ok(Value::Int(0));
+            }
+            let y = if Tree::is_real(r) { self.eval_op(tree, r, false)? } else { Value::Undefined };
+            return Ok(Value::Int(if !matches!(y, Value::Undefined) && y.truthy() { 1 } else { 0 }));
+        }
+        if def.glyph == "||" {
+            let x = self.eval_op(tree, l, false)?;
+            if !matches!(x, Value::Undefined) && x.truthy() {
+                return Ok(Value::Int(1));
+            }
+            let y = if Tree::is_real(r) { self.eval_op(tree, r, false)? } else { Value::Undefined };
+            return Ok(Value::Int(if !matches!(y, Value::Undefined) && y.truthy() { 1 } else { 0 }));
+        }
+        if def.glyph == ":<" {
+            let nothing = !Tree::is_real(r);
+            let y = if nothing { Value::Undefined } else { self.eval_op(tree, r, false)? };
+            let res = self.define_local(tree, l, y).map_err(|e| self.at_operator(tree, id, e));
+            if nothing {
+                self.void = true;
+            }
+            return res;
+        }
         #[cfg(any(feature = "speed", feature = "heap-tags"))]
         if def.glyph == "::" {
             return self.eval_define(tree, id, l, r);
@@ -3097,6 +3158,52 @@ impl Interp {
                 Some((vs, e))
             }
             _ => None,
+        }
+    }
+
+    /// `l:=v`. Like `define`, but binds strictly in the current function frame without mutating globals.
+    #[inline(never)]
+    fn define_local(&mut self, tree: &Rc<Tree>, l: NodeId, v: Value) -> Result<Value> {
+        if !Tree::is_real(l) {
+            return Ok(v);
+        }
+        match tree.node(l) {
+            Node::Sym(s) | Node::QSym(s) => {
+                self.assign_local(*s, v.clone())?;
+                Ok(v)
+            }
+            Node::Destructure(names) => {
+                let names = tree.ids(*names);
+                let n = names.len();
+                #[cfg(feature = "host")]
+                let v = match &v {
+                    Value::Ext(e) => match e.0.host_items() {
+                        Some(r) => r?,
+                        None => v,
+                    },
+                    _ => v,
+                };
+                if !v.is_iterable() {
+                    return Err(Error::typ(crate::msg!("cannot destructure {} into {} name{}", v.describe(), n, if n != 1 { "s" } else { "" }))
+                        .with_hint("the right side of [a b c]:=value must be a list or a string"));
+                }
+                let m = v.len().unwrap_or(0);
+                if m != n {
+                    return Err(Error::shape(crate::msg!(
+                        "cannot destructure {} value{} into {} name{}",
+                        m,
+                        if m != 1 { "s" } else { "" },
+                        n,
+                        if n != 1 { "s" } else { "" }
+                    ))
+                    .with_hint("the list needs exactly one element for each name"));
+                }
+                for (i, &name) in names.iter().enumerate() {
+                    self.assign_local(SymId(name), v.item(i))?;
+                }
+                Ok(v)
+            }
+            _ => Ok(v),
         }
     }
 
@@ -4690,6 +4797,20 @@ mod named_frame_proofs {
         for i in 0..shadow.len() {
             assert!(shadow[i] == before[i]);
         }
+    }
+}
+
+fn sys_dget(_ip: &mut Interp, args: &[Value]) -> Result<Value> {
+    let d = &args[0];
+    let k = &args[1];
+    let def = &args[2];
+    match d {
+        Value::Dict(map) => match map.borrow().get(k) {
+            Some(v) if !matches!(v, Value::Undefined) => Ok(v.clone()),
+            _ => Ok(def.clone()),
+        },
+        Value::Undefined => Ok(def.clone()),
+        _ => Err(Error::typ(".dget: first argument must be a dictionary")),
     }
 }
 

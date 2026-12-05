@@ -1094,7 +1094,7 @@ impl<'a> Parser<'a> {
             return Ok(a);
         }
         let targets = match self.tree.node(first) {
-            Node::Dyad { op, l, .. } if self.syms.name(*op) == "::" && Tree::is_real(*l) => match self.tree.node(*l) {
+            Node::Dyad { op, l, .. } if matches!(self.syms.name(*op), "::" | ":<") && Tree::is_real(*l) => match self.tree.node(*l) {
                 Node::Destructure(r) => {
                     let mut out = crate::value::try_vec(r.len as usize)?;
                     out.extend_from_slice(self.tree.ids(*r));
@@ -2081,18 +2081,41 @@ impl<'a> Parser<'a> {
             match tok.k {
                 K::Op | K::Cop | K::CallP => {
                     let v = self.lx.text_of(&tok);
-                    if ops::is_dyad(v) {
-                        target = v == "::" && !matches!(self.tree.node(a), Node::Sym(_) | Node::QSym(_));
-                    } else if ADVERBS.contains(&v) {
-                        // an adverb glyph where a dyadic operator is expected
-                        let m = if tok.ws { crate::msg!("adverb {} must directly follow its verb", v) } else { crate::msg!("adverb {} does not follow a verb", v) };
-                        let e = Error::syntax(m).with_span((tok.start, tok.end));
-                        #[cfg(feature = "diag")]
-                        let e = e.with_hint(if tok.ws { crate::msg!("an adverb follows its verb with no space: remove the space before {}", v) } else { crate::msg!("an adverb directly follows an operator, a name or a function literal") });
-                        return Err(e);
+                    let is_sc_cand = tok.k == K::Op && (v == "&" || v == "|");
+                    if is_sc_cand {
+                        let ch = if v == "&" { "&" } else { "|" };
+                        let adj_same = {
+                            let tok2 = self.tok(j + 1).clone();
+                            tok2.k == K::Op && !tok2.ws && self.lx.text_of(&tok2) == ch
+                        };
+                        let next_is_adv = if adj_same {
+                            let tok3 = self.tok(j + 2).clone();
+                            !tok3.ws && matches!(tok3.k, K::Op | K::Cop) && ADVERBS.contains(&self.lx.text_of(&tok3))
+                        } else {
+                            false
+                        };
+                        if adj_same && !next_is_adv {
+                            let sc = if ch == "&" { "&&" } else { "||" };
+                            op = Some(self.syms.intern(sc));
+                            self.lx.pos = j + 2;
+                        } else {
+                            op = Some(self.syms.intern(ch));
+                            self.lx.pos = j + 1;
+                        }
+                    } else {
+                        if ops::is_dyad(v) {
+                            target = matches!(v, "::" | ":<") && !matches!(self.tree.node(a), Node::Sym(_) | Node::QSym(_));
+                        } else if ADVERBS.contains(&v) {
+                            // an adverb glyph where a dyadic operator is expected
+                            let m = if tok.ws { crate::msg!("adverb {} must directly follow its verb", v) } else { crate::msg!("adverb {} does not follow a verb", v) };
+                            let e = Error::syntax(m).with_span((tok.start, tok.end));
+                            #[cfg(feature = "diag")]
+                            let e = e.with_hint(if tok.ws { crate::msg!("an adverb follows its verb with no space: remove the space before {}", v) } else { crate::msg!("an adverb directly follows an operator, a name or a function literal") });
+                            return Err(e);
+                        }
+                        op = Some(self.syms.intern(v));
+                        self.lx.pos = j + 1;
                     }
-                    op = Some(self.syms.intern(v));
-                    self.lx.pos = j + 1;
                 }
                 K::Name | K::QName => {
                     if tok.k == K::Name {

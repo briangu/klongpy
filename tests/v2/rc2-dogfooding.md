@@ -374,3 +374,15 @@ The fixed-width CLIs then exposed a separate reader bug. `[-2147483648]` on int3
 The expanded monad cases on the custom Python provider returned infinity for a reciprocal of zero inside a list, rounded mixed integer/float grade keys before comparing them, and clamped large floor results to int64. **Fixed.** The provider now preserves an undefined element and arbitrary-size floor results. The grade comparison preserves integer keys at the binary64 precision boundary. The same provider suite checks the sign of a floating zero sum and the row values passed by Each. A separate tensor test differentiates each row inside the callback and checks the gradient on the original matrix.
 
 A Python 3.11 file run that started an IPC server and stopped it from a timer sometimes printed a shutdown warning after the timer printed its last line. **Fixed.** The file runner now waits for the listener’s close to finish. A test holds the close operation open and verifies that a timeout or a duplicate shutdown cannot end the run early.
+
+### Ergonomics and safety additions (`&&`, `||`, `.dget`, `:<`, adverb traces, `W025`/`W026`)
+
+Building `atlas-quant` in Klong surfaced recurring friction around eager `&`/`|`, falsy-value defaults on dictionary lookups, undeclared local mutation leaking into globals, opaque adverb stack traces, and parameter shadowing. **Fixed** in the shared engine and linter:
+
+- **Short-circuiting `&&` and `||`**: Recognized in dyadic position only (when not followed by an adverb) so classic prefix forms such as `||'x` in `klongpy/lib/math.kg` remain intact; evaluates the right operand lazily and treats `0`, `0.0`, `""`, `[]`, and `:undefined` as falsy.
+- **Native `.dget(d;k;default)`**: Preserves falsy values (`0`, `0.0`, `""`, `[]`) and returns `default` only when the key is missing or the entry/dictionary is `:undefined`.
+- **Block-local binding `:<`**: Binds strictly in the current function frame without mutating globals or requiring `[locals]` pre-declaration (including destructuring `[p q]:<[10 20]`), leaving classic `:=` (Amend) unchanged.
+- **Adverb call-stack traces**: `Error::render()` now appends up to 8 `called from file:line:col: <snippet>` frames across function calls and adverbs (`'`, `/`, etc.).
+- **Linter rules `W025` and `W026`**: `W025` flags undeclared `tmp::...` assignments inside functions that would leak to global scope (while recognizing `:<` as local), and `W026` flags named parameters or `[locals]` that shadow implicit `x`, `y`, or `z`.
+
+Verified with `native/target/release/kg --strict 2 tests/v2/programs/test_ergonomics.kg`, `native/target/release/kg lint tests/v2/programs/test_ergonomics.kg` (0 errors, 0 warnings), `native/target/release/kg tests/v2/programs/test_language.kg`, and the Rust suites. [Ergonomics suite](programs/test_ergonomics.kg) · [Core tests](../../native/klong-core/tests/ergonomics.rs) · [Lint tests](../../native/klong-lint/tests/ergonomics_lint.rs)
