@@ -131,9 +131,9 @@ asin::{[a b aa bb v vv xx r];a::1;b::2;aa::3;bb::4;xx::3;v::x^3;vv::x*x;
          {r::x+(a%b)*v%xx;
           v::v*vv;a::a*aa;b::b*bb;aa::aa+2;bb::bb+2;xx::xx+2;r}:~x}
 :" so use regula falsi instead "
-asin::{[y];y::x;regf({sin(x)-y};0;1-.e)}
-acos::{[y];y::x;regf({cos(x)-y};0;1-.e)}
-atan::{[y];y::x;regf({tan(x)-y};0;1-.e)}
+asin::{[t];t::x;regf({sin(x)-t};0;1-.e)}
+acos::{[t];t::x;regf({cos(x)-t};0;1-.e)}
+atan::{[t];t::x;regf({tan(x)-t};0;1-.e)}
 azeroq::{[t];t::1.0e-8;((#x)<t)}
 atanh1::{(0.785398163397448307*x)+0.273*x*(1.0 - (#x))}
 atanh2::{1.0%(1.0 + (0.28086*x*x))}

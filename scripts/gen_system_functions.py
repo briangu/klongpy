@@ -31,7 +31,7 @@ MODULES = [
 HEADER = re.compile(r"^(?P<head>.*?)\s{2,}\[(?P<title>[^\]]+)\]\s*$")
 
 GROUPS = [
-    ("Evaluation and output", "", ".E .d .p .pf .fmt .w .bkd .bkp .x .l .module .pc .now .nowns .rn .seed .sys .try .err .mem .ver"),
+    ("Evaluation and output", "", ".E .d .dget .p .pf .fmt .w .bkd .bkp .x .l .module .pc .now .nowns .rn .seed .sys .try .err .mem .ver"),
     ("Integer arithmetic", "", ".bitxor .exactadd .exactsub .exactmul .exactdiv .exactround .exactsum .exactdot"),
     ("Rolling windows", "", ".mavg .msum .mstd"),
     ("Reading and files", "", ".r .rl .rls .rs .mi .ic .oc .ac .cc .fc .tc .fl .df"),
@@ -69,6 +69,7 @@ DESC = {
     ".exactdot": "Return the exact integer dot product of two 1D integer vectors without signed 64-bit overflow.",
     ".E": "Evaluate a string of Klong at global scope and return the result.",
     ".d": "Display a value without a newline (strings print without quotes).",
+    ".dget": "Look up key `k` in dictionary `d`, returning `default` only when `d` is `:undefined`, `k` is missing, or the stored value is `:undefined` (preserves falsy values `0`, `0.0`, `\"\"`, `[]`).",
     ".p": "Display a value followed by a newline.",
     ".pf": "Fill a template like `.fmt`, print the result and a newline, and return the string.",
     ".fmt": "Fill a template string with `{}` placeholders and return the string.",

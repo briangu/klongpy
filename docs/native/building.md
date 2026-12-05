@@ -371,6 +371,8 @@ $ kg -e 'f::{:[x<1;0;1+f(x-1)]};f(200)'
 1:17: range error: expression nested too deeply
   f::{:[x<1;0;1+f(x-1)]};f(200)
                   ^^^
+  called from 1:15: f::{:[x<1;0;1+f(x-1)]};f(200)
+  called from 1:24: f::{:[x<1;0;1+f(x-1)]};f(200)
   hint: the evaluation depth limit was reached
 $ kg --max-depth 100000 -e 'f::{:[x<1;0;1+f(x-1)]};f(5000)'
 5000

@@ -208,6 +208,15 @@ CASES = [
     ("W024", "f(n)::{n>=[1 2]}", []),
     ("W024", "f(n;m)::{n>=1+m}", []),
     ("W024", '"n>=2048"', []),
+    # W025 undeclared local assignment inside a function
+    ("W025", "f::{tmp::x+1;tmp}", [(1, 5)]),
+    ("W025", "f::{[tmp];tmp::x+1;tmp}", []),
+    ("W025", "f::{tmp:<x+1;tmp}", []),
+    ("W025", "count::0\ninc::{count::count+1}", []),
+    # W026 named parameter or local shadows implicit x, y or z
+    ("W026", "f(a;b;z)::{a+b+z}", [(1, 7)]),
+    ("W026", "f::{[x];x::1;x}", [(1, 6)]),
+    ("W026", "f(a;b;c)::{a+b+c}", []),
     # E003 assignment to an entry of a module
     ("E003", '.l("csv");csv.split::1', [(1, 11)]),
     ("E003", '.l("csv";:c);c.split::1', [(1, 14)]),
@@ -301,7 +310,7 @@ class TestDiagnostic(unittest.TestCase):
         self.assertTrue(all(r.severity == "warning" for c, r in RULES.items() if c[0] == "W"))
         self.assertEqual(set(RULES), {"W001", "W002", "W003", "W010", "W011", "W012", "W013", "W014", "W015",
                                       "W016", "W017", "W018", "W019", "W020", "W021", "W022", "W023", "W024",
-                                      "E001", "E002", "E003", "E004", "E005"})
+                                      "W025", "W026", "E001", "E002", "E003", "E004", "E005"})
 
     def test_sorted_by_position(self):
         ds = lint_source("[1;2]\nmy_var::5\n-1+2\n", "t.kg")

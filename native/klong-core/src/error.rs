@@ -227,9 +227,6 @@ impl Error {
             let shown: String = text.chars().take(120).map(|c| if c == '\t' { ' ' } else { c }).collect();
             let _ = write!(s, "\n  {}\n  {}{}", shown, " ".repeat(col.min(120)), "^".repeat(width.max(1)));
         }
-        if let Some(h) = &self.hint {
-            let _ = write!(s, "\n  hint: {}", h);
-        }
         for (tsrc, tspan) in &self.trace {
             let (tline, tcol_b) = tsrc.line_col(tspan.0);
             let ttext = tsrc.line_text(tline);
@@ -241,6 +238,9 @@ impl Error {
             } else {
                 let _ = write!(s, "\n  called from {}:{}: {}", tline, tcol, shown);
             }
+        }
+        if let Some(h) = &self.hint {
+            let _ = write!(s, "\n  hint: {}", h);
         }
         s
     }
